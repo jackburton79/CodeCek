@@ -1,51 +1,140 @@
+import json
+
+import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app, get_redis
+from app import db
+from app.main import app
+from app.redis_client import get_redis
+from app.security import hash_password, verify_password
 
-
-class FakeRedis:
-    def __init__(self):
-        self.hashes: dict[str, dict] = {}
-        self.queue: list[str] = []
-        self.strings: dict[str, str] = {}
-
-    def hset(self, key, mapping):
-        self.hashes[key] = dict(mapping)
-
-    def expire(self, key, seconds):
-        pass
-
-    def rpush(self, key, value):
-        self.queue.append(value)
-
-    def hgetall(self, key):
-        return self.hashes.get(key, {})
-
-    def get(self, key):
-        return self.strings.get(key)
+PASSWORD = "correct horse battery"
+ORIGIN = {"Origin": "http://testserver"}
 
 
 @pytest.fixture
-def client():
-    fake = FakeRedis()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    db.init_db()
+    fake = fakeredis.FakeRedis(decode_responses=True)
     app.dependency_overrides[get_redis] = lambda: fake
-    yield TestClient(app), fake
+    yield fake
     app.dependency_overrides.clear()
 
 
+@pytest.fixture
+def client(env):
+    return TestClient(app, follow_redirects=False)
+
+
+def _add_user(email="a@example.com"):
+    return db.create_user(email, hash_password(PASSWORD))
+
+
+def _login(client, email="a@example.com", password=PASSWORD):
+    return client.post("/login", data={"email": email, "password": password}, headers=ORIGIN)
+
+
+def _csrf(env):
+    keys = env.keys("session:*")
+    assert len(keys) == 1
+    return env.hget(keys[0], "csrf")
+
+
+def test_password_hashing():
+    stored = hash_password("s3cret-passphrase")
+    assert verify_password("s3cret-passphrase", stored)
+    assert not verify_password("wrong", stored)
+    assert not verify_password("x", "garbage")
+
+
 def test_health(client):
-    c, _ = client
-    assert c.get("/health").json() == {"status": "ok"}
+    assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_create_and_get_analysis(client):
-    c, fake = client
-    res = c.post("/analyses", json={"repo_url": "https://github.com/owner/repo"})
-    assert res.status_code == 202
-    job_id = res.json()["id"]
-    assert len(fake.queue) == 1
-    assert c.get(f"/analyses/{job_id}").json()["status"] == "queued"
+def test_security_headers(client):
+    res = client.get("/login")
+    assert "default-src 'none'" in res.headers["content-security-policy"]
+    assert res.headers["x-frame-options"] == "DENY"
+    assert res.headers["cache-control"] == "no-store"
+
+
+def test_dashboard_requires_login(client):
+    res = client.get("/")
+    assert res.status_code == 303
+    assert res.headers["location"] == "/login"
+
+
+def test_api_requires_login_with_401(client):
+    res = client.get("/api/analyses/11111111-1111-1111-1111-111111111111")
+    assert res.status_code == 401
+
+
+def test_login_success_and_logout(client, env):
+    _add_user()
+    res = _login(client)
+    assert res.status_code == 303
+    assert "httponly" in res.headers["set-cookie"].lower()
+    assert client.get("/").status_code == 200
+    out = client.post("/logout", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
+    assert out.status_code == 303
+    assert client.get("/").status_code == 303
+
+
+def test_login_wrong_password_and_unknown_user(client):
+    _add_user()
+    assert _login(client, password="nope nope nope").status_code == 401
+    assert _login(client, email="ghost@example.com").status_code == 401
+
+
+def test_login_is_rate_limited(client):
+    _add_user()
+    codes = [_login(client, password="bad bad bad bad").status_code for _ in range(6)]
+    assert codes[:5] == [401] * 5
+    assert codes[5] == 429
+
+
+def test_cross_origin_post_is_rejected(client):
+    _add_user()
+    res = client.post(
+        "/login",
+        data={"email": "a@example.com", "password": PASSWORD},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert res.status_code == 403
+
+
+def test_post_without_origin_is_rejected(client):
+    assert client.post("/login", data={"email": "a", "password": "b"}).status_code == 403
+
+
+def test_create_analysis_enqueues_job(client, env):
+    _add_user()
+    _login(client)
+    res = client.post(
+        "/analyses",
+        data={"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf(env)},
+        headers=ORIGIN,
+    )
+    assert res.status_code == 303
+    job = json.loads(env.lpop("analysis:jobs"))
+    assert res.headers["location"] == f"/analyses/{job['id']}"
+    assert env.hget(f"analysis:{job['id']}", "status") == "queued"
+    assert client.get(res.headers["location"]).status_code == 200
+
+
+def test_create_analysis_needs_valid_csrf(client, env):
+    _add_user()
+    _login(client)
+    res = client.post(
+        "/analyses",
+        data={"repo_url": "https://github.com/owner/repo", "csrf_token": "wrong"},
+        headers=ORIGIN,
+    )
+    assert res.status_code == 403
+    assert env.llen("analysis:jobs") == 0
 
 
 @pytest.mark.parametrize(
@@ -61,20 +150,58 @@ def test_create_and_get_analysis(client):
         "file:///etc/passwd",
     ],
 )
-def test_rejects_unsafe_urls(client, url):
-    c, fake = client
-    assert c.post("/analyses", json={"repo_url": url}).status_code == 422
-    assert fake.queue == []
+def test_rejects_unsafe_urls(client, env, url):
+    _add_user()
+    _login(client)
+    res = client.post("/analyses", data={"repo_url": url, "csrf_token": _csrf(env)}, headers=ORIGIN)
+    assert res.status_code == 422
+    assert env.llen("analysis:jobs") == 0
 
 
-def test_findings(client):
-    c, fake = client
-    job_id = "11111111-1111-1111-1111-111111111111"
-    assert c.get(f"/analyses/{job_id}/findings").status_code == 404
-    fake.strings[f"analysis:{job_id}:findings"] = '[{"rule": "r", "severity": "high"}]'
-    assert c.get(f"/analyses/{job_id}/findings").json()[0]["severity"] == "high"
+def test_users_cannot_see_each_others_analyses(client, env):
+    _add_user("a@example.com")
+    _add_user("b@example.com")
+    _login(client, "a@example.com")
+    res = client.post(
+        "/analyses",
+        data={"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf(env)},
+        headers=ORIGIN,
+    )
+    path = res.headers["location"]
+    other = TestClient(app, follow_redirects=False)
+    assert _login(other, "b@example.com").status_code == 303
+    assert other.get(path).status_code == 404
+    assert other.get("/api" + path).status_code == 404
 
 
-def test_unknown_job_is_404(client):
-    c, _ = client
-    assert c.get("/analyses/00000000-0000-0000-0000-000000000000").status_code == 404
+def test_findings_are_shown_and_filterable(client, env):
+    _add_user()
+    _login(client)
+    res = client.post(
+        "/analyses",
+        data={"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf(env)},
+        headers=ORIGIN,
+    )
+    path = res.headers["location"]
+    job_id = path.rsplit("/", 1)[1]
+    findings = [
+        {"rule": "r1", "severity": "high", "file": "<b>x.py</b>", "line": 1, "cwe": None,
+         "message": "m1", "category": "security", "end_line": 1},
+        {"rule": "r2", "severity": "low", "file": "y.py", "line": 2, "cwe": None,
+         "message": "m2", "category": "security", "end_line": 2},
+    ]  # fmt: skip
+    env.set(f"analysis:{job_id}:findings", json.dumps(findings))
+    env.hset(
+        f"analysis:{job_id}",
+        mapping={
+            "status": "completed",
+            "findings_high": 1,
+            "findings_medium": 0,
+            "findings_low": 1,
+        },
+    )
+    page = client.get(path).text
+    assert "r1" in page and "r2" in page
+    assert "<b>x.py</b>" not in page  # untrusted file names are escaped
+    assert "r2" not in client.get(path + "?severity=high").text
+    assert client.get("/api" + path + "/findings").json()[0]["rule"] == "r1"

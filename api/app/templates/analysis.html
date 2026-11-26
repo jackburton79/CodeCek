@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block head %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block title %}Analisi · CodeCheck{% endblock %}
+{% block content %}
+<p><a href="/">&larr; Tutte le analisi</a></p>
+<h1>{{ data.repo_url }}</h1>
+<p>Stato: <strong>{{ data.status }}</strong>{% if refresh %} <span class="muted">(la pagina si aggiorna da sola)</span>{% endif %}</p>
+
+{% if data.status == "failed" %}
+  <p class="error">Analisi non riuscita{% if data.error %}: {{ data.error }}{% endif %}.</p>
+{% elif data.status == "completed" %}
+  <div class="summary">
+    <span><span class="badge high">Alta</span> {{ data.findings_high }}</span>
+    <span><span class="badge medium">Media</span> {{ data.findings_medium }}</span>
+    <span><span class="badge low">Bassa</span> {{ data.findings_low }}</span>
+  </div>
+  <p class="filters">
+    <a href="/analyses/{{ job_id }}" class="{{ 'active' if not severity }}">Tutte</a>
+    <a href="/analyses/{{ job_id }}?severity=high" class="{{ 'active' if severity == 'high' }}">Alta</a>
+    <a href="/analyses/{{ job_id }}?severity=medium" class="{{ 'active' if severity == 'medium' }}">Media</a>
+    <a href="/analyses/{{ job_id }}?severity=low" class="{{ 'active' if severity == 'low' }}">Bassa</a>
+  </p>
+  {% if findings %}
+  <table>
+    <thead><tr><th>Severità</th><th>Regola</th><th>Posizione</th><th>CWE</th><th>Messaggio</th></tr></thead>
+    <tbody>
+    {% for f in findings %}
+      <tr>
+        <td><span class="badge {{ f.severity }}">{{ f.severity }}</span></td>
+        <td>{{ f.rule }}</td>
+        <td>{{ f.file }}:{{ f.line }}</td>
+        <td>{{ f.cwe or "" }}</td>
+        <td>{{ f.message }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Nessun problema trovato con questo filtro.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,233 @@
+"""Server-rendered web UI and authenticated JSON endpoints."""
+
+import hmac
+import json
+import time
+import uuid
+from pathlib import Path
+
+import redis
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
+
+from app import db
+from app.redis_client import get_redis
+from app.schemas import AnalysisRequest
+from app.security import dummy_hash, sha256_hex, verify_password
+from app.sessions import create_session, destroy_session, load_session
+from app.settings import SESSION_TTL_SECONDS, cookie_name, cookie_secure
+
+QUEUE = "analysis:jobs"
+RESULT_TTL_SECONDS = 24 * 3600
+ACTIVE_STATUSES = {"queued", "fetching", "fetched", "running"}
+SEVERITIES = ("high", "medium", "low")
+MAX_LISTED = 50
+
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+router = APIRouter()
+
+
+class NotAuthenticatedError(Exception):
+    pass
+
+
+def current_session(request: Request, r: redis.Redis = Depends(get_redis)) -> dict[str, str]:
+    token = request.cookies.get(cookie_name())
+    sess = load_session(r, token) if token else None
+    if sess is None:
+        raise NotAuthenticatedError
+    sess["token"] = token
+    return sess
+
+
+def _check_csrf(sess: dict[str, str], token: str) -> None:
+    if not hmac.compare_digest(sess["csrf"], token):
+        raise HTTPException(status_code=403, detail="invalid CSRF token")
+
+
+def _allow(r: redis.Redis, key: str, limit: int, window_seconds: int) -> bool:
+    count = r.incr(key)
+    if count == 1:
+        r.expire(key, window_seconds)
+    return count <= limit
+
+
+def _load_owned(r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str]) -> dict[str, str]:
+    data = r.hgetall(f"analysis:{job_id}")
+    # Same 404 for "missing" and "someone else's": do not reveal which ids exist.
+    if not data or data.get("owner") != sess["uid"]:
+        raise HTTPException(status_code=404, detail="not found")
+    return data
+
+
+def _dashboard(
+    request: Request,
+    r: redis.Redis,
+    sess: dict[str, str],
+    *,
+    error: str | None = None,
+    status_code: int = 200,
+) -> Response:
+    list_key = f"user:{sess['uid']}:analyses"
+    items = []
+    for job_id in r.zrevrange(list_key, 0, MAX_LISTED - 1):
+        data = r.hgetall(f"analysis:{job_id}")
+        if not data:
+            r.zrem(list_key, job_id)  # result expired
+            continue
+        items.append({"id": job_id, **data})
+    return templates.TemplateResponse(
+        request,
+        "dashboard.html",
+        {"sess": sess, "items": items, "error": error},
+        status_code=status_code,
+    )
+
+
+@router.get("/login")
+def login_form(request: Request) -> Response:
+    return templates.TemplateResponse(request, "login.html", {"error": None})
+
+
+@router.post("/login")
+def login(
+    request: Request,
+    email: str = Form(max_length=254),
+    password: str = Form(max_length=1024),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    email = email.strip().lower()
+    ip = request.client.host if request.client else "unknown"
+    email_key = f"rl:login:email:{sha256_hex(email)}"
+    if not (_allow(r, f"rl:login:ip:{ip}", 20, 900) and _allow(r, email_key, 5, 900)):
+        return templates.TemplateResponse(
+            request, "login.html", {"error": "Troppi tentativi. Riprova tra qualche minuto."}, 429
+        )
+    user = db.get_user_by_email(email)
+    # Always run one scrypt verification so timing does not reveal valid emails.
+    valid = verify_password(password, user["password_hash"] if user else dummy_hash())
+    if user is None or not valid:
+        return templates.TemplateResponse(
+            request, "login.html", {"error": "Credenziali non valide."}, 401
+        )
+    r.delete(email_key)
+    token = create_session(r, user["id"], user["email"])
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(
+        cookie_name(),
+        token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+@router.post("/logout")
+def logout(
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    destroy_session(r, sess["token"])
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(cookie_name(), path="/")
+    return response
+
+
+@router.get("/")
+def dashboard(
+    request: Request,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    return _dashboard(request, r, sess)
+
+
+@router.post("/analyses")
+def create_analysis(
+    request: Request,
+    repo_url: str = Form(max_length=500),
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    try:
+        req = AnalysisRequest(repo_url=repo_url)
+    except ValidationError as exc:
+        message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
+        return _dashboard(request, r, sess, error=message, status_code=422)
+    if not _allow(r, f"rl:submit:{sess['uid']}", 10, 3600):
+        return _dashboard(
+            request, r, sess, error="Limite di 10 analisi all'ora raggiunto.", status_code=429
+        )
+    job_id = str(uuid.uuid4())
+    key = f"analysis:{job_id}"
+    r.hset(key, mapping={"status": "queued", "repo_url": req.repo_url, "owner": sess["uid"]})
+    r.expire(key, RESULT_TTL_SECONDS)
+    list_key = f"user:{sess['uid']}:analyses"
+    r.zadd(list_key, {job_id: time.time()})
+    r.zremrangebyrank(list_key, 0, -(MAX_LISTED + 1))
+    r.expire(list_key, 7 * 24 * 3600)
+    r.rpush(QUEUE, json.dumps({"id": job_id, "repo_url": req.repo_url}))
+    return RedirectResponse(f"/analyses/{job_id}", status_code=303)
+
+
+@router.get("/analyses/{job_id}")
+def analysis_detail(
+    request: Request,
+    job_id: uuid.UUID,
+    severity: str | None = None,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    data = _load_owned(r, job_id, sess)
+    if severity not in (None, *SEVERITIES):
+        severity = None
+    findings: list[dict] = []
+    raw = r.get(f"analysis:{job_id}:findings")
+    if raw:
+        findings = json.loads(raw)
+    shown = [f for f in findings if severity is None or f["severity"] == severity]
+    return templates.TemplateResponse(
+        request,
+        "analysis.html",
+        {
+            "sess": sess,
+            "job_id": str(job_id),
+            "data": data,
+            "findings": shown,
+            "severity": severity,
+            "refresh": data.get("status") in ACTIVE_STATUSES,
+        },
+    )
+
+
+@router.get("/api/analyses/{job_id}")
+def api_analysis(
+    job_id: uuid.UUID,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> dict:
+    data = _load_owned(r, job_id, sess)
+    data.pop("owner", None)
+    return {"id": str(job_id), **data}
+
+
+@router.get("/api/analyses/{job_id}/findings")
+def api_findings(
+    job_id: uuid.UUID,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> list[dict]:
+    _load_owned(r, job_id, sess)
+    raw = r.get(f"analysis:{job_id}:findings")
+    if raw is None:
+        raise HTTPException(status_code=404, detail="findings not available")
+    return json.loads(raw)

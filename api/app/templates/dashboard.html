@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Analisi · CodeCheck{% endblock %}
+{% block content %}
+<h1>Nuova analisi</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form class="inline" method="post" action="/analyses">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  <input type="text" name="repo_url" required maxlength="500" placeholder="https://github.com/owner/repo" aria-label="URL del repository">
+  <button type="submit">Analizza</button>
+</form>
+<p class="muted">Sono ammessi repository pubblici su github.com e gitlab.com.</p>
+
+<h2>Le tue analisi</h2>
+{% if items %}
+<table>
+  <thead><tr><th>Repository</th><th>Stato</th><th>Problemi</th><th></th></tr></thead>
+  <tbody>
+  {% for it in items %}
+    <tr>
+      <td>{{ it.repo_url }}</td>
+      <td>{{ it.status }}</td>
+      <td>
+        {% if it.status == "completed" %}
+          {{ it.findings_high }} alta · {{ it.findings_medium }} media · {{ it.findings_low }} bassa
+        {% endif %}
+      </td>
+      <td><a href="/analyses/{{ it.id }}">Apri</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">Nessuna analisi. I risultati vengono conservati per 24 ore.</p>
+{% endif %}
+{% endblock %}

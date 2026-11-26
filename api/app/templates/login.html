@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Accedi · CodeCheck{% endblock %}
+{% block content %}
+<h1>Accedi</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form class="stack" method="post" action="/login">
+  <label>Email<br><input type="email" name="email" required maxlength="254" autocomplete="username" autofocus></label>
+  <label>Password<br><input type="password" name="password" required maxlength="1024" autocomplete="current-password"></label>
+  <button type="submit">Accedi</button>
+</form>
+{% endblock %}
