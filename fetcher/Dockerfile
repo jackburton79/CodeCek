@@ -12,7 +12,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin fetcher \
  && mkdir /workspaces && chown 10003:10003 /workspaces \
- && python -m pip uninstall -y pip setuptools wheel
+ && /usr/local/bin/python -m pip uninstall -y pip setuptools wheel
 COPY --from=builder /venv /venv
 WORKDIR /srv
 COPY fetcher_app ./fetcher_app
