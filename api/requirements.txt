@@ -1,4 +1,4 @@
 fastapi==0.165.0
-uvicorn==0.32.1
+uvicorn==0.54.0
 redis==5.2.1
-pydantic==2.10.3
+pydantic==2.14.4
