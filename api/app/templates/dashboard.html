@@ -24,11 +24,23 @@
           {{ it.findings_high }} alta · {{ it.findings_medium }} media · {{ it.findings_low }} bassa
         {% endif %}
       </td>
-      <td><a href="/analyses/{{ it.id }}">Apri</a></td>
+      <td class="nowrap">
+        <a href="/analyses/{{ it.id }}">Apri</a>
+        {% if it.status in ("completed", "failed") %}
+        <form class="inline-form" method="post" action="/analyses/{{ it.id }}/delete">
+          <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+          <button class="link" type="submit">Elimina</button>
+        </form>
+        {% endif %}
+      </td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+<form method="post" action="/clear-finished">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  <button class="link" type="submit">Elimina tutte le analisi concluse</button>
+</form>
 {% else %}
 <p class="muted">Nessuna analisi. I risultati vengono conservati per 24 ore.</p>
 {% endif %}

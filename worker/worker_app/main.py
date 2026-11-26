@@ -1,4 +1,4 @@
-"""CodeCheck worker: scans fetched source trees with Semgrep.
+"""CodeCheck worker: scans fetched source trees (Semgrep, cppcheck).
 
 Runs with NO internet access, a read-only root filesystem and no capabilities.
 The source tree is mounted read-only. The worker never fetches code itself.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import redis
 
-from worker_app.scanner import ScanError, coverage, run_semgrep, summarize
+from worker_app.scanner import ScanError, scan, summarize
 
 SCAN_QUEUE = "analysis:scan"
 CLEANUP_QUEUE = "analysis:cleanup"
@@ -37,23 +37,24 @@ def process(r: redis.Redis, job: dict) -> None:
     try:
         if not src.is_dir():
             raise ScanError("source not found")
-        findings = run_semgrep(src)
+        result = scan(src)
     except ScanError as exc:
         r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
         log.warning("job %s failed: %s", job_id, exc)
     else:
-        counts = summarize(findings)
-        r.set(f"{key}:findings", json.dumps(findings), ex=RESULT_TTL_SECONDS)
+        counts = summarize(result.findings)
+        r.set(f"{key}:findings", json.dumps(result.findings), ex=RESULT_TTL_SECONDS)
         r.hset(
             key,
             mapping={
                 "status": "completed",
-                **coverage(src),
-                "findings_total": len(findings),
+                **result.coverage,
+                "warnings": "; ".join(result.warnings)[:300],
+                "findings_total": len(result.findings),
                 **{f"findings_{k}": v for k, v in counts.items()},
             },
         )
-        log.info("job %s completed: %s", job_id, counts)
+        log.info("job %s completed: %s warnings=%s", job_id, counts, result.warnings)
     finally:
         # The fetcher owns the workspace volume: ask it to delete the tree.
         r.rpush(CLEANUP_QUEUE, json.dumps({"id": job_id}))

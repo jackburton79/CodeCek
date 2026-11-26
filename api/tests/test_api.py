@@ -205,3 +205,61 @@ def test_findings_are_shown_and_filterable(client, env):
     assert "<b>x.py</b>" not in page  # untrusted file names are escaped
     assert "r2" not in client.get(path + "?severity=high").text
     assert client.get("/api" + path + "/findings").json()[0]["rule"] == "r1"
+
+
+def _create(client, env):
+    res = client.post(
+        "/analyses",
+        data={"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf(env)},
+        headers=ORIGIN,
+    )
+    return res.headers["location"].rsplit("/", 1)[1]
+
+
+def test_delete_finished_analysis(client, env):
+    _add_user()
+    _login(client)
+    job_id = _create(client, env)
+    env.hset(f"analysis:{job_id}", "status", "completed")
+    env.set(f"analysis:{job_id}:findings", "[]")
+    res = client.post(f"/analyses/{job_id}/delete", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
+    assert res.status_code == 303
+    assert not env.exists(f"analysis:{job_id}", f"analysis:{job_id}:findings")
+    assert client.get(f"/analyses/{job_id}").status_code == 404
+
+
+def test_cannot_delete_running_analysis(client, env):
+    _add_user()
+    _login(client)
+    job_id = _create(client, env)
+    res = client.post(f"/analyses/{job_id}/delete", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
+    assert res.status_code == 409
+    assert env.exists(f"analysis:{job_id}")
+
+
+def test_delete_requires_csrf_and_ownership(client, env):
+    _add_user("a@example.com")
+    _add_user("b@example.com")
+    _login(client, "a@example.com")
+    job_id = _create(client, env)
+    env.hset(f"analysis:{job_id}", "status", "completed")
+    bad = client.post(f"/analyses/{job_id}/delete", data={"csrf_token": "wrong"}, headers=ORIGIN)
+    assert bad.status_code == 403
+    other = TestClient(app, follow_redirects=False)
+    _login(other, "b@example.com")
+    sess_keys = [k for k in env.keys("session:*") if env.hget(k, "email") == "b@example.com"]
+    token = env.hget(sess_keys[0], "csrf")
+    res = other.post(f"/analyses/{job_id}/delete", data={"csrf_token": token}, headers=ORIGIN)
+    assert res.status_code == 404
+    assert env.exists(f"analysis:{job_id}")
+
+
+def test_clear_finished_keeps_active(client, env):
+    _add_user()
+    _login(client)
+    done, active = _create(client, env), _create(client, env)
+    env.hset(f"analysis:{done}", "status", "failed")
+    res = client.post("/clear-finished", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
+    assert res.status_code == 303
+    assert not env.exists(f"analysis:{done}")
+    assert env.exists(f"analysis:{active}")

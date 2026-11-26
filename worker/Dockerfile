@@ -11,6 +11,9 @@ RUN pip --python /venv/bin/python install mcp==1.30.0 \
 
 FROM python:3.13-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends cppcheck \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin worker
 COPY --from=builder /venv /venv
 # pip/setuptools are not needed at runtime and ship vendored libraries with known CVEs

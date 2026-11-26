@@ -9,6 +9,7 @@ import os
 import subprocess  # nosec B404 - fixed argv, no shell
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 RULES_DIR = Path(os.environ.get("RULES_DIR", "/srv/rules"))
@@ -35,6 +36,12 @@ class ScanError(Exception):
     pass
 
 
+def _short_rule_id(check_id: str) -> str:
+    # Semgrep prefixes ids with the rules directory path ("rules.codecheck.x"): drop it.
+    idx = check_id.find("codecheck.")
+    return (check_id[idx:] if idx > 0 else check_id)[:200]
+
+
 def _clean_path(raw: str, root: Path) -> str:
     try:
         rel = Path(raw).resolve().relative_to(root.resolve())
@@ -55,7 +62,7 @@ def parse_findings(semgrep_json: dict, root: Path) -> list[dict]:
         cwe = meta.get("cwe")
         findings.append(
             {
-                "rule": str(res.get("check_id", ""))[:200],
+                "rule": _short_rule_id(str(res.get("check_id", ""))),
                 "severity": _SEVERITY_MAP.get(str(extra.get("severity", "")).upper(), "low"),
                 "category": str(meta.get("category", "other"))[:50],
                 "cwe": cwe if isinstance(cwe, str) else None,
@@ -143,3 +150,98 @@ def coverage(root: Path) -> dict[str, str]:
         "languages": ",".join(f"{k}:{v}" for k, v in languages.most_common()),
         "unsupported": ",".join(f"{k}:{v}" for k, v in other.most_common(5)),
     }
+
+
+CPPCHECK_TIMEOUT_SECONDS = 900
+CPPCHECK_BIN = "/usr/bin/cppcheck"
+_C_FAMILY = {"C", "C++", "C/C++"}
+# cppcheck severity -> (our severity, category). "information" entries are skipped.
+_CPPCHECK_SEVERITY = {
+    "error": ("high", "bug"),
+    "warning": ("medium", "bug"),
+    "style": ("low", "style"),
+    "performance": ("low", "performance"),
+    "portability": ("low", "portability"),
+}
+_CPPCHECK_TEMPLATE = "{file}|{line}|{severity}|{id}|{cwe}|{message}"
+
+
+def parse_cppcheck(output: str, root: Path) -> list[dict]:
+    """Parse cppcheck's template output (one finding per line, message last)."""
+    findings = []
+    for line in output.splitlines():
+        parts = line.split("|", 5)
+        if len(parts) != 6 or not parts[1].isdigit():
+            continue  # progress or noise
+        path, lineno, severity, check_id, cwe, message = parts
+        mapped = _CPPCHECK_SEVERITY.get(severity)
+        if mapped is None:
+            continue
+        findings.append(
+            {
+                "rule": f"cppcheck.{check_id}"[:200],
+                "severity": mapped[0],
+                "category": mapped[1],
+                "cwe": f"CWE-{cwe}" if cwe.isdigit() and cwe != "0" else None,
+                "file": _clean_path(path, root),
+                "line": int(lineno),
+                "end_line": int(lineno),
+                "message": message[:MAX_MESSAGE_CHARS],
+            }
+        )
+    return findings
+
+
+def run_cppcheck(root: Path) -> list[dict]:
+    cmd = [
+        CPPCHECK_BIN,
+        "--quiet",
+        "--enable=warning,style,performance,portability",
+        "--max-configs=3",
+        "-j",
+        "2",
+        f"--template={_CPPCHECK_TEMPLATE}",
+        str(root),
+    ]
+    env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}  # noqa: S108  # nosec B108 - tmpfs
+    try:
+        proc = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=CPPCHECK_TIMEOUT_SECONDS,
+            env=env,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ScanError("scan timed out") from exc
+    if proc.returncode != 0:
+        raise ScanError(f"exited with code {proc.returncode}")
+    return parse_cppcheck(proc.stderr, root)  # cppcheck reports findings on stderr
+
+
+@dataclass
+class ScanResult:
+    findings: list[dict]
+    warnings: list[str]
+    coverage: dict[str, str]
+
+
+def scan(root: Path) -> ScanResult:
+    """Run every applicable analyzer. One failing analyzer does not discard the others."""
+    cov = coverage(root)
+    languages = {item.rpartition(":")[0] for item in cov["languages"].split(",") if item}
+    runners = [("semgrep", run_semgrep)]
+    if languages & _C_FAMILY:
+        runners.append(("cppcheck", run_cppcheck))
+    findings: list[dict] = []
+    warnings: list[str] = []
+    for name, runner in runners:
+        try:
+            findings.extend(runner(root))
+        except ScanError as exc:
+            warnings.append(f"{name}: {exc}")
+    if len(warnings) == len(runners):
+        raise ScanError("; ".join(warnings))
+    findings.sort(key=lambda f: (_SEVERITY_ORDER[f["severity"]], f["file"], f["line"]))
+    return ScanResult(findings[:MAX_FINDINGS], warnings, cov)

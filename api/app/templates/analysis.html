@@ -15,6 +15,9 @@
       {%- if languages %} ({% for n, c in languages %}{{ n }}: {{ c }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}.
       {% if unsupported %}Estensioni non analizzate: {% for n, c in unsupported %}{{ n }} ({{ c }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
     </p>
+    {% if data.warnings %}
+    <p class="error" role="alert">Alcuni analizzatori non hanno completato: {{ data.warnings }}. I risultati sono parziali.</p>
+    {% endif %}
     {% if data.files_supported == "0" %}
     <p class="error" role="alert">Nessun file è in un linguaggio coperto dalle regole attuali (Python, JavaScript/TypeScript, C/C++, chiavi private). Zero problemi qui non significa che il codice sia sicuro.</p>
     {% endif %}
@@ -32,14 +35,14 @@
   </p>
   {% if findings %}
   <table>
-    <thead><tr><th>Severità</th><th>Regola</th><th>Posizione</th><th>CWE</th><th>Messaggio</th></tr></thead>
+    <thead><tr><th class="nowrap">Severità</th><th>Regola</th><th>Posizione</th><th>CWE</th><th>Messaggio</th></tr></thead>
     <tbody>
     {% for f in findings %}
       <tr>
-        <td><span class="badge {{ f.severity }}">{{ f.severity }}</span></td>
+        <td class="nowrap"><span class="badge {{ f.severity }}">{{ f.severity }}</span></td>
         <td>{{ f.rule }}</td>
         <td>{{ f.file }}:{{ f.line }}</td>
-        <td>{{ f.cwe or "" }}</td>
+        <td class="nowrap">{{ f.cwe or "" }}</td>
         <td>{{ f.message }}</td>
       </tr>
     {% endfor %}
@@ -48,5 +51,11 @@
   {% else %}
   <p class="muted">Nessun problema trovato con questo filtro.</p>
   {% endif %}
+{% endif %}
+{% if data.status in ("completed", "failed") %}
+<form method="post" action="/analyses/{{ job_id }}/delete">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  <button class="link" type="submit">Elimina questa analisi</button>
+</form>
 {% endif %}
 {% endblock %}

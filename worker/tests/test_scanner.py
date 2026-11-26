@@ -67,3 +67,35 @@ def test_coverage_counts_supported_and_other(tmp_path):
     assert cov["files_supported"] == "3"
     assert cov["languages"] == "C++:2,Python:1"
     assert cov["unsupported"] == ".java:1"
+
+
+def test_cppcheck_parse_maps_severity_and_skips_noise():
+    from worker_app.scanner import parse_cppcheck
+
+    out = "\n".join(
+        [
+            "Checking x.cpp ...",
+            f"{ROOT}/x.cpp|10|error|arrayIndexOutOfBounds|788|Array 'a[5]' accessed at index 10",
+            f"{ROOT}/y.cpp|3|style|unusedVariable|563|Unused variable: a|b",
+            f"{ROOT}/z.cpp|7|information|missingInclude|0|Include file not found",
+            f"{ROOT}/w.cpp|9|warning|nullPointer|0|Null pointer",
+            "not|a|finding",
+        ]
+    )
+    found = parse_cppcheck(out, ROOT)
+    assert [f["rule"] for f in found] == [
+        "cppcheck.arrayIndexOutOfBounds",
+        "cppcheck.unusedVariable",
+        "cppcheck.nullPointer",
+    ]
+    assert found[0]["severity"] == "high" and found[0]["cwe"] == "CWE-788"
+    assert found[1]["severity"] == "low" and found[1]["message"].endswith("a|b")
+    assert found[2]["cwe"] is None and found[2]["file"] == "w.cpp"
+
+
+def test_short_rule_id_strips_rules_prefix():
+    from worker_app.scanner import _short_rule_id
+
+    assert _short_rule_id("rules.codecheck.c.gets") == "codecheck.c.gets"
+    assert _short_rule_id("codecheck.c.gets") == "codecheck.c.gets"
+    assert _short_rule_id("other.rule") == "other.rule"

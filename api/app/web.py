@@ -22,6 +22,7 @@ from app.settings import SESSION_TTL_SECONDS, cookie_name, cookie_secure
 QUEUE = "analysis:jobs"
 RESULT_TTL_SECONDS = 24 * 3600
 ACTIVE_STATUSES = {"queued", "fetching", "fetched", "running"}
+FINISHED_STATUSES = {"completed", "failed"}
 SEVERITIES = ("high", "medium", "low")
 MAX_LISTED = 50
 
@@ -60,6 +61,11 @@ def _load_owned(r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str]) -> dict
     if not data or data.get("owner") != sess["uid"]:
         raise HTTPException(status_code=404, detail="not found")
     return data
+
+
+def _delete_analysis(r: redis.Redis, uid: str, job_id: str) -> None:
+    r.delete(f"analysis:{job_id}", f"analysis:{job_id}:findings")
+    r.zrem(f"user:{uid}:analyses", job_id)
 
 
 def _pairs(raw: str | None) -> list[tuple[str, str]]:
@@ -243,3 +249,40 @@ def api_findings(
     if raw is None:
         raise HTTPException(status_code=404, detail="findings not available")
     return json.loads(raw)
+
+
+@router.post("/analyses/{job_id}/delete")
+def delete_analysis(
+    request: Request,
+    job_id: uuid.UUID,
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    data = _load_owned(r, job_id, sess)
+    # An analysis still in the pipeline would be re-created by the services that update it.
+    if data.get("status") not in FINISHED_STATUSES:
+        return _dashboard(
+            request,
+            r,
+            sess,
+            error="Non puoi eliminare un'analisi ancora in corso.",
+            status_code=409,
+        )
+    _delete_analysis(r, sess["uid"], str(job_id))
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/clear-finished")
+def clear_finished(
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    for job_id in r.zrange(f"user:{sess['uid']}:analyses", 0, -1):
+        status = r.hget(f"analysis:{job_id}", "status")
+        if status is None or status in FINISHED_STATUSES:
+            _delete_analysis(r, sess["uid"], job_id)
+    return RedirectResponse("/", status_code=303)
