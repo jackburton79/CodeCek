@@ -1,11 +1,23 @@
 version: 2
 updates:
   - package-ecosystem: pip
-    directories: ["/api", "/worker"]
+    directories: ["/api", "/worker", "/fetcher"]
     schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+    groups:
+      # One PR for all minor/patch bumps; major bumps stay separate for review.
+      python-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: docker
-    directories: ["/api", "/worker"]
+    directories: ["/api", "/worker", "/fetcher"]
     schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+
   - package-ecosystem: github-actions
     directory: "/"
     schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
