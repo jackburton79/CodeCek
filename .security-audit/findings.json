@@ -1,0 +1,751 @@
+{
+  "schema": "security-audit-register/1",
+  "project": "CodeCheck",
+  "approver": "Product Owner",
+  "gate": {
+    "blocking": [
+      "Critical",
+      "High"
+    ],
+    "medium": "fix-or-accept",
+    "maxAcceptDays": 90,
+    "criticalAcceptable": false
+  },
+  "nextId": 13,
+  "runs": [
+    {
+      "id": "R1",
+      "date": "2026-11-27",
+      "commit": "a2beb85",
+      "type": "full",
+      "coverage": "Reduced",
+      "tools": [
+        {
+          "name": "git",
+          "version": "2.43.0"
+        },
+        {
+          "name": "ugrep",
+          "version": "7.8.4"
+        }
+      ],
+      "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
+      "gate": "failed"
+    }
+  ],
+  "findings": [
+    {
+      "id": "SEC-001",
+      "title": "Una sola credenziale Redis condivisa da tutti i servizi, compresi quelli che toccano codice non fidato; Redis contiene anche le sessioni",
+      "severity": "High",
+      "confidence": "Confirmed",
+      "owasp": "A06:2025",
+      "cwe": "CWE-653",
+      "llm": null,
+      "locations": [
+        {
+          "file": "docker-compose.yml",
+          "line": 49,
+          "symbol": "services.worker.environment.REDIS_PASSWORD",
+          "fingerprint": "b591726df051caa0",
+          "fpInput": "CWE-653|docker-compose.yml|services.worker.environment.REDIS_PASSWORD",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 35,
+          "symbol": "services.fetcher.environment.REDIS_PASSWORD",
+          "fingerprint": "e8e01184bb1b3927",
+          "fpInput": "CWE-653|docker-compose.yml|services.fetcher.environment.REDIS_PASSWORD",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 64,
+          "symbol": "services.redis.command.requirepass",
+          "fingerprint": "80cec456b3360af8",
+          "fpInput": "CWE-653|docker-compose.yml|services.redis.command.requirepass",
+          "resolved": false
+        },
+        {
+          "file": "api/app/sessions.py",
+          "line": 18,
+          "symbol": "create_session",
+          "fingerprint": "dec2acd03a293a4a",
+          "fpInput": "CWE-653|api/app/sessions.py|create_session|r.hset(key, mapping={\"uid\": str(user_id), \"email\": email, \"csrf\": secrets.token_urlsafe(32)})",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "worker e fetcher ricevono la stessa REDIS_PASSWORD dell'API (docker-compose.yml, ambiente di ciascun servizio). Redis ha un solo utente (--requirepass, nessuna ACL) e contiene le sessioni (session:<sha256> con uid, email, csrf: sessions.py:18), le code e i risultati di tutti gli utenti. Il worker lancia Semgrep e cppcheck su codice non fidato: l'ambiente passato al sottoprocesso è filtrato (scanner.py:104-109), ma un analizzatore compromesso gira con lo stesso utente del processo padre, quindi può leggere /proc/<padre>/environ o aprire direttamente una connessione alla rete backend, dove Redis è raggiungibile. Il fetcher ha in più accesso a internet. Il rischio dipende da una vulnerabilità negli analizzatori o in git: il codice dell'app non ne contiene una.",
+      "impact": "Chi prende il controllo di un analizzatore può scrivere una sessione valida per qualunque utente (account takeover), leggere e cancellare le analisi di tutti, alterare le code e, dal fetcher, far uscire i dati verso internet.",
+      "fix": "Dare a ogni servizio un utente Redis con ACL minime (worker: solo BLPOP analysis:scan, RPUSH analysis:cleanup, HSET/SET su analysis:*; fetcher: solo le sue code e HSET analysis:*; API: tutto). Ancora meglio, tenere le sessioni e i contatori di rate limit in un'istanza Redis separata che worker e fetcher non raggiungono. Passare le password come Docker secrets, non come variabili d'ambiente. Far girare Semgrep/cppcheck con un utente diverso dal processo Python che ha le credenziali.",
+      "compliance": [
+        "Dati personali (GDPR, se in UE)"
+      ],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-002",
+      "title": "Nessun limite effettivo sul disco dei clone; workspace orfani se un servizio si ferma a metà job",
+      "severity": "Medium",
+      "confidence": "Confirmed",
+      "owasp": "A06:2025",
+      "cwe": "CWE-770",
+      "llm": null,
+      "locations": [
+        {
+          "file": "fetcher/fetcher_app/git_ops.py",
+          "line": 102,
+          "symbol": "clone",
+          "fingerprint": "6daa7ea263fc7274",
+          "fpInput": "CWE-770|fetcher/fetcher_app/git_ops.py|clone|sanitize_tree(dest)",
+          "resolved": false
+        },
+        {
+          "file": "fetcher/fetcher_app/git_ops.py",
+          "line": 18,
+          "symbol": "-",
+          "fingerprint": "981fab145c2883f5",
+          "fpInput": "CWE-770|fetcher/fetcher_app/git_ops.py|-|MAX_TOTAL_BYTES = 200 * 1024 * 1024",
+          "resolved": false
+        },
+        {
+          "file": "worker/worker_app/main.py",
+          "line": 60,
+          "symbol": "process",
+          "fingerprint": "cf0bbb88c95b4f41",
+          "fpInput": "CWE-770|worker/worker_app/main.py|process|r.rpush(CLEANUP_QUEUE, json.dumps({\"id\": job_id}))",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 76,
+          "symbol": "volumes.workspaces",
+          "fingerprint": "f79b8d4c17024d13",
+          "fpInput": "CWE-770|docker-compose.yml|volumes.workspaces",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "I limiti di dimensione (200 MB, 50.000 file) sono controllati da sanitize_tree() dopo che il clone è finito (git_ops.py:102 e :63): durante i 120 secondi del clone non c'è nessun tetto sui byte scritti sul volume workspaces. La pulizia è richiesta dal worker nel blocco finally (main.py:60) e fatta dal fetcher: se il worker o il fetcher vengono terminati (OOM, riavvio) a metà job, la directory resta. SECURITY.md riconosce entrambe le lacune.",
+      "impact": "Un utente autenticato (fino a 10 analisi/ora) può riempire il disco dell'host con repository enormi, bloccando anche API e database utenti, che usano lo stesso disco. Le directory orfane si accumulano e conservano codice di terzi oltre il tempo previsto.",
+      "fix": "Montare workspaces su un volume con quota (driver tmpfs con size=, o filesystem con project quota). Controllare la dimensione mentre git gira (Popen + polling della directory, kill oltre il limite) e usare --filter=blob:limit. Aggiungere una pulizia periodica nel fetcher che elimina le directory più vecchie di N minuti.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-003",
+      "title": "Il limite di tentativi di login per IP usa l'IP del reverse proxy: 20 richieste bloccano il login a tutti",
+      "severity": "Medium",
+      "confidence": "Likely",
+      "owasp": "A07:2025",
+      "cwe": "CWE-307",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/web.py",
+          "line": 120,
+          "symbol": "login",
+          "fingerprint": "08eab87753c61b3b",
+          "fpInput": "CWE-307|api/app/web.py|login|if not (_allow(r, f\"rl:login:ip:{ip}\", 20, 900) and _allow(r, email_key, 5, 900)):",
+          "resolved": false
+        },
+        {
+          "file": "api/app/web.py",
+          "line": 52,
+          "symbol": "_allow",
+          "fingerprint": "70158ef123560f33",
+          "fpInput": "CWE-307|api/app/web.py|_allow|count = r.incr(key)",
+          "resolved": false
+        },
+        {
+          "file": "api/Dockerfile",
+          "line": 22,
+          "symbol": "CMD.uvicorn",
+          "fingerprint": "4456fc6a2093634e",
+          "fpInput": "CWE-307|api/Dockerfile|CMD.uvicorn",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "login() conta ogni tentativo (riusciti e falliti) su rl:login:ip:<request.client.host>, soglia 20 ogni 15 minuti (web.py:120). Il compose pubblica l'API solo su 127.0.0.1 e chiede un proxy TLS davanti: l'app vede l'IP del proxy o del gateway Docker, non quello del client, e uvicorn si fida di X-Forwarded-For solo da 127.0.0.1 (impostazione predefinita, nessun --forwarded-allow-ips). SECURITY.md lo elenca tra le cose da fare. Inoltre _allow() fa INCR ed EXPIRE in due comandi: se il processo si ferma in mezzo, la chiave resta senza scadenza. Anche il limite per email (5 ogni 15 minuti) permette a chiunque conosca l'email di un utente di bloccargli l'accesso.",
+      "impact": "Chiunque su internet, senza credenziali, può impedire il login a tutti gli utenti con 20 richieste ogni 15 minuti. Il limite per IP non protegge dal password spraying distribuito.",
+      "fix": "Dietro al proxy: avviare uvicorn con --proxy-headers e --forwarded-allow-ips con l'IP esatto del proxy (o leggere l'header dal proxy con un meccanismo fidato). Separare il contatore per IP dai login riusciti. Rendere atomico INCR+EXPIRE (pipeline o script Lua). Valutare un ritardo progressivo per email al posto del blocco duro.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-004",
+      "title": "Nessun tetto alla dimensione complessiva del body delle richieste POST, esposte senza autenticazione",
+      "severity": "Medium",
+      "confidence": "Likely",
+      "owasp": "A02:2025",
+      "cwe": "CWE-770",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/main.py",
+          "line": 57,
+          "symbol": "security_middleware",
+          "fingerprint": "92c177c71984bb2b",
+          "fpInput": "CWE-770|api/app/main.py|security_middleware|if not source or urlparse(source).netloc != request.headers.get(\"host\"):",
+          "resolved": false
+        },
+        {
+          "file": "api/app/web.py",
+          "line": 113,
+          "symbol": "login",
+          "fingerprint": "f0a9c3096ab94a30",
+          "fpInput": "CWE-770|api/app/web.py|login|email: str = Form(max_length=254),",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 27,
+          "symbol": "services.api.mem_limit",
+          "fingerprint": "12e12daa0bc48741",
+          "fpInput": "CWE-770|docker-compose.yml|services.api.mem_limit",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "FastAPI legge e analizza tutto il form prima di applicare max_length: Starlette limita ogni campo a 1 MB ma ammette fino a 1000 campi (verificato nei sorgenti di Starlette 1.7.0 installato qui; la versione risolta da fastapi 0.165.0 non è stata controllata), cioè circa 1 GB per richiesta. Il controllo Origin del middleware (main.py:55-58) è aggirabile da qualunque client non browser, che può impostare Origin uguale a Host. /login è raggiungibile senza sessione e l'API ha mem_limit 512m. Non esiste un limite sul Content-Length né in uvicorn né nell'app.",
+      "impact": "Poche richieste grandi dall'esterno possono far terminare il container api per memoria (OOM), interrompendo il servizio per tutti.",
+      "fix": "Limitare il body a livello di reverse proxy (per esempio 16 KB sulle rotte di form) e aggiungere un middleware ASGI che rifiuta Content-Length oltre soglia e interrompe lo stream. Passare max_fields basso dove possibile. Verificare con una richiesta di prova in staging.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-005",
+      "title": "Nessun log di sicurezza applicativo (login falliti, blocchi per rate limit, rifiuti CSRF)",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "owasp": "A09:2025",
+      "cwe": "CWE-778",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/web.py",
+          "line": 124,
+          "symbol": "login",
+          "fingerprint": "6a894489e8b7a9cd",
+          "fpInput": "CWE-778|api/app/web.py|login|user = db.get_user_by_email(email)",
+          "resolved": false
+        },
+        {
+          "file": "api/app/main.py",
+          "line": 58,
+          "symbol": "security_middleware",
+          "fingerprint": "7eaed8bda8f97d0d",
+          "fpInput": "CWE-778|api/app/main.py|security_middleware|return PlainTextResponse(\"Forbidden\", status_code=403)",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "Nel codice dell'API non c'è nessuna chiamata a logging (fetcher e worker invece loggano). Restano solo gli access log di uvicorn (metodo, percorso, stato), con l'IP del proxy: non dicono quale account è stato attaccato né da chi, e non c'è modo di allertare su picchi di 401/429/403.",
+      "impact": "Un attacco di brute force o spraying non lascia tracce utilizzabili e non si può ricostruire cosa è successo dopo un incidente.",
+      "fix": "Registrare in JSON, senza password né token: login riusciti e falliti (hash dell'email e IP reale), blocchi di rate limit, rifiuti CSRF/Origin, creazione ed eliminazione di analisi. Inviare i log fuori dal container e impostare un allarme su picchi di 401 e 429.",
+      "compliance": [
+        "Dati personali (GDPR, se in UE): definire retention dei log"
+      ],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-006",
+      "title": "Il fetcher ha accesso a internet senza filtri di destinazione",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "owasp": "A02:2025",
+      "cwe": "CWE-284",
+      "llm": null,
+      "locations": [
+        {
+          "file": "docker-compose.yml",
+          "line": 38,
+          "symbol": "services.fetcher.networks.egress",
+          "fingerprint": "bb229ebccc0f0f99",
+          "fpInput": "CWE-284|docker-compose.yml|services.fetcher.networks.egress",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "La rete egress è una bridge predefinita: il fetcher può raggiungere qualunque host, compresa la LAN dell'host, altri container e l'endpoint metadata del cloud (169.254.169.254). La validazione dell'URL (host in allowlist, solo https, niente porte né credenziali) è stretta e ripetuta nel fetcher, quindi oggi non c'è un percorso SSRF noto. Il problema è la difesa in profondità se git o il fetcher venissero compromessi.",
+      "impact": "Un fetcher compromesso potrebbe raggiungere servizi interni o il metadata del cloud e portare fuori dati.",
+      "fix": "Limitare l'uscita del fetcher ai soli host consentiti: regole nella catena DOCKER-USER, oppure un proxy di uscita con allowlist (github.com, gitlab.com, codeberg.org), e bloccare gli intervalli privati e 169.254.0.0/16.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-007",
+      "title": "Immagini base e dipendenze non fissate per digest/hash; la CI controlla requirements.txt, non l'immagine che va in produzione",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "owasp": "A03:2025",
+      "cwe": "CWE-1104",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/Dockerfile",
+          "line": 3,
+          "symbol": "FROM.builder",
+          "fingerprint": "57e41f14e11f1a32",
+          "fpInput": "CWE-1104|api/Dockerfile|FROM.builder",
+          "resolved": false
+        },
+        {
+          "file": "worker/Dockerfile",
+          "line": 2,
+          "symbol": "FROM.builder",
+          "fingerprint": "95c7ca2c00a587c0",
+          "fpInput": "CWE-1104|worker/Dockerfile|FROM.builder",
+          "resolved": false
+        },
+        {
+          "file": "fetcher/Dockerfile",
+          "line": 2,
+          "symbol": "FROM.builder",
+          "fingerprint": "21c1881d259ec1bf",
+          "fpInput": "CWE-1104|fetcher/Dockerfile|FROM.builder",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 60,
+          "symbol": "services.redis.image",
+          "fingerprint": "f2caafd2f1da7e10",
+          "fpInput": "CWE-1104|docker-compose.yml|services.redis.image",
+          "resolved": false
+        },
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 29,
+          "symbol": "jobs.test.pip-audit",
+          "fingerprint": "4793cbcdb50986e5",
+          "fpInput": "CWE-1104|.github/workflows/ci.yml|jobs.test.pip-audit",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "I tre Dockerfile hanno il TODO di fissare il digest dell'immagine; anche redis:7.4-alpine è solo per tag. pip installa da requirements.txt senza --require-hashes. Il worker sovrascrive mcp con mcp==1.30.0 dopo l'installazione (worker/Dockerfile:9), ma la CI esegue pip-audit sul file requirements.txt (ci.yml:29), che non contiene quella correzione: il risultato dell'audit può non coincidere con ciò che gira davvero. Trivy sulle immagini copre in parte la lacuna. Non ho potuto controllare gli advisory delle dipendenze (nessuno scanner disponibile, rete spenta): i pacchetti sono tutti con versione fissata. La scelta di lasciare gli advisory transitivi di Semgrep non ignorati nel pip-audit del worker resta da riesaminare prima dell'esposizione.",
+      "impact": "Un tag spostato o un pacchetto sostituito sul registry cambia ciò che viene eseguito senza che il repository cambi; l'audit può dare un esito non rappresentativo dell'immagine rilasciata.",
+      "fix": "Fissare le immagini per digest (Dependabot le aggiorna) e le dipendenze con --require-hashes (pip-compile --generate-hashes). Eseguire pip-audit sull'ambiente installato nell'immagine (pip freeze dal container) oltre che su requirements.txt.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-008",
+      "title": "Le GitHub Actions sono richiamate per tag e non per commit SHA",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "owasp": "A08:2025",
+      "cwe": "CWE-829",
+      "llm": null,
+      "locations": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 37,
+          "symbol": "jobs.secrets.uses.gitleaks-action",
+          "fingerprint": "5af398e7c73b0c73",
+          "fpInput": "CWE-829|.github/workflows/ci.yml|jobs.secrets.uses.gitleaks-action",
+          "resolved": false
+        },
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 79,
+          "symbol": "jobs.images.uses.trivy-action",
+          "fingerprint": "b19568b5e25a1a3d",
+          "fpInput": "CWE-829|.github/workflows/ci.yml|jobs.images.uses.trivy-action",
+          "resolved": false
+        },
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 19,
+          "symbol": "jobs.test.uses.checkout",
+          "fingerprint": "3a807d792538214e",
+          "fpInput": "CWE-829|.github/workflows/ci.yml|jobs.test.uses.checkout",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "Tutte le action (checkout, setup-python, gitleaks-action, trivy-action) usano un tag mutabile. Mitigazioni presenti: permissions: contents: read a livello di workflow, persist-credentials: false, trigger pull_request (non pull_request_target) e Dependabot per github-actions.",
+      "impact": "Se un tag venisse spostato su codice malevolo, la CI eseguirebbe quel codice con accesso al contenuto del repository e a GITHUB_TOKEN.",
+      "fix": "Usare lo SHA completo del commit seguito dal tag in commento; Dependabot lo aggiorna già.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-009",
+      "title": "Lo stesso container worker serve tutti gli utenti, con /tmp persistente tra un job e l'altro",
+      "severity": "Low",
+      "confidence": "Likely",
+      "owasp": "A06:2025",
+      "cwe": "CWE-653",
+      "llm": null,
+      "locations": [
+        {
+          "file": "worker/worker_app/main.py",
+          "line": 80,
+          "symbol": "main",
+          "fingerprint": "537de482763608da",
+          "fpInput": "CWE-653|worker/worker_app/main.py|main|process(r, json.loads(item[1]))",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 52,
+          "symbol": "services.worker.tmpfs",
+          "fingerprint": "2e047fb58699585b",
+          "fpInput": "CWE-653|docker-compose.yml|services.worker.tmpfs",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "Il worker è un processo unico a lunga durata che esegue i job in sequenza; HOME=/tmp (scanner.py) e il tmpfs vengono conservati finché il container resta attivo. Un analizzatore compromesso durante un job potrebbe lasciare file (per esempio configurazione in $HOME/.semgrep) che influenzano i job di altri utenti.",
+      "impact": "Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.",
+      "fix": "Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-010",
+      "title": "Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda",
+      "severity": "Low",
+      "confidence": "Likely",
+      "owasp": "A06:2025",
+      "cwe": "CWE-770",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/web.py",
+          "line": 182,
+          "symbol": "create_analysis",
+          "fingerprint": "71e2542b1f438b7b",
+          "fpInput": "CWE-770|api/app/web.py|create_analysis|if not _allow(r, f\"rl:submit:{sess['uid']}\", 10, 3600):",
+          "resolved": false
+        },
+        {
+          "file": "worker/worker_app/scanner.py",
+          "line": 17,
+          "symbol": "-",
+          "fingerprint": "16c14e03d0ba5963",
+          "fpInput": "CWE-770|worker/worker_app/scanner.py|-|SCAN_TIMEOUT_SECONDS = 600",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 56,
+          "symbol": "services.worker.mem_limit",
+          "fingerprint": "f206b3a7c73c2b21",
+          "fpInput": "CWE-770|docker-compose.yml|services.worker.mem_limit",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "Il worker legge una sola coda in sequenza; un job può durare fino a 600 s (Semgrep) più 900 s (cppcheck) e un utente può accodarne 10 all'ora. Non c'è un tetto di job in coda per utente né in totale, e i servizi non hanno limite di CPU (solo memoria e PID). Il tmpfs da 512 MB conta sulla memoria del container insieme ai 1500 MB concessi a Semgrep, con mem_limit 2g.",
+      "impact": "Gli altri utenti restano in attesa per ore e un job pesante può far terminare il worker per memoria. Solo disponibilità, serve un account valido.",
+      "fix": "Limitare i job attivi per utente e la lunghezza della coda, aggiungere cpus: ai servizi e riportare il tmpfs e --max-memory dentro mem_limit.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-011",
+      "title": "Il .dockerignore nella radice non si applica ai contesti di build ./api, ./worker, ./fetcher",
+      "severity": "Info",
+      "confidence": "Confirmed",
+      "owasp": "A02:2025",
+      "cwe": "CWE-538",
+      "llm": null,
+      "locations": [
+        {
+          "file": ".dockerignore",
+          "line": 3,
+          "symbol": "build-context",
+          "fingerprint": "def5cc873937c205",
+          "fpInput": "CWE-538|.dockerignore|build-context",
+          "resolved": false
+        },
+        {
+          "file": "docker-compose.yml",
+          "line": 14,
+          "symbol": "services.api.build",
+          "fingerprint": "d10d02491b10abc7",
+          "fpInput": "CWE-538|docker-compose.yml|services.api.build",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "Docker legge .dockerignore dalla radice del contesto di build, che qui è la sottocartella del servizio, non la radice del repository. Nessun COPY porta file indesiderati nelle immagini oggi (si copiano solo app/, worker_app/, fetcher_app/ e rules/), quindi non c'è un'esposizione attuale.",
+      "impact": "Un futuro COPY più ampio potrebbe includere .env, test o file temporanei dentro l'immagine.",
+      "fix": "Aggiungere un .dockerignore in ciascuna cartella di servizio.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-012",
+      "title": "Al logout il cookie __Host-session viene cancellato senza l'attributo Secure",
+      "severity": "Info",
+      "confidence": "Likely",
+      "owasp": "A07:2025",
+      "cwe": "CWE-613",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/web.py",
+          "line": 155,
+          "symbol": "logout",
+          "fingerprint": "3df974ee566b0779",
+          "fpInput": "CWE-613|api/app/web.py|logout|response.delete_cookie(cookie_name(), path=\"/\")",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "I browser rifiutano un Set-Cookie con prefisso __Host- privo di Secure: la cancellazione può non avvenire e il cookie resta nel browser fino alla scadenza. La sessione lato server viene distrutta comunque (destroy_session), quindi il cookie residuo non dà accesso.",
+      "impact": "Nessun accesso non autorizzato; solo un cookie inutile che resta nel browser.",
+      "fix": "Passare secure=True, httponly=True, samesite=\"lax\" a delete_cookie (in produzione).",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "a2beb85",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    }
+  ],
+  "triageDismissals": []
+}
