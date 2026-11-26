@@ -8,6 +8,7 @@ class FakeRedis:
     def __init__(self):
         self.hashes: dict[str, dict] = {}
         self.queue: list[str] = []
+        self.strings: dict[str, str] = {}
 
     def hset(self, key, mapping):
         self.hashes[key] = dict(mapping)
@@ -20,6 +21,9 @@ class FakeRedis:
 
     def hgetall(self, key):
         return self.hashes.get(key, {})
+
+    def get(self, key):
+        return self.strings.get(key)
 
 
 @pytest.fixture
@@ -61,6 +65,14 @@ def test_rejects_unsafe_urls(client, url):
     c, fake = client
     assert c.post("/analyses", json={"repo_url": url}).status_code == 422
     assert fake.queue == []
+
+
+def test_findings(client):
+    c, fake = client
+    job_id = "11111111-1111-1111-1111-111111111111"
+    assert c.get(f"/analyses/{job_id}/findings").status_code == 404
+    fake.strings[f"analysis:{job_id}:findings"] = '[{"rule": "r", "severity": "high"}]'
+    assert c.get(f"/analyses/{job_id}/findings").json()[0]["severity"] == "high"
 
 
 def test_unknown_job_is_404(client):

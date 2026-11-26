@@ -23,8 +23,8 @@ jobs:
       - run: pip install -r api/requirements-dev.txt
       - run: ruff check .
       - run: pytest
-      - run: bandit -q -r api/app worker/app
-      - run: pip-audit -r api/requirements.txt -r worker/requirements.txt
+      - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app
+      - run: pip-audit -r api/requirements.txt -r worker/requirements.txt -r fetcher/requirements.txt
 
   secrets:
     runs-on: ubuntu-latest
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [api, worker]
+        service: [api, worker, fetcher]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}

@@ -1,0 +1,84 @@
+"""CodeCheck fetcher: clones repositories into the shared workspace volume.
+
+The only service with internet access. Also owns deletion of workspaces.
+It never executes code from the repositories.
+"""
+
+import json
+import logging
+import os
+import shutil
+import signal
+import uuid
+from pathlib import Path
+
+import redis
+
+from fetcher_app.git_ops import FetchError, clone
+
+JOBS_QUEUE = "analysis:jobs"
+SCAN_QUEUE = "analysis:scan"
+CLEANUP_QUEUE = "analysis:cleanup"
+WORKSPACES = Path(os.environ.get("WORKSPACES_DIR", "/workspaces"))
+
+log = logging.getLogger("fetcher")
+_running = True
+
+
+def _stop(*_):
+    global _running
+    _running = False
+
+
+def fetch(r: redis.Redis, job: dict) -> None:
+    job_id = str(uuid.UUID(job["id"]))
+    key = f"analysis:{job_id}"
+    workdir = WORKSPACES / job_id
+    r.hset(key, mapping={"status": "fetching"})
+    try:
+        workdir.mkdir(mode=0o755)
+        clone(str(job["repo_url"]), workdir / "src")
+    except (FetchError, OSError) as exc:
+        shutil.rmtree(workdir, ignore_errors=True)
+        r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
+        log.warning("job %s fetch failed: %s", job_id, exc)
+        return
+    r.hset(key, mapping={"status": "fetched"})
+    r.rpush(SCAN_QUEUE, json.dumps({"id": job_id}))
+
+
+def cleanup(job: dict) -> None:
+    job_id = str(uuid.UUID(job["id"]))  # never build a path from unvalidated input
+    shutil.rmtree(WORKSPACES / job_id, ignore_errors=True)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    os.umask(0o022)
+    r = redis.Redis(
+        host=os.environ.get("REDIS_HOST", "redis"),
+        port=6379,
+        password=os.environ.get("REDIS_PASSWORD") or None,
+        decode_responses=True,
+        socket_timeout=10,
+    )
+    log.info("fetcher started")
+    while _running:
+        item = r.blpop([CLEANUP_QUEUE, JOBS_QUEUE], timeout=5)
+        if item is None:
+            continue
+        queue, payload = item
+        try:
+            job = json.loads(payload)
+            if queue == CLEANUP_QUEUE:
+                cleanup(job)
+            else:
+                fetch(r, job)
+        except Exception:  # noqa: BLE001 - one bad job must not kill the fetcher
+            log.exception("job crashed")
+
+
+if __name__ == "__main__":
+    main()

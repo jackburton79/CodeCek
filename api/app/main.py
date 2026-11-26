@@ -75,3 +75,11 @@ def get_analysis(job_id: uuid.UUID, r: redis.Redis = Depends(get_redis)) -> dict
     if not data:
         raise HTTPException(status_code=404, detail="not found")
     return {"id": str(job_id), **data}
+
+
+@app.get("/analyses/{job_id}/findings")
+def get_findings(job_id: uuid.UUID, r: redis.Redis = Depends(get_redis)) -> list[dict]:
+    raw = r.get(f"analysis:{job_id}:findings")
+    if raw is None:
+        raise HTTPException(status_code=404, detail="findings not available")
+    return json.loads(raw)

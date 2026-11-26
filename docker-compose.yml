@@ -22,16 +22,34 @@ services:
       redis: {condition: service_healthy}
     mem_limit: 512m
 
+  # Only service with internet access. Clones repositories, never executes them.
+  fetcher:
+    <<: *hardened
+    build: ./fetcher
+    environment:
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    volumes:
+      - workspaces:/workspaces
+    networks: [egress, backend]
+    depends_on:
+      redis: {condition: service_healthy}
+    mem_limit: 512m
+
+  # Runs Semgrep on untrusted code: no internet, workspace mounted read-only.
   worker:
     <<: *hardened
     build: ./worker
     environment:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    volumes:
+      - workspaces:/workspaces:ro
+    tmpfs: ["/tmp:size=512m,mode=1777"]
     networks: [backend] # internal network: no internet access
     depends_on:
       redis: {condition: service_healthy}
-    mem_limit: 1g
+    mem_limit: 2g
 
   redis:
     <<: *hardened
@@ -47,7 +65,11 @@ services:
     networks: [backend]
     mem_limit: 256m
 
+volumes:
+  workspaces: {}
+
 networks:
   edge: {}
+  egress: {}
   backend:
     internal: true # containers here cannot reach the internet

@@ -9,11 +9,11 @@ select = ["E", "F", "I", "B", "S", "UP", "BLE"]
 "**/tests/**" = ["S101"]
 
 [tool.pytest.ini_options]
-pythonpath = ["api"]
-testpaths = ["api/tests"]
+pythonpath = ["api", "worker", "fetcher"]
+testpaths = ["api/tests", "worker/tests", "fetcher/tests"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "worker_app", "fetcher_app"]

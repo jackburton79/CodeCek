@@ -10,6 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
 RUN useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin worker
 COPY --from=builder /venv /venv
 WORKDIR /srv
-COPY app ./app
+COPY worker_app ./worker_app
+COPY rules ./rules
 USER 10002:10002
-CMD ["python", "-m", "app.main"]
+CMD ["python", "-m", "worker_app.main"]

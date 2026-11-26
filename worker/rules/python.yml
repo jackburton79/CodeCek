@@ -1,0 +1,56 @@
+rules:
+  - id: codecheck.python.eval-exec
+    languages: [python]
+    severity: ERROR
+    message: eval()/exec() on dynamic data can lead to arbitrary code execution.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+    metadata:
+      category: security
+      cwe: "CWE-95"
+
+  - id: codecheck.python.subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: subprocess call with shell=True is vulnerable to command injection.
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+    metadata:
+      category: security
+      cwe: "CWE-78"
+
+  - id: codecheck.python.yaml-unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: yaml.load without a safe Loader can execute arbitrary code. Use yaml.safe_load.
+    patterns:
+      - pattern: yaml.load(...)
+      - pattern-not: yaml.load(..., Loader=yaml.SafeLoader)
+    metadata:
+      category: security
+      cwe: "CWE-502"
+
+  - id: codecheck.python.pickle-load
+    languages: [python]
+    severity: WARNING
+    message: Deserializing untrusted data with pickle can execute arbitrary code.
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+    metadata:
+      category: security
+      cwe: "CWE-502"
+
+  - id: codecheck.python.hardcoded-secret
+    languages: [python]
+    severity: WARNING
+    message: Possible hardcoded secret. Load credentials from the environment or a secret store.
+    patterns:
+      - pattern: $VAR = "..."
+      - pattern-not: $VAR = ""
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i)^(.*_)?(password|passwd|secret|api_?key|token)$
+    metadata:
+      category: security
+      cwe: "CWE-798"

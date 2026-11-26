@@ -1,0 +1,54 @@
+from pathlib import Path
+
+from worker_app.scanner import MAX_FINDINGS, parse_findings, summarize
+
+ROOT = Path("/workspaces/abc/src")
+
+
+def _result(path, sev, line=1, **extra):
+    return {
+        "check_id": "r1",
+        "path": str(ROOT / path),
+        "start": {"line": line},
+        "end": {"line": line},
+        "extra": {
+            "severity": sev,
+            "message": "m",
+            "lines": "SECRET=hunter2",
+            "metadata": {"category": "security", "cwe": "CWE-95"},
+            **extra,
+        },
+    }
+
+
+def test_parse_normalizes_and_sorts():
+    out = parse_findings(
+        {"results": [_result("b.py", "INFO"), _result("a.py", "ERROR", line=7)]}, ROOT
+    )
+    assert [f["severity"] for f in out] == ["high", "low"]
+    assert out[0]["file"] == "a.py"
+    assert out[0]["line"] == 7
+    assert out[0]["cwe"] == "CWE-95"
+
+
+def test_source_lines_are_dropped():
+    out = parse_findings({"results": [_result("a.py", "ERROR")]}, ROOT)
+    assert "hunter2" not in str(out)
+
+
+def test_path_outside_root_is_reduced_to_basename():
+    res = _result("a.py", "ERROR")
+    res["path"] = "/etc/passwd"
+    assert parse_findings({"results": [res]}, ROOT)[0]["file"] == "passwd"
+
+
+def test_unknown_severity_is_low_and_cap_applies():
+    many = [_result("a.py", "WEIRD", line=i) for i in range(MAX_FINDINGS + 50)]
+    out = parse_findings({"results": many}, ROOT)
+    assert len(out) == MAX_FINDINGS
+    assert out[0]["severity"] == "low"
+
+
+def test_summarize():
+    findings = [{"severity": "high"}, {"severity": "high"}, {"severity": "low"}]
+    assert summarize(findings) == {"high": 2, "medium": 0, "low": 1}

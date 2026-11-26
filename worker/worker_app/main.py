@@ -1,0 +1,84 @@
+"""CodeCheck worker: scans fetched source trees with Semgrep.
+
+Runs with NO internet access, a read-only root filesystem and no capabilities.
+The source tree is mounted read-only. The worker never fetches code itself.
+"""
+
+import json
+import logging
+import os
+import signal
+import uuid
+from pathlib import Path
+
+import redis
+
+from worker_app.scanner import ScanError, run_semgrep, summarize
+
+SCAN_QUEUE = "analysis:scan"
+CLEANUP_QUEUE = "analysis:cleanup"
+WORKSPACES = Path(os.environ.get("WORKSPACES_DIR", "/workspaces"))
+RESULT_TTL_SECONDS = 24 * 3600
+
+log = logging.getLogger("worker")
+_running = True
+
+
+def _stop(*_):
+    global _running
+    _running = False
+
+
+def process(r: redis.Redis, job: dict) -> None:
+    job_id = str(uuid.UUID(job["id"]))  # raises on malformed id
+    key = f"analysis:{job_id}"
+    src = WORKSPACES / job_id / "src"
+    r.hset(key, mapping={"status": "running"})
+    try:
+        if not src.is_dir():
+            raise ScanError("source not found")
+        findings = run_semgrep(src)
+    except ScanError as exc:
+        r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
+        log.warning("job %s failed: %s", job_id, exc)
+    else:
+        counts = summarize(findings)
+        r.set(f"{key}:findings", json.dumps(findings), ex=RESULT_TTL_SECONDS)
+        r.hset(
+            key,
+            mapping={
+                "status": "completed",
+                "findings_total": len(findings),
+                **{f"findings_{k}": v for k, v in counts.items()},
+            },
+        )
+        log.info("job %s completed: %s", job_id, counts)
+    finally:
+        # The fetcher owns the workspace volume: ask it to delete the tree.
+        r.rpush(CLEANUP_QUEUE, json.dumps({"id": job_id}))
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    r = redis.Redis(
+        host=os.environ.get("REDIS_HOST", "redis"),
+        port=6379,
+        password=os.environ.get("REDIS_PASSWORD") or None,
+        decode_responses=True,
+        socket_timeout=10,
+    )
+    log.info("worker started")
+    while _running:
+        item = r.blpop([SCAN_QUEUE], timeout=5)
+        if item is None:
+            continue
+        try:
+            process(r, json.loads(item[1]))
+        except Exception:  # noqa: BLE001 - one bad job must not kill the worker
+            log.exception("job crashed")
+
+
+if __name__ == "__main__":
+    main()

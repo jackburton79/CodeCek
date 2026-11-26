@@ -1,0 +1,20 @@
+rules:
+  - id: codecheck.js.eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval() on dynamic data can lead to arbitrary code execution.
+    pattern: eval(...)
+    metadata:
+      category: security
+      cwe: "CWE-95"
+
+  - id: codecheck.js.innerhtml-assignment
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Assigning to innerHTML with dynamic data can lead to XSS. Use textContent or sanitize.
+    patterns:
+      - pattern: $EL.innerHTML = $X
+      - pattern-not: $EL.innerHTML = "..."
+    metadata:
+      category: security
+      cwe: "CWE-79"
