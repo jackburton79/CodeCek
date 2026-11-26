@@ -4,6 +4,7 @@ The fetcher is the only component with internet access. It never runs code
 from the repository: it clones, strips risky entries and hands the tree over.
 """
 
+import logging
 import os
 import re
 import shutil
@@ -17,6 +18,8 @@ CLONE_TIMEOUT_SECONDS = 120
 MAX_TOTAL_BYTES = 200 * 1024 * 1024
 MAX_FILES = 50_000
 GIT_BIN = "/usr/bin/git"
+
+log = logging.getLogger("fetcher.git")
 
 
 class FetchError(Exception):
@@ -92,5 +95,8 @@ def clone(url: str, dest: Path) -> None:
         raise FetchError("clone timed out") from exc
     if proc.returncode != 0:
         shutil.rmtree(dest, ignore_errors=True)
+        # Details go to the container log only; users just see a generic error.
+        detail = proc.stderr.decode(errors="replace").strip()[-500:]
+        log.warning("git clone exited with %s: %s", proc.returncode, detail)
         raise FetchError("clone failed")
     sanitize_tree(dest)
