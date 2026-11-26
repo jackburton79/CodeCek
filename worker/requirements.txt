@@ -1,2 +1,2 @@
 redis==5.2.1
-semgrep==1.183.0
+semgrep==1.186.0
