@@ -263,3 +263,15 @@ def test_clear_finished_keeps_active(client, env):
     assert res.status_code == 303
     assert not env.exists(f"analysis:{done}")
     assert env.exists(f"analysis:{active}")
+
+
+def test_codeberg_urls_are_accepted(client, env):
+    _add_user()
+    _login(client)
+    res = client.post(
+        "/analyses",
+        data={"repo_url": "https://codeberg.org/owner/repo", "csrf_token": _csrf(env)},
+        headers=ORIGIN,
+    )
+    assert res.status_code == 303
+    assert env.llen("analysis:jobs") == 1

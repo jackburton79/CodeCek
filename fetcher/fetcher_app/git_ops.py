@@ -12,7 +12,7 @@ import subprocess  # nosec B404 - fixed argv, no shell
 from pathlib import Path
 from urllib.parse import urlparse
 
-ALLOWED_HOSTS = {"github.com", "gitlab.com"}
+ALLOWED_HOSTS = {"github.com", "gitlab.com", "codeberg.org"}
 _REPO_PATH = re.compile(r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?(\.git)?$")
 CLONE_TIMEOUT_SECONDS = 120
 MAX_TOTAL_BYTES = 200 * 1024 * 1024

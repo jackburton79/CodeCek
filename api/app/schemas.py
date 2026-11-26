@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, field_validator
 
-ALLOWED_HOSTS = {"github.com", "gitlab.com"}
+ALLOWED_HOSTS = {"github.com", "gitlab.com", "codeberg.org"}
 _REPO_PATH = re.compile(r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?(\.git)?$")
 
 
@@ -22,7 +22,7 @@ class AnalysisRequest(BaseModel):
         if parsed.scheme != "https":
             raise ValueError("sono ammessi solo URL https")
         if parsed.hostname not in ALLOWED_HOSTS:
-            raise ValueError("host non consentito (ammessi: github.com, gitlab.com)")
+            raise ValueError("host non consentito (ammessi: github.com, gitlab.com, codeberg.org)")
         if parsed.username or parsed.password or parsed.port:
             raise ValueError("credenziali e porte non sono ammesse")
         if parsed.query or parsed.fragment or not _REPO_PATH.match(parsed.path):

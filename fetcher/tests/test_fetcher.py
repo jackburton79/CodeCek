@@ -6,6 +6,7 @@ from fetcher_app.git_ops import FetchError, sanitize_tree, validate_repo_url
 def test_valid_url():
     assert validate_repo_url("https://github.com/o/r") == "https://github.com/o/r"
     assert validate_repo_url("https://gitlab.com/o/r.git")
+    assert validate_repo_url("https://codeberg.org/o/r")
 
 
 @pytest.mark.parametrize(
