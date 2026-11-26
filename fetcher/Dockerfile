@@ -3,7 +3,7 @@ FROM python:3.13-slim-bookworm AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
-RUN pip install --python /venv/bin/python -r requirements.txt
+RUN pip --python /venv/bin/python install -r requirements.txt
 
 FROM python:3.13-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
