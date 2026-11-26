@@ -58,6 +58,9 @@ services:
   redis:
     <<: *hardened
     image: redis:7.4-alpine
+    # Start directly as the unprivileged redis user (uid 999, gid 1000 in this image).
+    # The image entrypoint otherwise drops privileges via setpriv, which cap_drop: ALL forbids.
+    user: "999:1000"
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--save", "", "--appendonly", "no"]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
