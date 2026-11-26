@@ -24,7 +24,10 @@ jobs:
       - run: ruff check .
       - run: pytest
       - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app
-      - run: pip-audit -r api/requirements.txt -r worker/requirements.txt -r fetcher/requirements.txt
+      # Audited separately: each service has its own image and its own dependency set.
+      - run: pip-audit -r api/requirements.txt
+      - run: pip-audit -r worker/requirements.txt
+      - run: pip-audit -r fetcher/requirements.txt
 
   secrets:
     runs-on: ubuntu-latest
