@@ -52,3 +52,18 @@ def test_unknown_severity_is_low_and_cap_applies():
 def test_summarize():
     findings = [{"severity": "high"}, {"severity": "high"}, {"severity": "low"}]
     assert summarize(findings) == {"high": 2, "medium": 0, "low": 1}
+
+
+def test_coverage_counts_supported_and_other(tmp_path):
+    from worker_app.scanner import coverage
+
+    (tmp_path / "a.py").write_text("x")
+    (tmp_path / "b.cpp").write_text("x")
+    (tmp_path / "c.cpp").write_text("x")
+    (tmp_path / "d.java").write_text("x")
+    (tmp_path / "Makefile").write_text("x")
+    cov = coverage(tmp_path)
+    assert cov["files_total"] == "5"
+    assert cov["files_supported"] == "3"
+    assert cov["languages"] == "C++:2,Python:1"
+    assert cov["unsupported"] == ".java:1"

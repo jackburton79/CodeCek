@@ -62,6 +62,16 @@ def _load_owned(r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str]) -> dict
     return data
 
 
+def _pairs(raw: str | None) -> list[tuple[str, str]]:
+    """Parse "Python:3,C++:40" into [("Python", "3"), ("C++", "40")]."""
+    out = []
+    for part in (raw or "").split(","):
+        name, sep, count = part.rpartition(":")
+        if sep and name:
+            out.append((name, count))
+    return out
+
+
 def _dashboard(
     request: Request,
     r: redis.Redis,
@@ -204,6 +214,8 @@ def analysis_detail(
             "data": data,
             "findings": shown,
             "severity": severity,
+            "languages": _pairs(data.get("languages")),
+            "unsupported": _pairs(data.get("unsupported")),
             "refresh": data.get("status") in ACTIVE_STATUSES,
         },
     )

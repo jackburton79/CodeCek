@@ -13,7 +13,7 @@ from pathlib import Path
 
 import redis
 
-from worker_app.scanner import ScanError, run_semgrep, summarize
+from worker_app.scanner import ScanError, coverage, run_semgrep, summarize
 
 SCAN_QUEUE = "analysis:scan"
 CLEANUP_QUEUE = "analysis:cleanup"
@@ -48,6 +48,7 @@ def process(r: redis.Redis, job: dict) -> None:
             key,
             mapping={
                 "status": "completed",
+                **coverage(src),
                 "findings_total": len(findings),
                 **{f"findings_{k}": v for k, v in counts.items()},
             },

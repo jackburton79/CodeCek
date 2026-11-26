@@ -8,6 +8,7 @@ import json
 import os
 import subprocess  # nosec B404 - fixed argv, no shell
 import sys
+from collections import Counter
 from pathlib import Path
 
 RULES_DIR = Path(os.environ.get("RULES_DIR", "/srv/rules"))
@@ -18,6 +19,16 @@ MAX_MESSAGE_CHARS = 500
 
 _SEVERITY_MAP = {"ERROR": "high", "WARNING": "medium", "INFO": "low"}
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+# Languages covered by worker/rules/*.yml (keep in sync when adding rule files).
+LANGUAGES = {
+    ".py": "Python",
+    ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
+    ".ts": "TypeScript", ".tsx": "TypeScript",
+    ".c": "C", ".h": "C/C++",
+    ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hh": "C++", ".hpp": "C++", ".hxx": "C++",
+}  # fmt: skip
+MAX_WALK_FILES = 100_000
 
 
 class ScanError(Exception):
@@ -106,3 +117,29 @@ def run_semgrep(root: Path) -> list[dict]:
         return parse_findings(json.loads(proc.stdout), root)
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
         raise ScanError("unparseable semgrep output") from exc
+
+
+def coverage(root: Path) -> dict[str, str]:
+    """Say how much of the tree the current rules can actually analyze.
+
+    "No findings" only means something if the code is in a covered language.
+    """
+    languages: Counter[str] = Counter()
+    other: Counter[str] = Counter()
+    total = 0
+    for _dirpath, _dirs, files in os.walk(root, followlinks=False):
+        for name in files:
+            total += 1
+            ext = Path(name).suffix.lower()
+            if ext in LANGUAGES:
+                languages[LANGUAGES[ext]] += 1
+            elif ext:
+                other[ext] += 1
+        if total >= MAX_WALK_FILES:
+            break
+    return {
+        "files_total": str(total),
+        "files_supported": str(sum(languages.values())),
+        "languages": ",".join(f"{k}:{v}" for k, v in languages.most_common()),
+        "unsupported": ",".join(f"{k}:{v}" for k, v in other.most_common(5)),
+    }

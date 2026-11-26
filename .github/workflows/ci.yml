@@ -47,6 +47,21 @@ jobs:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - run: docker build -t codecheck-${{ matrix.service }}:ci ./${{ matrix.service }}
+      - name: Validate and exercise Semgrep rules
+        if: matrix.service == 'worker'
+        run: |
+          set -eu
+          samples="$RUNNER_TEMP/samples"
+          cp -r worker/rule-samples "$samples"
+          # Built at run time so the repository never contains a key-like string.
+          printf '%s\n' '-----BEGIN RSA PRIVATE KEY-----' > "$samples/key.txt"
+          docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
+            codecheck-worker:ci /venv/bin/semgrep scan --config /srv/rules --json --quiet \
+            --metrics=off --disable-version-check /samples > "$RUNNER_TEMP/out.json"
+          jq -e '.errors | length == 0' "$RUNNER_TEMP/out.json"
+          for id in $(grep -h '^  - id:' worker/rules/*.yml | awk '{print $3}'); do
+            grep -q "$id" "$RUNNER_TEMP/out.json" || { echo "rule never fired: $id"; exit 1; }
+          done
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: codecheck-${{ matrix.service }}:ci

@@ -1,0 +1,50 @@
+rules:
+  - id: codecheck.c.gets
+    languages: [c, cpp]
+    severity: ERROR
+    message: gets() cannot limit the input size and always allows a buffer overflow. Use fgets().
+    pattern: gets(...)
+    metadata:
+      category: security
+      cwe: "CWE-242"
+
+  - id: codecheck.c.unbounded-string-copy
+    languages: [c, cpp]
+    severity: WARNING
+    message: >-
+      strcpy/strcat/sprintf do not check the destination size and can overflow it.
+      Use snprintf, strlcpy or std::string.
+    pattern-either:
+      - pattern: strcpy(...)
+      - pattern: strcat(...)
+      - pattern: sprintf(...)
+      - pattern: vsprintf(...)
+    metadata:
+      category: security
+      cwe: "CWE-120"
+
+  - id: codecheck.c.scanf-unbounded-string
+    languages: [c, cpp]
+    severity: WARNING
+    message: scanf with an unbounded %s can overflow the destination buffer. Add a field width.
+    pattern-either:
+      - pattern: scanf("%s", ...)
+      - pattern: sscanf($S, "%s", ...)
+      - pattern: fscanf($F, "%s", ...)
+    metadata:
+      category: security
+      cwe: "CWE-120"
+
+  - id: codecheck.c.command-execution
+    languages: [c, cpp]
+    severity: WARNING
+    message: system()/popen() with a non-literal command can lead to command injection.
+    patterns:
+      - pattern-either:
+          - pattern: system($CMD)
+          - pattern: popen($CMD, ...)
+      - pattern-not: system("...")
+      - pattern-not: popen("...", ...)
+    metadata:
+      category: security
+      cwe: "CWE-78"

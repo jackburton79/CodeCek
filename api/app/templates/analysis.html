@@ -9,6 +9,16 @@
 {% if data.status == "failed" %}
   <p class="error">Analisi non riuscita{% if data.error %}: {{ data.error }}{% endif %}.</p>
 {% elif data.status == "completed" %}
+  {% if data.files_supported is defined %}
+    <p class="muted">
+      File coperti dalle regole: {{ data.files_supported }} su {{ data.files_total }}
+      {%- if languages %} ({% for n, c in languages %}{{ n }}: {{ c }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}.
+      {% if unsupported %}Estensioni non analizzate: {% for n, c in unsupported %}{{ n }} ({{ c }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+    </p>
+    {% if data.files_supported == "0" %}
+    <p class="error" role="alert">Nessun file è in un linguaggio coperto dalle regole attuali (Python, JavaScript/TypeScript, C/C++, chiavi private). Zero problemi qui non significa che il codice sia sicuro.</p>
+    {% endif %}
+  {% endif %}
   <div class="summary">
     <span><span class="badge high">Alta</span> {{ data.findings_high }}</span>
     <span><span class="badge medium">Media</span> {{ data.findings_medium }}</span>
