@@ -4,6 +4,10 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
 RUN pip --python /venv/bin/python install -r requirements.txt
+# semgrep pins mcp==1.29.0 (CVE-2026-115563, fixed in 1.30.0). The MCP feature is unused here,
+# so override it, then smoke-test that semgrep still starts.
+RUN pip --python /venv/bin/python install mcp==1.30.0 \
+ && SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off /venv/bin/semgrep --version
 
 FROM python:3.13-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
