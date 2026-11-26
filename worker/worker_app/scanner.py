@@ -85,7 +85,7 @@ def run_semgrep(root: Path) -> list[dict]:
     ]
     env = {
         "PATH": os.environ.get("PATH", ""),
-        "HOME": "/tmp",  # noqa: S108 - tmpfs
+        "HOME": "/tmp",  # noqa: S108  # nosec B108 - per-container tmpfs
         "SEMGREP_SEND_METRICS": "off",
         "SEMGREP_ENABLE_VERSION_CHECK": "0",
     }

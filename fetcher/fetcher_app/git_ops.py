@@ -74,7 +74,7 @@ def clone(url: str, dest: Path) -> None:
     ]  # fmt: skip
     env = {
         "PATH": "/usr/bin:/bin",
-        "HOME": "/tmp",  # noqa: S108 - tmpfs
+        "HOME": "/tmp",  # noqa: S108  # nosec B108 - per-container tmpfs
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
