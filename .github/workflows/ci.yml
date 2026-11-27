@@ -33,6 +33,11 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
+    # gitleaks-action lists the commits of a pull request through the API, which needs
+    # pull-requests: read (it is not enough on pull requests with contents: read alone).
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         with: {fetch-depth: 0, persist-credentials: false}
