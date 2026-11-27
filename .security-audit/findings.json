@@ -11,7 +11,7 @@
     "maxAcceptDays": 90,
     "criticalAcceptable": false
   },
-  "nextId": 14,
+  "nextId": 15,
   "runs": [
     {
       "id": "R1",
@@ -27,6 +27,25 @@
         {
           "name": "ugrep",
           "version": "7.8.4"
+        }
+      ],
+      "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
+      "gate": "failed"
+    },
+    {
+      "id": "R2",
+      "date": "2026-11-27",
+      "commit": "98b9166",
+      "type": "quick",
+      "coverage": "Reduced",
+      "tools": [
+        {
+          "name": "git",
+          "version": "2.43.0"
+        },
+        {
+          "name": "pytest",
+          "version": "locale"
         }
       ],
       "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
@@ -49,7 +68,7 @@
           "symbol": "services.worker.environment.REDIS_PASSWORD",
           "fingerprint": "b591726df051caa0",
           "fpInput": "CWE-653|docker-compose.yml|services.worker.environment.REDIS_PASSWORD",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "docker-compose.yml",
@@ -57,7 +76,7 @@
           "symbol": "services.fetcher.environment.REDIS_PASSWORD",
           "fingerprint": "e8e01184bb1b3927",
           "fpInput": "CWE-653|docker-compose.yml|services.fetcher.environment.REDIS_PASSWORD",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "docker-compose.yml",
@@ -65,7 +84,7 @@
           "symbol": "services.redis.command.requirepass",
           "fingerprint": "80cec456b3360af8",
           "fpInput": "CWE-653|docker-compose.yml|services.redis.command.requirepass",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "api/app/sessions.py",
@@ -73,7 +92,7 @@
           "symbol": "create_session",
           "fingerprint": "dec2acd03a293a4a",
           "fpInput": "CWE-653|api/app/sessions.py|create_session|r.hset(key, mapping={\"uid\": str(user_id), \"email\": email, \"csrf\": secrets.token_urlsafe(32)})",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -85,7 +104,7 @@
       "compliance": [
         "Dati personali (GDPR, se in UE)"
       ],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -93,13 +112,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": "Redis ha un solo utente e una sola password: worker e fetcher, che trattano codice non fidato, hanno gli stessi permessi dell'API e quindi possono scrivere le sessioni (session:*).",
       "fixNote": "Redis parte da infra/redis/entrypoint.sh, che genera le ACL (solo hash delle password): utente default disabilitato e tre utenti api, fetcher, worker, ciascuno con password e permessi propri. Worker e fetcher sono in sola scrittura sui dati delle analisi e non vedono sessioni, rate limit ed elenchi utente. Test aggiunti: infra/redis/test_acl.sh (38 controlli, passati in locale su Redis 7.0.15 e verificato che falliscano se al worker si ridà accesso alle sessioni), infra/redis/test_client.py e job CI redis-acl su redis:7.4-alpine con i vincoli di produzione (questi due non ancora eseguiti). Limite residuo: un servizio compromesso può ancora sovrascrivere i risultati di un'analisi, non leggerli; Semgrep resta con lo stesso utente del processo Python del worker.",
       "fixCommit": "555162e",
-      "verification": null,
+      "verification": {
+        "run": "R2",
+        "commit": "98b9166",
+        "evidence": "infra/redis/entrypoint.sh: utente default disattivo, tre utenti con chiavi e comandi minimi; worker e fetcher in sola scrittura (%W) sui dati dei job, senza ~session:*, ~rl:*, ~user:*, ~oauth:*. Job CI redis-acl verde su main con i vincoli di produzione.",
+        "test": "test_acl.sh e test_client.py eseguiti in CI su main: passano"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -120,7 +144,7 @@
           "symbol": "clone",
           "fingerprint": "6daa7ea263fc7274",
           "fpInput": "CWE-770|fetcher/fetcher_app/git_ops.py|clone|sanitize_tree(dest)",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "fetcher/fetcher_app/git_ops.py",
@@ -128,7 +152,7 @@
           "symbol": "-",
           "fingerprint": "981fab145c2883f5",
           "fpInput": "CWE-770|fetcher/fetcher_app/git_ops.py|-|MAX_TOTAL_BYTES = 200 * 1024 * 1024",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "worker/worker_app/main.py",
@@ -136,7 +160,7 @@
           "symbol": "process",
           "fingerprint": "cf0bbb88c95b4f41",
           "fpInput": "CWE-770|worker/worker_app/main.py|process|r.rpush(CLEANUP_QUEUE, json.dumps({\"id\": job_id}))",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "docker-compose.yml",
@@ -144,7 +168,7 @@
           "symbol": "volumes.workspaces",
           "fingerprint": "f79b8d4c17024d13",
           "fpInput": "CWE-770|docker-compose.yml|volumes.workspaces",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -154,7 +178,7 @@
       "impact": "Un utente autenticato (fino a 10 analisi/ora) può riempire il disco dell'host con repository enormi, bloccando anche API e database utenti, che usano lo stesso disco. Le directory orfane si accumulano e conservano codice di terzi oltre il tempo previsto.",
       "fix": "Montare workspaces su un volume con quota (driver tmpfs con size=, o filesystem con project quota). Controllare la dimensione mentre git gira (Popen + polling della directory, kill oltre il limite) e usare --filter=blob:limit. Aggiungere una pulizia periodica nel fetcher che elimina le directory più vecchie di N minuti.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -162,13 +186,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": "Il fetcher esegue git in un gruppo di processi proprio e lo termina (con i figli) se il clone supera 400 MB o 100.000 file mentre scrive o i 120 s; prima di ogni job rifiuta se il volume workspaces supera 2 GiB o il disco ha meno di 1 GiB liberi; ogni 60 s elimina le directory di job (solo nomi UUID, senza seguire symlink) più vecchie di 2 ore, anche all'avvio. Test in fetcher/tests/test_fetcher.py, 18 passati in locale con un git finto, tra cui: clone fermato durante la scrittura, figli terminati al timeout, sweep che non tocca symlink e nomi non UUID. Limite residuo: non c'è una quota del filesystem, solo controlli applicativi (un utente autenticato può ancora occupare fino a 2 GiB per volta); per un tetto rigido serve un filesystem dedicato con quota. Non verificato end-to-end con git reale e container (la CI non lo fa).",
       "fixCommit": "b927c76",
-      "verification": null,
+      "verification": {
+        "run": "R2",
+        "commit": "98b9166",
+        "evidence": "fetcher/git_ops.py e workspaces.py: git in un gruppo di processi proprio, terminato oltre 400 MB/100.000 file o al timeout; rifiuto dei job se il volume supera 2 GiB o il disco ha meno di 1 GiB; sweep periodico delle directory vecchie senza seguire symlink. Limite residuo (nessuna quota di filesystem) già dichiarato nella nota del fix.",
+        "test": "fetcher/tests: 20 passati in locale, CI verde"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -223,8 +252,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": "uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account. AGGIORNAMENTO (login GitHub): il codice del login con password e il suo rate limit sono stati rimossi; i contatori atomici sono in api/app/ratelimit.py e limitano ora i passaggi /auth/github/* per IP (rl:oauth:ip:*). Il rilevamento dell'IP reale via TRUSTED_PROXY_IPS resta valido.",
@@ -250,7 +279,7 @@
           "symbol": "security_middleware",
           "fingerprint": "92c177c71984bb2b",
           "fpInput": "CWE-770|api/app/main.py|security_middleware|if not source or urlparse(source).netloc != request.headers.get(\"host\"):",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "api/app/web.py",
@@ -258,7 +287,7 @@
           "symbol": "login",
           "fingerprint": "f0a9c3096ab94a30",
           "fpInput": "CWE-770|api/app/web.py|login|email: str = Form(max_length=254),",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "docker-compose.yml",
@@ -266,7 +295,7 @@
           "symbol": "services.api.mem_limit",
           "fingerprint": "12e12daa0bc48741",
           "fpInput": "CWE-770|docker-compose.yml|services.api.mem_limit",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -276,7 +305,7 @@
       "impact": "Poche richieste grandi dall'esterno possono far terminare il container api per memoria (OOM), interrompendo il servizio per tutti.",
       "fix": "Limitare il body a livello di reverse proxy (per esempio 16 KB sulle rotte di form) e aggiungere un middleware ASGI che rifiuta Content-Length oltre soglia e interrompe lo stream. Passare max_fields basso dove possibile. Verificare con una richiesta di prova in staging.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -284,13 +313,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": "Nuovo middleware ASGI api/app/limits.py: rifiuta con 413 i body oltre 16 KiB prima di leggere i form (Content-Length dichiarato) e interrompe quelli senza Content-Length man mano che arrivano (FastAPI può trasformare quel caso in un 400). Test in api/tests/test_limits.py: 6 passati in locale. Resta da impostare lo stesso limite sul reverse proxy (indicato in SECURITY.md).",
       "fixCommit": "ec231ec",
-      "verification": null,
+      "verification": {
+        "run": "R2",
+        "commit": "98b9166",
+        "evidence": "api/app/limits.py: middleware ASGI che rifiuta con 413 i body oltre 16 KiB (Content-Length dichiarato o conteggio in streaming), registrato in main.py:41 prima di ogni parsing dei form.",
+        "test": "api/tests/test_limits.py: 6 passati in locale"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -339,8 +373,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": null,
@@ -366,7 +400,7 @@
           "symbol": "services.fetcher.networks.egress",
           "fingerprint": "bb229ebccc0f0f99",
           "fpInput": "CWE-284|docker-compose.yml|services.fetcher.networks.egress",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -376,7 +410,7 @@
       "impact": "Un fetcher compromesso potrebbe raggiungere servizi interni o il metadata del cloud e portare fuori dati.",
       "fix": "Limitare l'uscita del fetcher ai soli host consentiti: regole nella catena DOCKER-USER, oppure un proxy di uscita con allowlist (github.com, gitlab.com, codeberg.org), e bloccare gli intervalli privati e 169.254.0.0/16.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -384,13 +418,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": "Il fetcher ora sta solo su reti interne: git passa da un nuovo servizio egress-proxy (solo libreria standard, immagine propria) che accetta CONNECT unicamente verso github.com, gitlab.com e codeberg.org sulla porta 443, risolve il nome da sé, rifiuta se anche un solo indirizzo non è pubblico (loopback, privati, link-local/metadata, riservati, IPv4 mappati in IPv6) e si collega all'indirizzo controllato. Limiti su header, tempi, tunnel e connessioni. 52 test in egress-proxy/tests (passati in locale; con tre mutazioni del codice i test falliscono) e uno smoke test in CI con i vincoli di produzione. Immagine aggiunta a release, deploy, Dependabot e Trivy. Limiti residui: un fetcher compromesso può ancora parlare in TLS con i tre host consentiti; la modifica a deploy.sh va reinstallata a mano sulla VM per includere il proxy nel controllo di salute. Non verificato: un clone reale attraverso il proxy dentro i container (nessuna rete né Docker in questo ambiente); provalo in staging.",
       "fixCommit": "ef143fb",
-      "verification": null,
+      "verification": {
+        "run": "R2",
+        "commit": "98b9166",
+        "evidence": "docker-compose.yml: il fetcher è solo su reti internal (fetch, backend); l'unica uscita è egress-proxy (CONNECT, porta 443, host in allowlist, risoluzione propria, rifiuto di indirizzi non pubblici incl. IPv4 mappati, limiti di tempo e connessioni). Chiude per costruzione la causa (nessun filtro di destinazione); se il proxy non funziona, il clone fallisce e non si apre un'uscita.",
+        "test": "egress-proxy/tests: 52 passati in locale; smoke test CI verde. Non provato: clone reale nei container"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -461,8 +500,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": null,
@@ -522,8 +561,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": null,
@@ -549,7 +588,7 @@
           "symbol": "main",
           "fingerprint": "537de482763608da",
           "fpInput": "CWE-653|worker/worker_app/main.py|main|process(r, json.loads(item[1]))",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "docker-compose.yml",
@@ -557,7 +596,7 @@
           "symbol": "services.worker.tmpfs",
           "fingerprint": "2e047fb58699585b",
           "fpInput": "CWE-653|docker-compose.yml|services.worker.tmpfs",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -567,7 +606,7 @@
       "impact": "Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.",
       "fix": "Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -575,13 +614,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": "Due livelli. Sempre: ogni scansione ha una directory privata con nome casuale (HOME e TMPDIR degli analizzatori) rimossa alla fine, e ogni analizzatore gira in un proprio gruppo di processi che viene ucciso a fine corsa o al timeout (prima, al timeout restavano vivi i processi figli di Semgrep); toccano solo ciò che hanno creato, quindi sono sicuri anche su un portatile. Solo nell'immagine (WORKER_ISOLATED=1): dopo ogni job il worker uccide tutti gli altri processi del suo utente, anche quelli usciti dal gruppo, e svuota /tmp; se non ci riesce esce e il container riparte pulito. Il container ha un init come PID 1. Test in worker/tests/test_scratch.py, passati sia come root sia come utente non privilegiato. ATTENZIONE: la PR #27 era stata mergiata nel branch del proxy dopo #26, quindi il fix non era in main; riportato in main con la PR #29. Limiti residui: non è l'isolamento di un container per job (la memoria del processo worker e ciò che gli analizzatori raggiungono fuori da /tmp e dai loro processi non vengono azzerati); non provato in un container reale con `init: true`, read-only e senza capability: provalo in staging con due scansioni di fila.",
       "fixCommit": "8b5f534, ac98d72 (PR #29)",
-      "verification": null,
+      "verification": {
+        "run": "R2",
+        "commit": "98b9166",
+        "evidence": "worker/scratch.py + main.py: directory privata per scansione, gruppo di processi ucciso a fine corsa, reset del container tra un job e l'altro (kill dei processi dell'utente e wipe di /tmp senza seguire symlink, uscita se fallisce); docker-compose.yml:106 init: true. Il fix ora è in main (PR #29; la #27 era finita nel branch sbagliato).",
+        "test": "worker/tests: 26 passati, 1 saltato (locale). Non provato in un container reale"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -602,7 +646,7 @@
           "symbol": "create_analysis",
           "fingerprint": "71e2542b1f438b7b",
           "fpInput": "CWE-770|api/app/web.py|create_analysis|if not _allow(r, f\"rl:submit:{sess['uid']}\", 10, 3600):",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "worker/worker_app/scanner.py",
@@ -610,7 +654,7 @@
           "symbol": "-",
           "fingerprint": "16c14e03d0ba5963",
           "fpInput": "CWE-770|worker/worker_app/scanner.py|-|SCAN_TIMEOUT_SECONDS = 600",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "docker-compose.yml",
@@ -618,7 +662,7 @@
           "symbol": "services.worker.mem_limit",
           "fingerprint": "f206b3a7c73c2b21",
           "fpInput": "CWE-770|docker-compose.yml|services.worker.mem_limit",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -628,7 +672,7 @@
       "impact": "Gli altri utenti restano in attesa per ore e un job pesante può far terminare il worker per memoria. Solo disponibilità, serve un account valido.",
       "fix": "Limitare i job attivi per utente e la lunghezza della coda, aggiungere cpus: ai servizi e riportare il tmpfs e --max-memory dentro mem_limit.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -636,13 +680,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": "Ogni utente può avere al massimo 2 analisi in coda o in esecuzione (quelle ferme da oltre un'ora non contano, per non bloccare chi ha un job rimasto a metà); le nuove richieste sono rifiutate con 503 quando 20 job attendono già il fetcher o il worker, e un rifiuto non consuma il budget orario. Aggiunti limiti di CPU ai servizi e tmpfs del worker ridotto a 256m, così Semgrep (1500 MB) e lo spazio temporaneo stanno nei 2g. ACL: api con +llen (test_acl.sh passato in locale). Test in api/tests/test_api.py non eseguiti in locale (mancano fastapi e fakeredis): li esegue la CI. Limiti residui: il controllo non è atomico (sotto raffica può passare qualche job in più); la coda resta FIFO con un solo worker, quindi 20 job pesanti possono ancora far attendere a lungo; i limiti sono per utente, non per IP (serve con l'accesso anonimo); i limiti di CPU e il tmpfs ridotto non sono stati provati con scansioni reali.",
       "fixCommit": "00991d7",
-      "verification": null,
+      "verification": {
+        "run": "R2",
+        "commit": "98b9166",
+        "evidence": "api/web.py:37-40,170-180: massimo 2 analisi attive per utente (le più vecchie di 1 ora non contano) e 20 job in coda in totale (503), limiti di CPU nei servizi, tmpfs del worker 256m. Limiti residui dichiarati (controllo non atomico, coda FIFO).",
+        "test": "api/tests/test_api.py (SEC-010): passati in CI su main"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -689,8 +738,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": null,
@@ -716,7 +765,7 @@
           "symbol": "logout",
           "fingerprint": "3df974ee566b0779",
           "fpInput": "CWE-613|api/app/web.py|logout|response.delete_cookie(cookie_name(), path=\"/\")",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -726,7 +775,7 @@
       "impact": "Nessun accesso non autorizzato; solo un cookie inutile che resta nel browser.",
       "fix": "Passare secure=True, httponly=True, samesite=\"lax\" a delete_cookie (in produzione).",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -734,13 +783,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "a2beb85"
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": "Corretto di passaggio nella migrazione al login GitHub: il cookie di sessione e quello dello stato OAuth si cancellano con l'helper clear_cookie, con gli stessi attributi usati per crearli (Secure, HttpOnly, SameSite, prefisso __Host-). Test in api/tests/test_auth_routes.py (solo in CI).",
       "fixCommit": "963fe97",
-      "verification": null,
+      "verification": {
+        "run": "R2",
+        "commit": "98b9166",
+        "evidence": "api/auth_routes.py clear_cookie: cancella il cookie con gli stessi attributi usati per crearlo (Secure, HttpOnly, SameSite, prefisso __Host-).",
+        "test": "api/tests/test_auth_routes.py::test_logout_clears_the_cookie_with_the_secure_attributes: passato in CI su main"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -779,8 +833,53 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R1",
-        "commit": "963fe97"
+        "run": "R2",
+        "commit": "98b9166"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-014",
+      "title": "Una richiesta di ritorno da GitHub con state non ASCII provoca un errore 500",
+      "severity": "Info",
+      "confidence": "Confirmed",
+      "owasp": "A10:2025",
+      "cwe": "CWE-248",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/auth_routes.py",
+          "line": 150,
+          "symbol": "github_callback",
+          "fingerprint": "071c3f395efba0b5",
+          "fpInput": "CWE-248|api/app/auth_routes.py|github_callback|not hmac.compare_digest(cookie_state, state)",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "hmac.compare_digest tra due str solleva TypeError se contengono caratteri non ASCII (verificato con Python). Il parametro state della query o il cookie possono contenerne: la rotta risponde 500 invece di 400.",
+      "impact": "Solo una pagina di errore per chi segue un link costruito apposta; nessun accesso né esposizione di dati.",
+      "fix": "Confrontare i byte (state.encode() e cookie_state.encode()), oppure rifiutare con 400 gli state che non sono ASCII.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R2",
+        "commit": "98b9166",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R2",
+        "commit": "98b9166"
       },
       "rootCause": null,
       "fixNote": null,

@@ -27,3 +27,12 @@
 {"ts": "2026-11-27T06:35:42Z", "id": "SEC-009", "event": "status", "from": "Open", "to": "Fixed", "by": "claude, su richiesta di jackburton79 (owner assunto, da confermare)", "commit": "ac98d72", "note": "Causa radice non dichiarata (facoltativa per i Medium)"}
 {"ts": "2026-11-27T06:35:42Z", "id": "SEC-012", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79 (owner assunto, da confermare)"}
 {"ts": "2026-11-27T06:35:42Z", "id": "SEC-012", "event": "status", "from": "Open", "to": "Fixed", "by": "claude, su richiesta di jackburton79 (owner assunto, da confermare)", "commit": "963fe97", "note": "Causa radice non dichiarata (facoltativa per i Medium)"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-001", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-002", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-004", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-006", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-009", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-010", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-012", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-003", "event": "note", "by": "claude (security-verify R2)", "note": "Resta Fixed: l'efficacia dipende dall'IP reale del proxy (TRUSTED_PROXY_IPS, predefinito 172.30.0.1), da confermare in staging; se l'IP è diverso il limite per IP ricade sul proxy e un client può bloccare l'accesso a tutti."}
+{"ts": "2026-11-27T07:00:19Z", "id": "SEC-014", "event": "created", "by": "claude (security-verify R2)", "severity": "Info"}
