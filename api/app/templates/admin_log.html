@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Event log · CodeCheck{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Event log</h1><p class="muted">What happened in the application, newest first. Kept for 30 days, at most 10,000 events. Server errors show only the place and the exception type.</p></div>
+<a class="button secondary" href="/admin">Back to administration</a></div>
+
+<form class="inline" method="get" action="/admin/log">
+  <select name="level" aria-label="Level">
+    <option value="all"{% if level == "all" %} selected{% endif %}>All levels</option>
+    <option value="warning"{% if level == "warning" %} selected{% endif %}>Warnings and errors</option>
+    <option value="error"{% if level == "error" %} selected{% endif %}>Errors only</option>
+  </select>
+  <select name="kind" aria-label="Kind">
+    <option value="">All kinds</option>
+    {% for k in kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ k }}</option>{% endfor %}
+  </select>
+  <button type="submit">Filter</button>
+</form>
+
+{% if rows %}
+<div class="card rows"><table>
+  <thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Kind</th><th>Account</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for e in rows %}
+    <tr>
+      <td class="nowrap">{{ e.ts | utc }}</td>
+      <td><span class="badge {{ {'error': 'high', 'warning': 'medium', 'info': 'low'}[e.level] }}">{{ e.level }}</span></td>
+      <td>{{ e.source }}</td>
+      <td class="nowrap">{{ e.kind }}</td>
+      <td>{{ e.actor }}</td>
+      <td>{{ e.message }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% if older %}
+<p><a href="/admin/log?level={{ level }}&amp;kind={{ kind }}&amp;before={{ older }}">Older events &rarr;</a></p>
+{% endif %}
+{% else %}
+<p class="muted">No events.</p>
+{% endif %}
+{% endblock %}

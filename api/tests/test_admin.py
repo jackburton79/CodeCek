@@ -137,3 +137,48 @@ def test_a_numeric_admin_entry_survives_a_rename(monkeypatch):
 def test_in_dev_mode_the_fake_user_is_an_administrator(client):
     client.post("/auth/dev/login", data={"login": "dev-a"}, headers=ORIGIN)
     assert client.get("/admin").status_code == 200
+
+
+def test_the_event_log_is_for_administrators_only(admin, member):
+    assert member.get("/admin/log").status_code == 404
+    page = admin.get("/admin/log")
+    assert page.status_code == 200 and "Event log" in page.text
+
+
+def test_admin_actions_and_rejected_requests_are_logged(admin, env):
+    from app import events
+
+    _post(admin, env, 1, "/admin/invite", who="newperson")
+    admin.post("/admin/invite", data={"who": "x", "csrf_token": "wrong"}, headers=ORIGIN)
+    kinds = {(e["kind"], e["actor"]) for e in events.recent()[0]}
+    assert ("admin.invite", "boss") in kinds and ("csrf_rejected", "boss") in kinds
+    page = admin.get("/admin/log?level=warning").text
+    assert "csrf_rejected" in page and "admin.invite" not in page
+    assert "newperson" in admin.get("/admin/log?kind=admin.invite").text
+
+
+def test_event_text_from_users_is_escaped_in_the_page(admin):
+    from app import events
+
+    events.record("info", "x", "<script>alert(1)</script>", actor="a<b>")
+    page = admin.get("/admin/log").text
+    assert "<script>alert(1)" not in page and "&lt;script&gt;" in page
+
+
+def test_unhandled_errors_are_logged_without_their_message(env, monkeypatch):
+    from app import events
+
+    @app.get("/boom-test")
+    def boom():
+        raise RuntimeError("secret detail")
+
+    try:
+        quiet = TestClient(app, raise_server_exceptions=False)
+        assert quiet.get("/boom-test").status_code == 500
+    finally:
+        app.router.routes[:] = [
+            r for r in app.router.routes if getattr(r, "path", "") != "/boom-test"
+        ]
+    row = events.recent(min_level="error")[0][0]
+    assert row["kind"] == "server_error" and "RuntimeError" in row["message"]
+    assert "secret detail" not in row["message"]

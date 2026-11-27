@@ -15,7 +15,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app import db, store
+from app import db, events, store
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
 from app.redis_client import get_redis
@@ -67,6 +67,7 @@ def current_session(request: Request, r: redis.Redis = Depends(get_redis)) -> di
 
 def _check_csrf(sess: dict[str, str], token: str) -> None:
     if not hmac.compare_digest(sess["csrf"], token):
+        events.record("warning", "csrf_rejected", actor=sess["login"])
         raise HTTPException(status_code=403, detail="invalid CSRF token")
 
 
@@ -111,8 +112,19 @@ class Refusal(NamedTuple):
     retry_after: int | None = None
 
 
-def submit_analysis(r: redis.Redis, uid: str, repo_url: str) -> tuple[str | None, Refusal | None]:
+def submit_analysis(
+    r: redis.Redis, uid: str, repo_url: str, actor: str = ""
+) -> tuple[str | None, Refusal | None]:
     """Queue a new analysis of an already validated URL: (job id, None) or (None, why not)."""
+    job_id, refusal = _enqueue(r, uid, repo_url)
+    if refusal:
+        events.record("warning", "scan.refused", refusal.message, actor=actor)
+    else:
+        events.record("info", "scan.created", repo_url, actor=actor)
+    return job_id, refusal
+
+
+def _enqueue(r: redis.Redis, uid: str, repo_url: str) -> tuple[str | None, Refusal | None]:
     # Capacity checks come before the hourly budget so a refused request does not use it up.
     # They are checked, then acted on, without a lock: under a burst the limits can be
     # exceeded by a few jobs, which is harmless for a limit meant to bound the queue.
@@ -208,7 +220,7 @@ def create_analysis(
     except ValidationError as exc:
         message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
         return _dashboard(request, r, sess, error=message, status_code=422)
-    job_id, refusal = submit_analysis(r, sess["uid"], req.repo_url)
+    job_id, refusal = submit_analysis(r, sess["uid"], req.repo_url, sess["login"])
     if refusal:
         return _dashboard(
             request,

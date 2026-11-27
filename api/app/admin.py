@@ -12,11 +12,18 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from app import db
+from app import db, events
 from app.web import _check_csrf, current_session, templates
 
 router = APIRouter()
 log = logging.getLogger("admin")
+
+
+def _audit(sess: dict[str, str], kind: str, message: str) -> None:
+    log.info("admin %s: %s %s", sess["login"], kind, message)
+    events.record("info", f"admin.{kind}", message, actor=sess["login"])
+
+
 MAX_ACCOUNTS = 500
 
 # What the page may say after an action. The address carries only the key, never text.
@@ -114,7 +121,7 @@ def invite(
         enabled = db.invite(who)
     except ValueError:
         return _done("invalid")
-    log.info("admin %s invited %s", sess["login"], db.invite_key(who))
+    _audit(sess, "invite", db.invite_key(who))
     return _done("enabled" if enabled else "invited")
 
 
@@ -127,7 +134,7 @@ def cancel_invite(
     _check_csrf(sess, csrf_token)
     if not db.cancel_invite(key):
         return _done("unknown")
-    log.info("admin %s cancelled the invitation %s", sess["login"], key)
+    _audit(sess, "cancel_invite", key)
     return _done("cancelled")
 
 
@@ -150,6 +157,36 @@ def change_account(
         db.invite(str(github_id))
     else:
         db.set_blocked_by_id(github_id, action == "block")
-    log.info("admin %s: %s account %s", sess["login"], action, github_id)
+    _audit(sess, action, f"account {github_id}")
     done = {"revoke": "revoked", "allow": "enabled", "block": "blocked", "unblock": "unblocked"}
     return _done(done[action])
+
+
+LOG_LEVELS = {"all": None, "warning": "warning", "error": "error"}
+
+
+@router.get("/admin/log")
+def event_log(
+    request: Request,
+    level: str = "all",
+    kind: str = "",
+    before: int | None = None,
+    sess: dict[str, str] = Depends(require_admin),
+) -> Response:
+    """The latest events, newest first, 100 per page."""
+    level = level if level in LOG_LEVELS else "all"
+    rows, older = events.recent(
+        min_level=LOG_LEVELS[level], kind=kind or None, before=before if before else None
+    )
+    return templates.TemplateResponse(
+        request,
+        "admin_log.html",
+        {
+            "sess": sess,
+            "rows": rows,
+            "older": older,
+            "level": level,
+            "kind": kind if events.KIND.fullmatch(kind) else "",
+            "kinds": events.kinds(),
+        },
+    )
