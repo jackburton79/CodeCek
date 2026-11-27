@@ -1,17 +1,29 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon %}
 {% block title %}Sign in · CodeCheck{% endblock %}
-{% block content %}
-<h1>Sign in</h1>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-{% if mode == "github" %}
-<p>Access is by invitation only. Ask the administrator to invite your GitHub account.</p>
-<p>You sign in with your GitHub account. CodeCheck only reads your public username and asks for no access to your repositories.</p>
-<p><a class="button" href="/auth/github/login">Sign in with GitHub</a></p>
-{% else %}
-<p class="muted">Development mode: no password and no GitHub. Do not use in production.</p>
-<form class="stack" method="post" action="/auth/dev/login">
-  <label>Test user<br><input type="text" name="login" value="dev-user" required maxlength="30" pattern="dev-[a-z0-9]{1,20}"></label>
-  <button type="submit">Sign in as the test user</button>
-</form>
-{% endif %}
+{% block body %}
+<main class="signin">
+  <section class="pitch">
+    <h1>Find the risky lines before they ship.</h1>
+    <p>Static analysis for public repositories on GitHub, GitLab and Codeberg: injection, leaked keys, unsafe calls, ranked by severity and tracked from one scan to the next.</p>
+    <div class="chips"><span class="chip">Semgrep</span><span class="chip">cppcheck</span><span class="chip">Isolated worker</span><span class="chip">Source deleted after the scan</span></div>
+  </section>
+  <section class="card panel">
+    <div>
+      <h2>Sign in</h2>
+      {% if mode == "github" %}<p class="muted small">Access is by invitation only. Ask the administrator to invite your GitHub account.</p>{% endif %}
+    </div>
+    {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+    {% if mode == "github" %}
+    <a class="button github" href="/auth/github/login">{{ icon("github", 20) }} Sign in with GitHub</a>
+    <p class="muted small">CodeCheck only reads your public username and asks for no access to your repositories.</p>
+    {% else %}
+    <p class="alert warn">Development mode: no GitHub sign-in. Do not use in production.</p>
+    <form class="fields" method="post" action="/auth/dev/login">
+      <label>Test user<br><input type="text" name="login" value="dev-user" required maxlength="30" pattern="dev-[a-z0-9]{1,20}"></label>
+      <button type="submit">Sign in as the test user</button>
+    </form>
+    {% endif %}
+  </section>
+</main>
 {% endblock %}

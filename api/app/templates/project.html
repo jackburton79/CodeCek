@@ -1,76 +1,125 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, status_pill, finding_row %}
 {% block title %}Project · CodeCheck{% endblock %}
 {% block content %}
-<p><a href="/projects">&larr; All projects</a></p>
-<h1>{{ project.repo_url }}</h1>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-{% if running %}
-<p class="muted">A scan is in progress: <a href="/analyses/{{ analyses[0].id }}">follow it</a>.</p>
-{% else %}
-<form method="post" action="/projects/{{ project.pid }}/rescan">
-  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button type="submit">Rescan</button>
-</form>
-{% endif %}
+<div class="page-head">
+  <div>
+    <a class="back" href="/projects">&larr; All projects</a>
+    <h1 class="repo">{{ project.repo_url | replace("https://", "") }}</h1>
+    <div class="meta">
+      <span>{{ project.scans }} scan{{ "s" if project.scans != 1 }}</span>
+      {% if project.last_completed %}<span>last completed {{ project.last_completed.created | utc }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="actions">
+    {% if running %}
+    <p class="muted">A scan is in progress: <a href="/analyses/{{ analyses[0].id }}">follow it</a>.</p>
+    {% else %}
+    <form method="post" action="/projects/{{ project.pid }}/rescan">
+      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+      <button type="submit">{{ icon("rescan", 16) }} Rescan</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
 
 {% if project.counts %}
-<div class="summary">
-  <span><span class="badge high">High</span> {{ project.counts.high }}</span>
-  <span><span class="badge medium">Medium</span> {{ project.counts.medium }}</span>
-  <span><span class="badge low">Low</span> {{ project.counts.low }}</span>
-  <span class="muted">in the last completed scan, {{ project.last_completed.created | utc }}</span>
-</div>
-{% else %}
-<p class="muted">No completed scan yet.</p>
-{% endif %}
-
-<h2>Scans</h2>
-<table>
-  <thead><tr><th>Date</th><th>Status</th><th>High</th><th>Medium</th><th>Low</th><th></th></tr></thead>
-  <tbody>
-  {% for a in analyses %}
-    <tr>
-      <td class="nowrap">{{ a.created | utc }}</td>
-      <td>{{ a.status }}</td>
-      {% if a.status == "completed" %}
-      <td>{{ a.findings_high }}</td><td>{{ a.findings_medium }}</td><td>{{ a.findings_low }}</td>
-      {% else %}<td></td><td></td><td></td>{% endif %}
-      <td><a href="/analyses/{{ a.id }}">Open</a></td>
-    </tr>
+<section class="grid" aria-label="Last completed scan">
+  {% for sev in ("high", "medium", "low") %}
+  <div class="card stat">
+    <div class="tag t-{{ sev }}">{{ sev }}</div>
+    <div>
+      <span class="value">{{ project.counts[sev] }}</span>
+      {% if project.delta %}
+        {% set d = project.delta[sev] %}
+        <span class="delta {{ 'up' if d > 0 else 'down' if d < 0 else 'same' }}">{% if d > 0 %}&uarr; {{ d }}{% elif d < 0 %}&darr; {{ -d }}{% else %}unchanged{% endif %}{% if d %} vs previous{% endif %}</span>
+      {% endif %}
+    </div>
+  </div>
   {% endfor %}
-  </tbody>
-</table>
-
-<h2>Changes since the previous scan</h2>
-{% if diff %}
-<p class="muted">{{ diff.older.created | utc }} &rarr; {{ diff.newer.created | utc }}. Findings are matched by rule, file and message, so moving code does not count as a change.</p>
-<div class="summary">
-  <span><strong>{{ diff.new | length }}</strong> new</span>
-  <span><strong>{{ diff.resolved | length }}</strong> resolved</span>
-  <span><strong>{{ diff.unchanged }}</strong> unchanged</span>
-</div>
-{% for title, items in (("New", diff.new), ("Resolved", diff.resolved)) %}
-  {% if items %}
-  <h3>{{ title }}</h3>
-  <table>
-    <thead><tr><th class="nowrap">Severity</th><th>Rule</th><th>Location</th><th>Message</th></tr></thead>
-    <tbody>
-    {% for f in items[:diff.limit] %}
-      <tr>
-        <td class="nowrap"><span class="badge {{ f.severity }}">{{ f.severity }}</span></td>
-        <td>{{ f.rule }}</td>
-        <td>{{ f.file }}:{{ f.line }}</td>
-        <td>{{ f.message }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% if items | length > diff.limit %}
-  <p class="muted">Showing the first {{ diff.limit }} of {{ items | length }}. Open the scan for the full list.</p>
-  {% endif %}
-  {% endif %}
-{% endfor %}
+</section>
 {% else %}
-<p class="muted">At least two completed scans of this repository are needed to compare them.</p>
+<div class="card empty">No completed scan yet.</div>
 {% endif %}
+
+{# Trend: completed scans, oldest on the left. Sizes are SVG attributes (the CSP forbids style attributes). #}
+{% set done = (analyses | selectattr("status", "equalto", "completed") | list)[:12] | reverse | list %}
+{% if done | length > 1 %}
+{% set ns = namespace(top=1) %}
+{% for a in done %}{% set t = a.findings_high | int + a.findings_medium | int + a.findings_low | int %}{% if t > ns.top %}{% set ns.top = t %}{% endif %}{% endfor %}
+{% set slot = 720 / (done | length) %}{% set bw = [slot * 0.6, 56] | min %}{% set scale = 155 / ns.top %}
+<section class="card pad stack">
+  <div class="section-head">
+    <h2>Issues over time</h2>
+    <div class="legend"><span><span class="dot high"></span>High</span><span><span class="dot medium"></span>Medium</span><span><span class="dot low"></span>Low</span></div>
+  </div>
+  <svg class="chart" viewBox="0 0 720 210" role="img" aria-label="Issues in the last {{ done | length }} completed scans">
+    <line class="axis" x1="0" y1="180.5" x2="720" y2="180.5"/>
+    {% for a in done %}
+    {% set h, m, l = a.findings_high | int, a.findings_medium | int, a.findings_low | int %}
+    {% set x = slot * loop.index0 + (slot - bw) / 2 %}
+    {% set yh = 180 - h * scale %}{% set ym = yh - m * scale %}{% set yl = ym - l * scale %}
+    <a href="/analyses/{{ a.id }}">
+      <title>{{ a.created | utc }}: {{ h }} high, {{ m }} medium, {{ l }} low</title>
+      <rect class="f-high" x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(yh) }}" width="{{ '%.1f' | format(bw) }}" height="{{ '%.1f' | format(h * scale) }}"/>
+      <rect class="f-medium" x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(ym) }}" width="{{ '%.1f' | format(bw) }}" height="{{ '%.1f' | format(m * scale) }}"/>
+      <rect class="f-low" x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(yl) }}" width="{{ '%.1f' | format(bw) }}" height="{{ '%.1f' | format(l * scale) }}"/>
+      <text x="{{ '%.1f' | format(x + bw / 2) }}" y="{{ '%.1f' | format(yl - 5) }}" text-anchor="middle">{{ h + m + l }}</text>
+    </a>
+    <text x="{{ '%.1f' | format(x + bw / 2) }}" y="200" text-anchor="middle">{{ (a.created | utc)[5:16] if done | length <= 6 else (a.created | utc)[5:10] }}</text>
+    {% endfor %}
+  </svg>
+</section>
+{% endif %}
+
+<section class="stack">
+  <h2>Changes since the previous scan</h2>
+  {% if diff %}
+  <p class="muted small">{{ diff.older.created | utc }} &rarr; {{ diff.newer.created | utc }}. Findings are matched by rule, file and message, so moving code does not count as a change.</p>
+  <div class="summary">
+    <span><strong>{{ diff.new | length }}</strong> new</span>
+    <span><strong>{{ diff.resolved | length }}</strong> resolved</span>
+    <span><strong>{{ diff.unchanged }}</strong> unchanged</span>
+  </div>
+  <div class="two-col">
+    {% for title, kind, items in (("New", "new", diff.new), ("Resolved", "resolved", diff.resolved)) %}
+    <div class="card">
+      <div class="diff-head">
+        <span class="diff-icon {{ kind }}" aria-hidden="true">{{ "+" if kind == "new" else "&#10003;" | safe }}</span>
+        <h3>{{ title }}</h3>
+        <span class="muted small">{{ items | length }}</span>
+      </div>
+      {% for f in items[:diff.limit] %}{{ finding_row(f, "resolved" if kind == "resolved" else "") }}{% else %}<div class="empty small">None.</div>{% endfor %}
+      {% if items | length > diff.limit %}
+      <p class="muted small row">Showing the first {{ diff.limit }} of {{ items | length }}. Open the scan for the full list.</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty">At least two completed scans of this repository are needed to compare them.</div>
+  {% endif %}
+</section>
+
+<section class="stack">
+  <h2>Scans</h2>
+  <div class="card rows">
+    <table>
+      <thead><tr><th>Date</th><th>Status</th><th>High</th><th>Medium</th><th>Low</th><th></th></tr></thead>
+      <tbody>
+      {% for a in analyses %}
+        <tr>
+          <td class="nowrap">{{ a.created | utc }}</td>
+          <td>{{ status_pill(a.status) }}</td>
+          {% if a.status == "completed" %}
+          <td class="num t-high">{{ a.findings_high }}</td><td class="num t-medium">{{ a.findings_medium }}</td><td class="num t-low">{{ a.findings_low }}</td>
+          {% else %}<td></td><td></td><td></td>{% endif %}
+          <td><a href="/analyses/{{ a.id }}">Open</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

@@ -1,0 +1,63 @@
+{# Shared pieces. Proportions are SVG attributes, not style attributes: the CSP forbids inline styles. #}
+
+{% macro icon(name, size=18) -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "logo" %}<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/>
+{%- elif name == "repo" %}<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-6 3-10 6"/>
+{%- elif name == "search" %}<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>
+{%- elif name == "rescan" %}<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>
+{%- elif name == "github" %}<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro status_pill(status) -%}
+<span class="pill {{ status if status in ('completed', 'failed') else 'active' }}">{{ status }}</span>
+{%- endmacro %}
+
+{# A horizontal bar split by severity, widths proportional to the counts. #}
+{% macro sevbar(high, medium, low) -%}
+{%- set h, m, l = high | int, medium | int, low | int -%}
+{%- set total = h + m + l -%}
+<svg class="sevbar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="{{ h }} high, {{ m }} medium, {{ l }} low">
+  <rect class="track" x="0" y="0" width="100" height="8"/>
+  {%- if total %}
+  {%- set wh = h * 100 / total %}{% set wm = m * 100 / total %}
+  <rect class="f-high" x="0" y="0" width="{{ '%.2f' | format(wh) }}" height="8"/>
+  <rect class="f-medium" x="{{ '%.2f' | format(wh) }}" y="0" width="{{ '%.2f' | format(wm) }}" height="8"/>
+  <rect class="f-low" x="{{ '%.2f' | format(wh + wm) }}" y="0" width="{{ '%.2f' | format(100 - wh - wm) }}" height="8"/>
+  {%- endif %}
+</svg>
+{%- endmacro %}
+
+{% macro counts(high, medium, low) -%}
+<div class="counts"><span><b class="t-high">{{ high }}</b> high</span><span><b class="t-medium">{{ medium }}</b> medium</span><span><b class="t-low">{{ low }}</b> low</span></div>
+{%- endmacro %}
+
+{# A ring split by severity; the circle's circumference is 100, so dash lengths are percentages. #}
+{% macro donut(high, medium, low, size=84) -%}
+{%- set h, m, l = high | int, medium | int, low | int -%}
+{%- set total = h + m + l -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 36 36" role="img" aria-label="{{ total }} issues: {{ h }} high, {{ m }} medium, {{ l }} low">
+  <circle class="s-track" cx="18" cy="18" r="15.9155" fill="none" stroke-width="4"/>
+  {%- if total %}
+  {%- set ph = h * 100 / total %}{% set pm = m * 100 / total %}{% set pl = 100 - ph - pm %}
+  {%- for cls, len, start in (("s-high", ph, 0), ("s-medium", pm, ph), ("s-low", pl, ph + pm)) %}
+  {%- if len > 0 %}
+  <circle class="{{ cls }}" cx="18" cy="18" r="15.9155" fill="none" stroke-width="4" stroke-dasharray="{{ '%.2f' | format(len) }} {{ '%.2f' | format(100 - len) }}" stroke-dashoffset="{{ '%.2f' | format(25 - start) }}"/>
+  {%- endif %}
+  {%- endfor %}
+  {%- endif %}
+  <text class="f-fg" x="18" y="21" text-anchor="middle" font-size="9" font-weight="700">{{ total }}</text>
+</svg>
+{%- endmacro %}
+
+{% macro finding_row(f, extra_class="") -%}
+<div class="row finding {{ extra_class }}">
+  <span class="badge {{ f.severity }}">{{ f.severity }}</span>
+  <div>
+    <div class="loc">{{ f.file }}:{{ f.line }}</div>
+    <div class="msg">{{ f.message }}</div>
+    <div class="tags"><span class="mono">{{ f.rule }}</span>{% if f.cwe %}<span class="tagbox">{{ f.cwe }}</span>{% endif %}{% if f.category %}<span>{{ f.category }}</span>{% endif %}</div>
+  </div>
+</div>
+{%- endmacro %}

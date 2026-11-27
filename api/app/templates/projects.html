@@ -1,34 +1,38 @@
 {% extends "base.html" %}
+{% from "_macros.html" import status_pill, sevbar, counts %}
 {% block title %}Projects · CodeCheck{% endblock %}
 {% block content %}
-<h1>Projects</h1>
-<p class="muted">A project is a repository you have scanned. Results are kept for 24 hours, so only recent scans appear.</p>
+<div class="page-head">
+  <div>
+    <h1>Projects</h1>
+    <p class="muted">A project is a repository you have scanned. Results are kept for 24 hours, so only recent scans appear.</p>
+  </div>
+</div>
 {% if projects %}
-<table>
-  <thead><tr><th>Repository</th><th>Scans</th><th>Last scan</th><th>Issues (last completed scan)</th><th>Change</th></tr></thead>
-  <tbody>
+<div class="card rows">
+  <div class="row head scan-row"><span>Repository</span><span>Last scan</span><span>Issues (last completed scan)</span><span class="row-actions">Change</span></div>
   {% for p in projects %}
-    <tr>
-      <td><a href="/projects/{{ p.pid }}">{{ p.repo_url }}</a></td>
-      <td>{{ p.scans }}</td>
-      <td class="nowrap">{{ p.latest.created | utc }} <span class="muted">({{ p.latest.status }})</span></td>
-      <td class="nowrap">
-        {% if p.counts %}
-          <span class="badge high">High</span> {{ p.counts.high }}
-          <span class="badge medium">Medium</span> {{ p.counts.medium }}
-          <span class="badge low">Low</span> {{ p.counts.low }}
-        {% else %}<span class="muted">no completed scan</span>{% endif %}
-      </td>
-      <td class="nowrap">
-        {% if p.delta %}
-          {% for sev in ("high", "medium", "low") %}{{ sev }} {{ "%+d" | format(p.delta[sev]) }}{% if not loop.last %}, {% endif %}{% endfor %}
-        {% else %}<span class="muted">&ndash;</span>{% endif %}
-      </td>
-    </tr>
+  <div class="row scan-row">
+    <div>
+      <a class="repo" href="/projects/{{ p.pid }}">{{ p.repo_url | replace("https://", "") }}</a>
+      <div class="muted small">{{ p.scans }} scan{{ "s" if p.scans != 1 }}</div>
+    </div>
+    <div>{{ status_pill(p.latest.status) }}<div class="muted small">{{ p.latest.created | utc }}</div></div>
+    <div>
+      {% if p.counts %}
+        {{ sevbar(p.counts.high, p.counts.medium, p.counts.low) }}
+        {{ counts(p.counts.high, p.counts.medium, p.counts.low) }}
+      {% else %}<span class="muted small">no completed scan</span>{% endif %}
+    </div>
+    <div class="row-actions small">
+      {% if p.delta %}
+        {% for sev in ("high", "medium", "low") %}{% set d = p.delta[sev] %}<span class="delta {{ 'up' if d > 0 else 'down' if d < 0 else 'same' }}">{{ sev }} {{ "%+d" | format(d) }}</span>{% endfor %}
+      {% else %}<span class="muted">&ndash;</span>{% endif %}
+    </div>
+  </div>
   {% endfor %}
-  </tbody>
-</table>
+</div>
 {% else %}
-<p class="muted">No projects yet. <a href="/">Start a scan.</a></p>
+<div class="card empty">No projects yet. <a href="/">Start a scan.</a></div>
 {% endif %}
 {% endblock %}

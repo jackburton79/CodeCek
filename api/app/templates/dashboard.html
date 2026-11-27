@@ -1,48 +1,86 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, status_pill, sevbar, counts %}
 {% block title %}Scans · CodeCheck{% endblock %}
 {% block content %}
-<h1>New scan</h1>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<form class="inline" method="post" action="/analyses">
-  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <input type="text" name="repo_url" required maxlength="500" placeholder="https://github.com/owner/repo" aria-label="Repository URL">
-  <button type="submit">Scan</button>
-</form>
-<p class="muted">Public repositories on github.com, gitlab.com and codeberg.org are supported.</p>
+<section class="card hero">
+  <div>
+    <h1>Scan a repository</h1>
+    <p class="muted">Paste the URL of a public Git repository. The code is analyzed with Semgrep and cppcheck in an isolated worker.</p>
+  </div>
+  {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+  <form class="inline" method="post" action="/analyses">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    <label class="urlfield">
+      {{ icon("repo") }}
+      <span class="sr-only">Repository URL</span>
+      <input type="text" name="repo_url" required maxlength="500" placeholder="https://github.com/owner/repo">
+    </label>
+    <button class="big" type="submit">{{ icon("search", 16) }} Start scan</button>
+  </form>
+  <div class="chips">
+    Supported hosts <span class="chip">github.com</span><span class="chip">gitlab.com</span><span class="chip">codeberg.org</span>
+    <span class="push">Results are kept for 24 hours</span>
+  </div>
+</section>
 
-<h2>Your scans</h2>
 {% if items %}
-<table>
-  <thead><tr><th>Repository</th><th>Status</th><th>Issues</th><th></th></tr></thead>
-  <tbody>
-  {% for it in items %}
-    <tr>
-      <td>{{ it.repo_url }}</td>
-      <td>{{ it.status }}</td>
-      <td>
+{% set active = items | rejectattr("status", "in", ["completed", "failed"]) | list %}
+{% set completed = items | selectattr("status", "equalto", "completed") | list %}
+{% set repos = namespace(ids=[]) %}{% for it in items %}{% set repos.ids = repos.ids + [project_id(it.repo_url)] %}{% endfor %}
+<section class="grid" aria-label="Summary">
+  <div class="card stat"><div class="label">Scans</div><div class="value">{{ items | length }}</div></div>
+  <div class="card stat"><div class="label">In progress</div><div class="value accent">{{ active | length }}</div></div>
+  <div class="card stat"><div class="label">Completed</div><div class="value">{{ completed | length }}</div></div>
+  <div class="card stat"><div class="label">Repositories</div><div class="value">{{ repos.ids | unique | list | length }}</div></div>
+</section>
+{% endif %}
+
+<section class="stack">
+  <div class="section-head">
+    <h2>Your scans</h2>
+    {% if items %}
+    <form method="post" action="/clear-finished">
+      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+      <button class="secondary" type="submit">Delete all finished scans</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if items %}
+  <div class="card rows">
+    <div class="row head scan-row"><span>Repository</span><span>Status</span><span>Issues</span><span class="row-actions">Actions</span></div>
+    {% for it in items %}
+    <div class="row scan-row">
+      <div>
+        <a class="repo" href="/analyses/{{ it.id }}">{{ it.repo_url | replace("https://", "") }}</a>
+        <div class="muted small">{{ it.created | utc }}</div>
+      </div>
+      <div>{{ status_pill(it.status) }}</div>
+      <div>
         {% if it.status == "completed" %}
-          {{ it.findings_high }} high · {{ it.findings_medium }} medium · {{ it.findings_low }} low
+          {{ sevbar(it.findings_high, it.findings_medium, it.findings_low) }}
+          {{ counts(it.findings_high, it.findings_medium, it.findings_low) }}
+        {% elif it.status == "failed" %}
+          <span class="error small">{{ it.error or "Scan failed" }}</span>
+        {% else %}
+          <div class="indeterminate" aria-hidden="true"></div>
+          <div class="muted small">Working&hellip;</div>
         {% endif %}
-      </td>
-      <td class="nowrap">
+      </div>
+      <div class="row-actions">
         <a href="/analyses/{{ it.id }}">Open</a>
-        <a href="/projects/{{ project_id(it.repo_url) }}">Project</a>
+        <a class="quiet" href="/projects/{{ project_id(it.repo_url) }}">Project</a>
         {% if it.status in ("completed", "failed") %}
         <form class="inline-form" method="post" action="/analyses/{{ it.id }}/delete">
           <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-          <button class="link" type="submit">Delete</button>
+          <button class="link danger" type="submit">Delete</button>
         </form>
         {% endif %}
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-<form method="post" action="/clear-finished">
-  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button class="link" type="submit">Delete all finished scans</button>
-</form>
-{% else %}
-<p class="muted">No scans yet. Results are kept for 24 hours.</p>
-{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty">No scans yet. Paste a repository URL above to start.</div>
+  {% endif %}
+</section>
 {% endblock %}

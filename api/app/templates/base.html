@@ -1,4 +1,4 @@
-<!doctype html>
+{% from "_macros.html" import icon %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -8,17 +8,25 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <strong><a href="/">CodeCheck</a></strong> <span class="muted version">{{ app_version() }}</span>
-    {% if sess %}
-    <nav><a href="/">Scans</a> <a href="/projects">Projects</a>{% if sess.is_admin %} <a href="/admin">Admin</a>{% endif %}</nav>
-    <form method="post" action="/logout">
-      <span class="muted">{{ sess.login }}</span>
-      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-      <button class="link" type="submit">Sign out</button>
-    </form>
-    {% endif %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">{{ icon("logo", 26) }} CodeCheck <span class="version">{{ app_version() }}</span></a>
+      {% if sess %}
+      {% set path = request.url.path %}
+      <nav class="mainnav" aria-label="Main">
+        <a href="/"{% if path == "/" or path.startswith("/analyses") %} aria-current="page"{% endif %}>Scans</a>
+        <a href="/projects"{% if path.startswith("/projects") %} aria-current="page"{% endif %}>Projects</a>
+        {% if sess.is_admin %}<a href="/admin"{% if path.startswith("/admin") %} aria-current="page"{% endif %}>Admin</a>{% endif %}
+      </nav>
+      <form class="user" method="post" action="/logout">
+        <span class="avatar" aria-hidden="true">{{ sess.login[:2] | upper }}</span>
+        <span>{{ sess.login }}</span>
+        <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+        <button class="secondary" type="submit">Sign out</button>
+      </form>
+      {% endif %}
+    </div>
   </header>
-  <main>{% block content %}{% endblock %}</main>
+  {% block body %}<main>{% block content %}{% endblock %}</main>{% endblock %}
 </body>
 </html>
