@@ -44,3 +44,4 @@ header nav { display: inline-flex; gap: .9rem; margin-left: 1.5rem; }
 .spinner.stopped { animation: none; opacity: .35; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+.ok { font-weight: 600; }

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from app import db
+from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
 from app.limits import BodySizeLimitMiddleware
 from app.projects import router as projects_router
@@ -39,6 +40,7 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")
 app.include_router(auth_router)
 app.include_router(router)
 app.include_router(projects_router)
+app.include_router(admin_router)
 # Oversized bodies are refused before any route or form parsing (SEC-004).
 app.add_middleware(BodySizeLimitMiddleware)
 

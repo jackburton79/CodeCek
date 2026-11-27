@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Administration · CodeCheck{% endblock %}
+{% block content %}
+<h1>Administration</h1>
+{% if notice %}<p class="{{ 'error' if notice_kind == 'error' else 'ok' }}" role="status">{{ notice }}</p>{% endif %}
+
+<h2>Invite someone</h2>
+<form class="inline" method="post" action="/admin/invite">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  <input type="text" name="who" required maxlength="60" placeholder="GitHub login or numeric id" aria-label="GitHub login or numeric id">
+  <button type="submit">Invite</button>
+</form>
+<p class="muted">The invitation is used up by the first sign-in. A numeric GitHub id is safer than a login, which can be renamed or given to someone else.</p>
+
+<h2>Waiting invitations</h2>
+{% if invites %}
+<table>
+  <thead><tr><th>Invited</th><th>Since</th><th></th></tr></thead>
+  <tbody>
+  {% for i in invites %}
+    <tr>
+      <td>{{ i.key }}</td>
+      <td class="nowrap">{{ i.created_at }}</td>
+      <td>
+        <form class="inline-form" method="post" action="/admin/cancel-invite">
+          <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+          <input type="hidden" name="key" value="{{ i.key }}">
+          <button class="link" type="submit">Cancel</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">None.</p>
+{% endif %}
+
+<h2>Accounts</h2>
+{% if accounts %}
+<table>
+  <thead><tr><th>GitHub login</th><th>Id</th><th>Last sign-in</th><th>Access</th><th></th></tr></thead>
+  <tbody>
+  {% for a in accounts %}
+    <tr>
+      <td>{{ a.login }}{% if a.admin %} <span class="badge low">admin</span>{% endif %}{% if a.me %} <span class="muted">(you)</span>{% endif %}</td>
+      <td>{{ a.id }}</td>
+      <td class="nowrap">{{ a.last_login }}</td>
+      <td>{{ a.state }}</td>
+      <td class="nowrap">
+        {% if not a.admin and not a.me %}
+          {% for action, label, show in (
+            ("allow", "Allow", a.state == "not allowed"),
+            ("revoke", "Revoke", a.state == "allowed"),
+            ("block", "Block", a.state != "blocked"),
+            ("unblock", "Unblock", a.state == "blocked")) %}
+            {% if show %}
+            <form class="inline-form" method="post" action="/admin/account">
+              <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+              <input type="hidden" name="who" value="{{ a.id }}">
+              <input type="hidden" name="action" value="{{ action }}">
+              <button class="link" type="submit">{{ label }}</button>
+            </form>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">Nobody has signed in yet.</p>
+{% endif %}
+<p class="muted">Administrators are the logins or ids in <code>ADMIN_LOGINS</code> on the server. They cannot be changed from this page.</p>
+{% endblock %}

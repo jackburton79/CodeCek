@@ -27,9 +27,15 @@ _LOGIN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38})")
 
 
 def admin_logins() -> set[str]:
-    """GitHub logins that may always sign in (ADMIN_LOGINS, comma separated)."""
+    """Entries of ADMIN_LOGINS (comma separated): GitHub logins and/or numeric GitHub ids."""
     raw = os.environ.get("ADMIN_LOGINS", "")
     return {part.strip().lower().removeprefix("@") for part in raw.split(",") if part.strip()}
+
+
+def is_admin(github_id: int, login: str) -> bool:
+    """Listed in ADMIN_LOGINS by login or by numeric id (the id survives a rename)."""
+    entries = admin_logins()
+    return login.lower() in entries or str(github_id) in entries
 
 
 def invite_key(who: str) -> str:
@@ -82,7 +88,7 @@ def record_login(github_id: int, login: str, *, trusted: bool = False) -> bool:
             keys = (login.lower(), f"id:{github_id}")
             consumed = conn.execute("DELETE FROM invites WHERE key IN (?, ?)", keys).rowcount
             grant = consumed > 0
-        if not grant and login.lower() not in admin_logins():
+        if not grant and not is_admin(github_id, login):
             conn.commit()
             return False  # not invited: nothing is written
         conn.execute(
@@ -104,7 +110,7 @@ def access_allowed(github_id: int, login: str) -> bool:
         ).fetchone()
     if row and row["blocked"]:
         return False
-    return login.lower() in admin_logins() or bool(row and row["allowed"])
+    return is_admin(github_id, login) or bool(row and row["allowed"])
 
 
 def is_blocked(github_id: int) -> bool:
@@ -154,6 +160,14 @@ def revoke(who: str) -> int:
         gone = conn.execute("DELETE FROM invites WHERE key = ?", (key,)).rowcount
         conn.commit()
         return cur.rowcount + gone
+
+
+def cancel_invite(key: str) -> int:
+    """Remove one waiting invitation by the key list_invites() shows. Returns how many."""
+    with closing(connect()) as conn:
+        cur = conn.execute("DELETE FROM invites WHERE key = ?", (key,))
+        conn.commit()
+        return cur.rowcount
 
 
 def list_invites() -> list[sqlite3.Row]:
