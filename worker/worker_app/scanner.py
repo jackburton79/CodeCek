@@ -6,6 +6,7 @@ The source tree is untrusted: it is mounted read-only and never executed.
 
 import json
 import os
+import re
 import subprocess  # nosec B404 - only for TimeoutExpired; processes start in scratch.py
 import sys
 from collections import Counter
@@ -161,6 +162,92 @@ def coverage(root: Path) -> dict[str, str]:
     }
 
 
+GITLEAKS_TIMEOUT_SECONDS = 300
+GITLEAKS_BIN = "/usr/local/bin/gitleaks"
+# Our own configuration (the built-in rules, nothing else). A configuration, an ignore file or
+# "gitleaks:allow" comments inside the scanned repository are not honoured: otherwise any
+# repository could switch the scanner off for its own secrets.
+GITLEAKS_CONFIG = os.environ.get("GITLEAKS_CONFIG", "/srv/gitleaks.toml")
+
+
+def parse_gitleaks(output: str, root: Path) -> list[dict]:
+    """Normalize gitleaks' JSON report. The secret itself is never read, only where it is."""
+    data = json.loads(output)
+    if not isinstance(data, list):
+        raise ValueError("unexpected report")
+    findings = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        rule = re.sub(r"[^A-Za-z0-9_.-]", "-", str(item.get("RuleID", "")))[:100] or "unknown"
+        start = int(item.get("StartLine") or 0)
+        findings.append(
+            {
+                "rule": f"gitleaks.{rule}",
+                "tool": "gitleaks:secrets",
+                "severity": "high",
+                "category": "secrets",
+                "cwe": "CWE-798",
+                "file": _clean_path(str(item.get("File", "")), root),
+                "line": start,
+                "end_line": int(item.get("EndLine") or start),
+                "message": str(item.get("Description", ""))[:MAX_MESSAGE_CHARS],
+            }
+        )
+    return findings
+
+
+def run_gitleaks(root: Path, scratch: Path) -> list[dict]:
+    ignore_dir = scratch / "gitleaks-ignore"  # empty: the repository's .gitleaksignore is not read
+    ignore_dir.mkdir(exist_ok=True)
+    cmd = [
+        GITLEAKS_BIN,
+        "dir",
+        str(root),
+        "--config",
+        GITLEAKS_CONFIG,
+        "--ignore-gitleaks-allow",
+        "--gitleaks-ignore-path",
+        str(ignore_dir),
+        "--report-format",
+        "json",
+        "--report-path",
+        "-",
+        "--redact",
+        "--exit-code",
+        "0",
+        "--no-banner",
+        "--no-color",
+        "--log-level",
+        "error",
+        "--max-decode-depth",
+        "0",
+        "--max-target-megabytes",
+        "1",
+    ]
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(scratch), "TMPDIR": str(scratch)}
+    try:
+        returncode, stdout, _ = run_in_own_group(cmd, env, GITLEAKS_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise ScanError("scan timed out") from exc
+    if returncode != 0:
+        raise ScanError(f"exited with code {returncode}")
+    try:
+        return parse_gitleaks(stdout, root)
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        raise ScanError("unparseable gitleaks output") from exc
+
+
+def _drop_duplicate_secrets(findings: list[dict]) -> list[dict]:
+    """Where gitleaks and the Semgrep private-key rule report the same line, keep gitleaks."""
+    seen = {(f["file"], f["line"]) for f in findings if f.get("tool") == "gitleaks:secrets"}
+    return [
+        f
+        for f in findings
+        if not (f.get("tool") == "semgrep:secrets" and (f["file"], f["line"]) in seen)
+    ]
+
+
 CPPCHECK_TIMEOUT_SECONDS = 900
 CPPCHECK_BIN = "/usr/bin/cppcheck"
 _C_FAMILY = {"C", "C++", "C/C++"}
@@ -257,6 +344,8 @@ def scan(root: Path, on_stage: StageCallback | None = None, selection: object = 
                 lambda root, scratch: run_semgrep(root, scratch, chosen.semgrep),
             )
         )
+    if chosen.gitleaks:
+        runners.append(("gitleaks", chosen.gitleaks, run_gitleaks))
     if chosen.cppcheck:
         runners.append(("cppcheck", chosen.cppcheck, run_cppcheck))
     if not runners:
@@ -278,5 +367,6 @@ def scan(root: Path, on_stage: StageCallback | None = None, selection: object = 
                 skipped.update({i: "failed" for i in item_ids})
     if len(warnings) == len(runners):
         raise ScanError("; ".join(warnings))
+    findings = _drop_duplicate_secrets(findings)
     findings.sort(key=lambda f: (_SEVERITY_ORDER[f["severity"]], f["file"], f["line"]))
     return ScanResult(findings[:MAX_FINDINGS], warnings, cov, tools_run, skipped)

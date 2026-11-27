@@ -142,6 +142,7 @@ STAGE_LABELS = {
     "prepare": "Preparing the scan",
     "clone": "Cloning the repository",
     "semgrep": "Running Semgrep",
+    "gitleaks": "Running gitleaks",
     "cppcheck": "Running cppcheck",
 }
 WAITING_LABELS = {

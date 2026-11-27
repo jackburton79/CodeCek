@@ -1,0 +1,4 @@
+# Built-in gitleaks rules only. Used with --config so that a .gitleaks.toml inside a scanned
+# repository cannot change what is detected.
+[extend]
+useDefault = true

@@ -264,6 +264,7 @@ def test_scan_removes_its_private_directory(tmp_path, monkeypatch):
         return []
 
     monkeypatch.setattr(scanner, "run_semgrep", fake_semgrep)
+    monkeypatch.setattr(scanner, "run_gitleaks", lambda root, scratch: [])
     monkeypatch.setattr(scanner, "job_scratch", lambda: job_scratch(base))
     scanner.scan(src)
     assert len(created) == 1 and not created[0].exists()

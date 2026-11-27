@@ -118,6 +118,7 @@ def test_scan_reports_each_stage(tmp_path, monkeypatch):
     monkeypatch.setattr(scanner, "job_scratch", fake_scratch)
     monkeypatch.setattr(scanner, "run_semgrep", lambda root, scratch, packs=None: [])
     monkeypatch.setattr(scanner, "run_cppcheck", lambda root, scratch, packs=None: [])
+    monkeypatch.setattr(scanner, "run_gitleaks", lambda root, scratch: [])
     seen = []
     scanner.scan(tmp_path, lambda name, number, total, cov: seen.append((name, number, total)))
-    assert seen == [("semgrep", 1, 2), ("cppcheck", 2, 2)]
+    assert seen == [("semgrep", 1, 3), ("gitleaks", 2, 3), ("cppcheck", 3, 3)]

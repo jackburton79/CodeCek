@@ -239,7 +239,7 @@ def _scan_form(client, env, **fields):
 def test_the_form_offers_every_tool_with_its_languages_and_purpose(client, env):
     _login(client)
     page = client.get("/").text
-    for item in ("semgrep:python", "semgrep:secrets", "cppcheck:c-cpp"):
+    for item in ("semgrep:python", "semgrep:secrets", "gitleaks:secrets", "cppcheck:c-cpp"):
         assert f'value="{item}"' in page
     assert "C, C++" in page and "Bugs, undefined behavior" in page
 
@@ -257,7 +257,8 @@ def test_a_form_without_the_tools_field_gets_the_defaults(client, env):
     _login(client)
     assert _scan_form(client, env).status_code == 303
     assert set(_queued_job(env)["tools"]) == {
-        "semgrep:python", "semgrep:javascript", "semgrep:cpp", "semgrep:secrets", "cppcheck:c-cpp"
+        "semgrep:python", "semgrep:javascript", "semgrep:cpp", "semgrep:secrets",
+        "gitleaks:secrets", "cppcheck:c-cpp",
     }  # fmt: skip
 
 
