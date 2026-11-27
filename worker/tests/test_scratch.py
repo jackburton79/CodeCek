@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -153,3 +154,117 @@ def test_reset_does_nothing_outside_the_worker_image(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKER_ISOLATED", "1")
     reset_in_container()
     assert calls == [1]
+
+
+# --- per-scan private directory and process group -----------------------------------------------
+
+
+from worker_app import scanner  # noqa: E402
+from worker_app.scratch import job_scratch, remove_tree, run_in_own_group  # noqa: E402
+
+
+def _alive(pid: int) -> bool:
+    try:
+        status = open(f"/proc/{pid}/status").read()  # noqa: SIM115
+    except OSError:
+        return False
+    return "\nState:\tZ" not in status  # a zombie is dead, only waiting to be reaped
+
+
+def _wait_dead(pid: int, seconds: float = 3.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not _alive(pid):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_job_scratch_is_private_random_and_removed(tmp_path):
+    (tmp_path / "someone-elses-file").write_text("keep")
+    (tmp_path / "scan-not-ours").mkdir()
+    with job_scratch(tmp_path) as first:
+        assert first.parent == tmp_path and first.name.startswith("scan-")
+        assert (first.stat().st_mode & 0o777) == 0o700
+        (first / "x").write_text("x")
+        with job_scratch(tmp_path) as second:
+            assert second != first
+    assert not first.exists() and not second.exists()
+    # Only what the function created is removed: this is what makes it safe on a laptop.
+    assert (tmp_path / "someone-elses-file").read_text() == "keep"
+    assert (tmp_path / "scan-not-ours").is_dir()
+
+
+def test_job_scratch_is_removed_when_the_scan_raises(tmp_path):
+    with pytest.raises(RuntimeError), job_scratch(tmp_path) as path:
+        (path / "sub").mkdir()
+        raise RuntimeError
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_remove_tree_never_follows_a_symlink(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "f").write_text("keep")
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    remove_tree(link)
+    assert not link.exists() and (target / "f").read_text() == "keep"
+
+
+def test_run_in_own_group_returns_output_and_exit_code():
+    code, out, err = run_in_own_group(["sh", "-c", "echo out; echo err >&2; exit 3"], {}, 10)
+    assert (code, out.strip(), err.strip()) == (3, "out", "err")
+
+
+def test_helpers_left_running_by_the_analyzer_are_killed(tmp_path):
+    pidfile = tmp_path / "pid"
+    # The "analyzer" starts a helper and exits at once, as a crashing scanner might.
+    code, _, _ = run_in_own_group(
+        ["sh", "-c", f"sleep 60 & echo $! > {pidfile}"], {"PATH": "/usr/bin:/bin"}, 10
+    )
+    assert code == 0
+    assert _wait_dead(int(pidfile.read_text()))
+
+
+def test_timeout_kills_the_whole_group(tmp_path):
+    pidfile = tmp_path / "pid"
+    cmd = ["sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"]
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_in_own_group(cmd, {"PATH": "/usr/bin:/bin"}, 0.5)
+    assert _wait_dead(int(pidfile.read_text()))
+
+
+def test_analyzers_get_the_private_directory_as_home_and_tmpdir(tmp_path, monkeypatch):
+    seen = []
+
+    def fake(cmd, env, timeout):
+        seen.append(env)
+        return 0, '{"results": []}', ""
+
+    monkeypatch.setattr(scanner, "run_in_own_group", fake)
+    assert scanner.run_semgrep(tmp_path, tmp_path / "job") == []
+    assert scanner.run_cppcheck(tmp_path, tmp_path / "job") == []
+    for env in seen:
+        assert env["HOME"] == env["TMPDIR"] == str(tmp_path / "job")
+
+
+def test_scan_removes_its_private_directory(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.py").write_text("print(1)")
+    base = tmp_path / "tmp"
+    base.mkdir()
+    created = []
+
+    def fake_semgrep(root, scratch):
+        created.append(scratch)
+        assert scratch.is_dir() and scratch.parent == base
+        (scratch / "left-behind").write_text("x")
+        return []
+
+    monkeypatch.setattr(scanner, "run_semgrep", fake_semgrep)
+    monkeypatch.setattr(scanner, "job_scratch", lambda: job_scratch(base))
+    scanner.scan(src)
+    assert len(created) == 1 and not created[0].exists()
+    assert list(base.iterdir()) == []
