@@ -38,3 +38,7 @@
 {"ts": "2026-11-27T07:00:19Z", "id": "SEC-014", "event": "created", "by": "claude (security-verify R2)", "severity": "Info"}
 {"ts": "2026-11-27T12:56:08Z", "id": "SEC-014", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79"}
 {"ts": "2026-11-27T12:56:08Z", "id": "SEC-014", "event": "status", "from": "Open", "to": "Fixed", "by": "claude, su richiesta di jackburton79", "commit": "7aa57f2"}
+{"ts": "2026-11-27T18:01:58Z", "id": "SEC-003", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R3)", "commit": "e92316d"}
+{"ts": "2026-11-27T18:01:58Z", "id": "SEC-014", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R3)", "commit": "e92316d"}
+{"ts": "2026-11-27T18:01:58Z", "id": "SEC-013", "event": "note", "by": "claude (security-verify R3)", "note": "deploy/setup-vm.sh installa un servizio systemd con regole DOCKER-USER (DROP dei NEW da 172.30.0.0/24, ACCEPT per Caddy 172.30.0.250). Risolto nel repository ma non marcato Fixed e non provato su un host: attende conferma tramite security-fix."}
+{"ts": "2026-11-27T18:01:58Z", "id": "SEC-015", "event": "created", "by": "claude (security-verify R3)", "severity": "Low"}

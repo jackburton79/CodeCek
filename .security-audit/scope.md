@@ -1,9 +1,9 @@
 # Security audit scope: CodeCheck
 
 - **Audited by:** Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code · **Date:** 2026-11-27 · **Commit:** a2beb85
-- **Purpose and users:** servizio web che analizza staticamente repository pubblici (Semgrep, cppcheck) e classifica i problemi; accesso solo con GitHub (OAuth): può entrare chiunque abbia un account GitHub; in locale login finto.
+- **Purpose and users:** servizio web che analizza staticamente repository pubblici (Semgrep, cppcheck) e classifica i problemi; accesso solo con GitHub (OAuth) e solo su invito (pagina /admin, ADMIN_LOGINS); in locale login finto.
 - **Stack:** Python (FastAPI, Jinja2 server-side, nessun JavaScript), Redis, SQLite, Docker Compose (api, fetcher, worker, redis), GitHub Actions.
-- **Exposure:** Internet-facing (dietro reverse proxy TLS, API legata a 127.0.0.1:8000)
+- **Exposure:** Internet-facing (Caddy con TLS davanti all'API, rete edge con filtro di uscita sull'host)
 - **Data handled:** id e login GitHub degli utenti (nessuna password, nessuna email); codice sorgente di repository pubblici clonati e risultati dell'analisi (24 ore). Dichiarato: anche codice sorgente privato di terzi, non ancora supportato dal codice.
 - **Countries and sectors:** non chiesto; app in italiano, se in UE vale il GDPR.
 - **Authorisation confirmed by:** proprietario del repository (dichiarato in chat), 2026-11-27
@@ -15,7 +15,7 @@
 
 ## Attack surface map
 
-- **Entry points:** GET /login, GET /auth/github/login, GET /auth/github/callback, POST /logout, GET /, POST /analyses, GET /analyses/{id}, GET /api/analyses/{id}, GET /api/analyses/{id}/findings, POST /analyses/{id}/delete, POST /clear-finished, GET /health, GET /static; CLI `app.manage create-user`; code Redis (analysis:jobs, analysis:scan, analysis:cleanup).
+- **Entry points:** GET /login, GET /admin e POST /admin/*, GET /projects, GET /projects/{id}, POST /projects/{id}/rescan, GET /auth/github/login, GET /auth/github/callback, POST /logout, GET /, POST /analyses, GET /analyses/{id}, GET /api/analyses/{id}, GET /api/analyses/{id}/findings, POST /analyses/{id}/delete, POST /clear-finished, GET /health, GET /static; CLI `app.manage create-user`; code Redis (analysis:jobs, analysis:scan, analysis:cleanup).
 - **Authentication:** GitHub OAuth (PKCE, state); sessione lato server in Redis, cookie __Host-session; applicata con la dipendenza `current_session` su ogni rotta tranne login, health e static.
 - **Authorisation:** ownership per analisi (`owner == uid`, 404 altrimenti); un solo ruolo.
 - **Data stores and external calls:** SQLite (account GitHub), GitHub (solo via egress-proxy-auth), Redis (sessioni, code, risultati), clone git HTTPS da github.com, gitlab.com, codeberg.org (solo fetcher).

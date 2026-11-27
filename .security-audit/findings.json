@@ -11,7 +11,7 @@
     "maxAcceptDays": 90,
     "criticalAcceptable": false
   },
-  "nextId": 15,
+  "nextId": 16,
   "runs": [
     {
       "id": "R1",
@@ -50,6 +50,25 @@
       ],
       "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
       "gate": "failed"
+    },
+    {
+      "id": "R3",
+      "date": "2026-11-27",
+      "commit": "e92316d",
+      "type": "quick",
+      "coverage": "Reduced",
+      "tools": [
+        {
+          "name": "git",
+          "version": "2.43.0"
+        },
+        {
+          "name": "pytest",
+          "version": "locale"
+        }
+      ],
+      "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
+      "gate": "passed (quick, copertura ridotta: non basta per il sign-off)"
     }
   ],
   "findings": [
@@ -218,7 +237,7 @@
           "symbol": "login",
           "fingerprint": "08eab87753c61b3b",
           "fpInput": "CWE-307|api/app/web.py|login|if not (_allow(r, f\"rl:login:ip:{ip}\", 20, 900) and _allow(r, email_key, 5, 900)):",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "api/app/web.py",
@@ -226,7 +245,7 @@
           "symbol": "_allow",
           "fingerprint": "70158ef123560f33",
           "fpInput": "CWE-307|api/app/web.py|_allow|count = r.incr(key)",
-          "resolved": false
+          "resolved": true
         },
         {
           "file": "api/Dockerfile",
@@ -234,7 +253,7 @@
           "symbol": "CMD.uvicorn",
           "fingerprint": "4456fc6a2093634e",
           "fpInput": "CWE-307|api/Dockerfile|CMD.uvicorn",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -244,7 +263,7 @@
       "impact": "Chiunque su internet, senza credenziali, può impedire il login a tutti gli utenti con 20 richieste ogni 15 minuti. Il limite per IP non protegge dal password spraying distribuito.",
       "fix": "Dietro al proxy: avviare uvicorn con --proxy-headers e --forwarded-allow-ips con l'IP esatto del proxy (o leggere l'header dal proxy con un meccanismo fidato). Separare il contatore per IP dai login riusciti. Rendere atomico INCR+EXPIRE (pipeline o script Lua). Valutare un ritardo progressivo per email al posto del blocco duro.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
@@ -252,13 +271,18 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R2",
-        "commit": "98b9166"
+        "run": "R3",
+        "commit": "e92316d"
       },
       "rootCause": null,
       "fixNote": "uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account. AGGIORNAMENTO (login GitHub): il codice del login con password e il suo rate limit sono stati rimossi; i contatori atomici sono in api/app/ratelimit.py e limitano ora i passaggi /auth/github/* per IP (rl:oauth:ip:*). Il rilevamento dell'IP reale via TRUSTED_PROXY_IPS resta valido.",
       "fixCommit": "ec231ec",
-      "verification": null,
+      "verification": {
+        "run": "R3",
+        "commit": "e92316d",
+        "evidence": "deploy/docker-compose.prod.yml: Caddy ha l'indirizzo fisso 172.30.0.250 sulla rete edge e l'API si fida di X-Forwarded-For solo da quell'indirizzo (FORWARDED_ALLOW_IPS); Caddy sostituisce l'header ricevuto dai client. L'assunzione non verificabile del primo fix (IP del gateway) non serve più: l'IP del proxy è dichiarato, non dedotto. Il limite per IP (api/ratelimit.py, INCRBY+EXPIRE NX atomici) vale ora per il client reale; il login con password e il blocco per email non esistono più.",
+        "test": "api/tests (CI su main, verde); il login in staging è stato provato dall'utente. Non provato: l'IP client nei log reali"
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -373,8 +397,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R2",
-        "commit": "98b9166"
+        "run": "R3",
+        "commit": "e92316d"
       },
       "rootCause": null,
       "fixNote": null,
@@ -500,8 +524,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R2",
-        "commit": "98b9166"
+        "run": "R3",
+        "commit": "e92316d"
       },
       "rootCause": null,
       "fixNote": null,
@@ -561,8 +585,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R2",
-        "commit": "98b9166"
+        "run": "R3",
+        "commit": "e92316d"
       },
       "rootCause": null,
       "fixNote": null,
@@ -738,8 +762,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R2",
-        "commit": "98b9166"
+        "run": "R3",
+        "commit": "e92316d"
       },
       "rootCause": null,
       "fixNote": null,
@@ -833,8 +857,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R2",
-        "commit": "98b9166"
+        "run": "R3",
+        "commit": "e92316d"
       },
       "rootCause": null,
       "fixNote": null,
@@ -860,7 +884,7 @@
           "symbol": "github_callback",
           "fingerprint": "071c3f395efba0b5",
           "fpInput": "CWE-248|api/app/auth_routes.py|github_callback|not hmac.compare_digest(cookie_state, state)",
-          "resolved": false
+          "resolved": true
         }
       ],
       "sources": [
@@ -870,7 +894,7 @@
       "impact": "Solo una pagina di errore per chi segue un link costruito apposta; nessun accesso né esposizione di dati.",
       "fix": "Confrontare i byte (state.encode() e cookie_state.encode()), oppure rifiutare con 400 gli state che non sono ASCII.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R2",
@@ -878,12 +902,62 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R2",
-        "commit": "98b9166"
+        "run": "R3",
+        "commit": "e92316d"
       },
       "rootCause": "hmac.compare_digest su str con caratteri non ASCII (state dalla query o dal cookie, controllati dal client) solleva TypeError.",
       "fixNote": "Il confronto avviene sui byte (_same_state in auth_routes.py, utf-8 con surrogatepass): uno state non ASCII dà 400 come qualunque altro non valido. Test parametrizzato in api/tests/test_auth_routes.py (query e cookie; solo in CI: fastapi assente in locale).",
       "fixCommit": "7aa57f2",
+      "verification": {
+        "run": "R3",
+        "commit": "e92316d",
+        "evidence": "api/auth_routes.py:88-93 _same_state confronta byte (utf-8, surrogatepass): uno state non ASCII dà 400 invece di TypeError/500.",
+        "test": "test_non_ascii_state_is_a_400_not_a_crash (query e cookie come header grezzo): passato in CI su main"
+      },
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-015",
+      "title": "Gli amministratori (ADMIN_LOGINS) e gli inviti possono essere indicati per login GitHub, che può essere riassegnato",
+      "severity": "Low",
+      "confidence": "Likely",
+      "owasp": "A01:2025",
+      "cwe": "CWE-639",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/db.py",
+          "line": 38,
+          "symbol": "is_admin",
+          "fingerprint": "f17894d65d55eeac",
+          "fpInput": "CWE-639|api/app/db.py|is_admin|return login.lower() in entries or str(github_id) in entries",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "is_admin e access_allowed accettano un login come identificativo (ADMIN_LOGINS=nome). Un login GitHub non è permanente: se l'amministratore rinomina o cancella l'account, chiunque lo registri poi accede come amministratore (e lo stesso vale per un invito per login non ancora consumato). L'id numerico è supportato ma non è l'unica forma accettata, e non l'ho trovato imposto né segnalato nella documentazione.",
+      "impact": "Chi riprende il login di un amministratore ottiene la pagina /admin: può invitare account e bloccare o revocare gli altri. Non vede analisi o codice di altri utenti. Serve che l'amministratore abbandoni il login.",
+      "fix": "Documentare e preferire gli id numerici in ADMIN_LOGINS; meglio, rifiutare i login nelle voci di amministratore (solo id) oppure registrare l'id al primo accesso e ignorare il login da quel momento. Per gli inviti per login, consumarli al primo accesso (già fatto) e mostrarne la scadenza.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R3",
+        "commit": "e92316d",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R3",
+        "commit": "e92316d"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
       "verification": null,
       "secret": null,
       "falsePositive": null,
