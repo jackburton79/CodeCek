@@ -27,7 +27,8 @@ jobs:
       - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app
       # Audited separately: each service has its own image and its own dependency set.
       - run: pip-audit -r api/requirements.txt
-      - run: pip-audit -r worker/requirements.txt
+      # worker: audited on the installed packages of its image (see the images job), because
+      # semgrep's own pins are overridden in the Dockerfile.
       - run: pip-audit -r fetcher/requirements.txt
 
   secrets:
@@ -130,6 +131,16 @@ jobs:
           ")
           echo "$out"
           echo "$out" | jq -e '(.warnings | length == 0) and (.tools | index("cppcheck")) and (.tools | index("codecheck"))'
+      - name: Audit the Python packages installed in the worker image
+        if: matrix.service == 'worker'
+        run: |
+          set -eu
+          pip install pip-audit
+          cid=$(docker create codecheck-worker:ci)
+          mkdir "$RUNNER_TEMP/site"
+          docker cp "$cid:/venv/lib/python3.13/site-packages/." "$RUNNER_TEMP/site"
+          docker rm "$cid" > /dev/null
+          pip-audit --path "$RUNNER_TEMP/site"
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: codecheck-${{ matrix.service }}:ci

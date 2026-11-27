@@ -4,9 +4,11 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
 RUN pip --python /venv/bin/python install -r requirements.txt
-# semgrep pins mcp==1.29.0 (CVE-2026-115563, fixed in 1.30.0). The MCP feature is unused here,
-# so override it, then smoke-test that semgrep still starts.
-RUN pip --python /venv/bin/python install mcp==1.30.0 \
+# semgrep pins old versions of some dependencies with known CVEs (mcp 1.29.0, opentelemetry-api
+# 1.37.0, wcmatch 8.5.2). Override them with the fixed releases (pip warns about the conflict,
+# which is expected), then smoke-test that semgrep still starts. CI scans the installed packages
+# (pip-audit) and runs the real scanner on samples, so a broken override fails the build.
+RUN pip --python /venv/bin/python install mcp==1.30.0 opentelemetry-api==1.45.2 wcmatch==11.2 \
  && SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off /venv/bin/semgrep --version
 
 FROM python:3.13-slim-bookworm
