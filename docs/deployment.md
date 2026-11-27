@@ -10,6 +10,8 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`:
 
 ## One-time setup on the VM
 
+**Shortcut:** after installing Docker, steps 1–2 and the authorized_keys line below are done by `sudo deploy/setup-vm.sh <deploy_key.pub>` from a checkout of the repository (safe to run again; it never touches `.env`). The manual steps stay documented for reference.
+
 ```bash
 # 1. Docker Engine + compose plugin from Docker's apt repository (arm64), then:
 sudo useradd -m -s /bin/bash deploy
