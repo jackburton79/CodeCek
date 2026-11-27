@@ -49,7 +49,7 @@ COMMON='-@all +ping'
 
   # api: sessions, rate limits, per-user lists, enqueueing and reading results.
   echo "user api on #$(hash "$REDIS_API_PASSWORD") ~session:* ~rl:* ~user:* ~analysis:* $COMMON" \
-    "+hset +hget +hgetall +expire +incrby +multi +exec +del +zadd +zrange +zrevrange +zrem +zremrangebyrank +get +rpush"
+    "+hset +hget +hgetall +expire +incrby +multi +exec +del +zadd +zrange +zrevrange +zrem +zremrangebyrank +get +rpush +llen"
 
   # fetcher: pops jobs and cleanup requests, updates the job status, queues scans.
   # Write-only on job data: it cannot read other users' analyses or touch sessions.

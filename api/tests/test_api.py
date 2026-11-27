@@ -1,4 +1,5 @@
 import json
+import time
 
 import fakeredis
 import pytest
@@ -315,3 +316,61 @@ def test_rate_limit_counters_always_expire(client, env):
     keys = env.keys("rl:login:*")
     assert len(keys) == 2
     assert all(0 < env.ttl(key) <= web.LOGIN_WINDOW_SECONDS for key in keys)
+
+
+# --- SEC-010: capacity limits --------------------------------------------------------------------
+
+
+def _post_analysis(client, env):
+    return client.post(
+        "/analyses",
+        data={"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf(env)},
+        headers=ORIGIN,
+    )
+
+
+def test_user_cannot_have_more_than_two_active_analyses(client, env):
+    _add_user()
+    _login(client)
+    assert _post_analysis(client, env).status_code == 303
+    assert _post_analysis(client, env).status_code == 303
+    res = _post_analysis(client, env)
+    assert res.status_code == 429
+    assert res.headers["retry-after"] == "60"
+    assert env.llen("analysis:jobs") == 2
+    # A refused request must not use up the hourly submission budget.
+    assert int(env.get(env.keys("rl:submit:*")[0])) == 2
+
+
+def test_finished_analysis_frees_a_slot(client, env):
+    _add_user()
+    _login(client)
+    first = _create(client, env)
+    _create(client, env)
+    assert _post_analysis(client, env).status_code == 429
+    env.hset(f"analysis:{first}", "status", "completed")
+    assert _post_analysis(client, env).status_code == 303
+
+
+def test_stuck_jobs_do_not_block_the_user_forever(client, env):
+    _add_user()
+    _login(client)
+    ids = [_create(client, env), _create(client, env)]
+    assert _post_analysis(client, env).status_code == 429
+    too_old = int(time.time()) - web.ACTIVE_MAX_AGE_SECONDS - 60
+    for job_id in ids:
+        env.hset(f"analysis:{job_id}", "created", str(too_old))
+    assert _post_analysis(client, env).status_code == 303
+
+
+def test_global_queue_limit(client, env, monkeypatch):
+    monkeypatch.setattr(web, "MAX_QUEUED_TOTAL", 3)
+    _add_user()
+    _login(client)
+    env.rpush("analysis:jobs", "{}")  # someone else's jobs
+    env.rpush("analysis:scan", "{}")
+    assert _post_analysis(client, env).status_code == 303  # 2 waiting, one slot left
+    res = _post_analysis(client, env)
+    assert res.status_code == 503
+    assert res.headers["retry-after"] == "120"
+    assert env.llen("analysis:jobs") == 2  # nothing was added by the refused request
