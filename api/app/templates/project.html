@@ -3,6 +3,15 @@
 {% block content %}
 <p><a href="/projects">&larr; All projects</a></p>
 <h1>{{ project.repo_url }}</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if running %}
+<p class="muted">A scan is in progress: <a href="/analyses/{{ analyses[0].id }}">follow it</a>.</p>
+{% else %}
+<form method="post" action="/projects/{{ project.pid }}/rescan">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  <button type="submit">Scan again</button>
+</form>
+{% endif %}
 
 {% if project.counts %}
 <div class="summary">

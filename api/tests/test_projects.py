@@ -151,3 +151,70 @@ def test_analysis_page_shows_progress_only_while_active(client, env):
     assert "Running Semgrep" in page and 'role="status"' in page
     env.hset(f"analysis:{job}", "status", "completed")
     assert "Running Semgrep" not in client.get(f"/analyses/{job}").text
+
+
+def _csrf_of(env, uid):
+    for key in env.keys("session:*"):
+        if env.hget(key, "uid") == uid:
+            return env.hget(key, "csrf")
+    raise AssertionError("no session")
+
+
+def _rescan(client, env, uid, pid, token=None):
+    token = token or _csrf_of(env, uid)
+    return client.post(f"/projects/{pid}/rescan", data={"csrf_token": token}, headers=ORIGIN)
+
+
+def test_rescan_queues_a_new_scan_of_the_same_repository(client, env):
+    _login(client)
+    uid = _uid(env)
+    _seed(env, uid, "https://github.com/owner/repo", 1000, [_finding("r1")])
+    pid = store.project_id("https://github.com/owner/repo")
+    assert "Scan again" in client.get(f"/projects/{pid}").text
+
+    res = _rescan(client, env, uid, pid)
+    assert res.status_code == 303 and res.headers["location"].startswith("/analyses/")
+    job = json.loads(env.lpop("analysis:jobs"))
+    assert job["repo_url"] == "https://github.com/owner/repo"
+    assert env.hget(f"analysis:{job['id']}", "owner") == uid
+    assert len(store.project_analyses(env, uid, pid)) == 2
+
+
+def test_rescan_is_replaced_by_a_link_while_a_scan_is_running(client, env):
+    _login(client)
+    uid = _uid(env)
+    _seed(env, uid, "https://github.com/owner/repo", 1000, [], status="running")
+    page = client.get(f"/projects/{store.project_id('https://github.com/owner/repo')}").text
+    assert "Scan again" not in page and "A scan is in progress" in page
+
+
+def test_rescan_needs_csrf_login_and_ownership(client, env):
+    _login(client)
+    uid = _uid(env)
+    _seed(env, uid, "https://github.com/owner/repo", 1000, [_finding("r1")])
+    pid = store.project_id("https://github.com/owner/repo")
+    assert _rescan(client, env, uid, pid, token="wrong").status_code == 403
+    assert env.llen("analysis:jobs") == 0
+
+    other = type(client)(client.app, follow_redirects=False)
+    _login(other, "dev-b")
+    other_uid = next(env.hget(k, "uid") for k in env.keys("session:*") if env.hget(k, "uid") != uid)
+    assert _rescan(other, env, other_uid, pid).status_code == 404
+    assert _rescan(client, env, uid, "zzzz").status_code == 404
+    assert env.llen("analysis:jobs") == 0
+
+    anonymous = type(client)(client.app, follow_redirects=False)
+    res = anonymous.post(f"/projects/{pid}/rescan", data={"csrf_token": "x"}, headers=ORIGIN)
+    assert res.status_code == 303 and env.llen("analysis:jobs") == 0
+
+
+def test_rescan_obeys_the_same_limits_as_a_new_analysis(client, env):
+    _login(client)
+    uid = _uid(env)
+    _seed(env, uid, "https://github.com/owner/repo", 1000, [_finding("r1")])
+    pid = store.project_id("https://github.com/owner/repo")
+    assert _rescan(client, env, uid, pid).status_code == 303
+    assert _rescan(client, env, uid, pid).status_code == 303
+    res = _rescan(client, env, uid, pid)  # third in a row: two are already queued
+    assert res.status_code == 429 and "Retry-After" in res.headers
+    assert "already have" in res.text and env.llen("analysis:jobs") == 2
