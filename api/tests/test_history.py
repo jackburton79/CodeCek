@@ -191,7 +191,7 @@ def test_scans_from_the_redis_only_version_are_imported_once(client, env):
     env.hset(
         f"analysis:{job_id}",
         mapping={"status": "completed", "repo_url": REPO, "owner": uid, "created": "1700000000",
-                 "findings_high": "1"},
+                 "findings_high": "1", "findings_medium": "0", "findings_low": "0"},
     )  # fmt: skip
     env.set(f"analysis:{job_id}:findings", json.dumps([_finding()]))
     foreign = str(uuid.uuid4())  # a hash that names another owner is never imported
