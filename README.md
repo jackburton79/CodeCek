@@ -1,37 +1,87 @@
 # CodeCheck
 
-Analisi statica del codice con classificazione dei punti critici, simile a Codacy o SonarQube. Gli analizzatori sono strumenti open source esistenti (es. Semgrep, Bandit), eseguiti in container isolati.
+Static analysis for source code repositories, in the spirit of Codacy or SonarQube. CodeCheck clones a public repository, runs existing open-source analyzers on it inside isolated containers, and shows the findings ranked by severity.
 
-## Architettura
+It is designed to be secure by design: the code it analyzes is untrusted, so the service that downloads it, the service that scans it and the service that faces the user are separate containers with different privileges.
+
+## Features
+
+- Web UI with login, server-rendered (Jinja, no JavaScript). Each user sees only their own analyses.
+- Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only).
+- Findings classified as high / medium / low, with rule, location, CWE and message, filterable by severity.
+- Coverage report on every analysis: how many files the rules can actually analyze, in which languages, and which extensions were skipped. A warning is shown when no file is in a supported language, since "no findings" would be meaningless.
+- Delete finished analyses one by one or all at once. Results are kept for 24 hours anyway.
+
+## Analyzers
+
+| Tool | Languages | Notes |
+| --- | --- | --- |
+| [Semgrep](https://semgrep.dev) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with the small rule set in `worker/rules/`. |
+| [cppcheck](https://cppcheck.sourceforge.io) | C, C++ | Runs only when the repository contains C/C++ files. |
+
+If one analyzer fails, the results of the others are kept and the analysis page says the results are partial.
+
+## Architecture
 
 ```
-browser ──> api (web + login) ──> redis ──> fetcher (clone, unico con internet) ──> volume ──> worker (Semgrep, senza internet)
+browser ──> api ──> redis ──> fetcher ──> workspaces volume ──> worker
+         (web, login)       (git clone;                     (Semgrep, cppcheck;
+                             only service                    no internet,
+                             with internet)                  read-only source)
 ```
 
-- `api/`: interfaccia web renderizzata dal server (Jinja, zero JavaScript) con login a sessione. Valida l'input e accoda i job. Gli utenti sono in SQLite sul volume `appdata`; le sessioni in Redis.
-- `fetcher/`: clona il repository (shallow, senza hook né submodule), rimuove `.git` e symlink, applica limiti di dimensione. Non esegue mai il codice clonato.
-- `worker/`: esegue Semgrep con regole locali (`worker/rules/`) sul sorgente montato in sola lettura, senza accesso a internet. Salva i risultati normalizzati (severità high/medium/low).
-- Rete `backend` interna: solo `api` è raggiungibile dall'esterno, solo su `127.0.0.1:8000`.
+| Service | Role |
+| --- | --- |
+| `api/` | FastAPI web app. Authenticates users, validates input, enqueues jobs. Users are stored in SQLite (volume `appdata`), sessions in Redis. Never touches repository code. |
+| `fetcher/` | Shallow-clones the repository without hooks or submodules, removes `.git` and symlinks, enforces size limits, never executes the cloned code. |
+| `worker/` | Runs the analyzers on the source mounted read-only. No internet access. Stores normalized findings (matched source lines are discarded). |
+| `redis` | Job queue and short-lived state. One ACL user per service with minimal permissions (`infra/redis/`). |
 
-Stato attuale: pipeline end-to-end con Semgrep e poche regole di base (Python, JS/TS, chiavi private). Il flusso non è ancora stato eseguito end-to-end in un ambiente con Docker.
+Only `api` is reachable from outside, bound to `127.0.0.1:8000`. Put a TLS reverse proxy in front of it. All containers run as non-root with a read-only filesystem and no capabilities. See [SECURITY.md](SECURITY.md) for the full security model.
 
-## Avvio
+## Quick start
+
+Requires Docker with Compose.
 
 ```bash
-cp .env.example .env        # imposta le tre password Redis, diverse tra loro (openssl rand -base64 32 | tr -d '=+/')
+cp .env.example .env
+# Set a different strong value for each Redis password:
+#   openssl rand -base64 32 | tr -d '=+/'
 docker compose up --build -d
-# non c'è registrazione pubblica: crea l'utente da riga di comando
-docker compose run --rm api python -m app.manage create-user tu@example.com
+
+# There is no public registration: create users from the command line.
+docker compose run --rm api python -m app.manage create-user you@example.com
 ```
 
-Poi apri http://localhost:8000 e accedi. I cookie di sessione sono `Secure`: con Safari o senza TLS in sviluppo imposta `COOKIE_SECURE=false` nel `.env`.
+Then open <http://localhost:8000>, sign in, paste a repository URL such as `https://github.com/owner/repo` and start the analysis.
 
-## Sviluppo
+### Configuration
+
+Set in `.env` (see `.env.example`):
+
+| Variable | Purpose |
+| --- | --- |
+| `REDIS_API_PASSWORD`, `REDIS_FETCHER_PASSWORD`, `REDIS_WORKER_PASSWORD` | One password per service, at least 16 characters, all different. |
+| `COOKIE_SECURE` | Keep `true` behind TLS. Set `false` only for plain-http development (for example Safari on localhost). |
+| `TRUSTED_PROXY_IPS` | Address of your reverse proxy. Only it may set `X-Forwarded-For`, which the login rate limit relies on. Never use `*`. |
+
+## Development
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r api/requirements-dev.txt
-ruff check . && pytest
+ruff check . && ruff format --check . && pytest
 ```
 
-Vedi [SECURITY.md](SECURITY.md) per il modello di sicurezza.
+CI (GitHub Actions) also runs Bandit, `pip-audit`, gitleaks, builds each image and scans it with Trivy, checks the Redis ACLs against a container started with the production constraints, and runs both analyzers on the intentionally insecure files in `worker/rule-samples/` to prove every rule still fires.
+
+Dependency updates arrive as grouped Dependabot pull requests.
+
+## Limitations
+
+- Public repositories only: the fetcher has no credentials.
+- The bundled Semgrep rules are few and hand-written. They find common mistakes, not a full audit.
+- Analysis state lives in Redis without persistence: results expire after 24 hours, and a Redis restart signs everyone out and drops pending jobs.
+- The web interface is in Italian.
+
+The security audit register is in `.security-audit/`.
