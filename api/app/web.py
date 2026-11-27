@@ -6,6 +6,7 @@ import math
 import time
 import uuid
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlencode
 
 import redis
@@ -104,6 +105,45 @@ def _active_jobs(r: redis.Redis, uid: str) -> int:
     return active
 
 
+class Refusal(NamedTuple):
+    message: str
+    status_code: int
+    retry_after: int | None = None
+
+
+def submit_analysis(r: redis.Redis, uid: str, repo_url: str) -> tuple[str | None, Refusal | None]:
+    """Queue a new analysis of an already validated URL: (job id, None) or (None, why not)."""
+    # Capacity checks come before the hourly budget so a refused request does not use it up.
+    # They are checked, then acted on, without a lock: under a burst the limits can be
+    # exceeded by a few jobs, which is harmless for a limit meant to bound the queue.
+    if _active_jobs(r, uid) >= MAX_ACTIVE_PER_USER:
+        return None, Refusal(
+            f"You already have {MAX_ACTIVE_PER_USER} analyses running: please wait.", 429, 60
+        )
+    if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
+        return None, Refusal("The service is busy: try again in a few minutes.", 503, 120)
+    if not allow(r, f"rl:submit:{uid}", 10, 3600):
+        return None, Refusal("Limit of 10 analyses per hour reached.", 429)
+    job_id = str(uuid.uuid4())
+    key = f"analysis:{job_id}"
+    r.hset(
+        key,
+        mapping={
+            "status": "queued",
+            "repo_url": repo_url,
+            "owner": uid,
+            "created": str(int(time.time())),
+        },
+    )
+    r.expire(key, RESULT_TTL_SECONDS)
+    list_key = f"user:{uid}:analyses"
+    r.zadd(list_key, {job_id: time.time()})
+    r.zremrangebyrank(list_key, 0, -(MAX_LISTED + 1))
+    r.expire(list_key, 7 * 24 * 3600)
+    r.rpush(QUEUE, json.dumps({"id": job_id, "repo_url": repo_url}))
+    return job_id, None
+
+
 def _dashboard(
     request: Request,
     r: redis.Redis,
@@ -168,48 +208,16 @@ def create_analysis(
     except ValidationError as exc:
         message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
         return _dashboard(request, r, sess, error=message, status_code=422)
-    # Capacity checks come before the hourly budget so a refused request does not use it up.
-    # They are checked, then acted on, without a lock: under a burst the limits can be
-    # exceeded by a few jobs, which is harmless for a limit meant to bound the queue.
-    if _active_jobs(r, sess["uid"]) >= MAX_ACTIVE_PER_USER:
+    job_id, refusal = submit_analysis(r, sess["uid"], req.repo_url)
+    if refusal:
         return _dashboard(
             request,
             r,
             sess,
-            error=f"You already have {MAX_ACTIVE_PER_USER} analyses running: please wait.",
-            status_code=429,
-            retry_after=60,
+            error=refusal.message,
+            status_code=refusal.status_code,
+            retry_after=refusal.retry_after,
         )
-    if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
-        return _dashboard(
-            request,
-            r,
-            sess,
-            error="The service is busy: try again in a few minutes.",
-            status_code=503,
-            retry_after=120,
-        )
-    if not allow(r, f"rl:submit:{sess['uid']}", 10, 3600):
-        return _dashboard(
-            request, r, sess, error="Limit of 10 analyses per hour reached.", status_code=429
-        )
-    job_id = str(uuid.uuid4())
-    key = f"analysis:{job_id}"
-    r.hset(
-        key,
-        mapping={
-            "status": "queued",
-            "repo_url": req.repo_url,
-            "owner": sess["uid"],
-            "created": str(int(time.time())),
-        },
-    )
-    r.expire(key, RESULT_TTL_SECONDS)
-    list_key = f"user:{sess['uid']}:analyses"
-    r.zadd(list_key, {job_id: time.time()})
-    r.zremrangebyrank(list_key, 0, -(MAX_LISTED + 1))
-    r.expire(list_key, 7 * 24 * 3600)
-    r.rpush(QUEUE, json.dumps({"id": job_id, "repo_url": req.repo_url}))
     return RedirectResponse(f"/analyses/{job_id}", status_code=303)
 
 
