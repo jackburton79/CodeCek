@@ -172,7 +172,7 @@ def create_analysis(
             request,
             r,
             sess,
-            error=f"You already have {MAX_ACTIVE_PER_USER} analyses running: wait until they finish.",
+            error=f"You already have {MAX_ACTIVE_PER_USER} analyses running: please wait.",
             status_code=429,
             retry_after=60,
         )
