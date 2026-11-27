@@ -1,0 +1,22 @@
+# TLS termination for production (included only by deploy/docker-compose.prod.yml).
+# Certificates come from Let's Encrypt (HTTP-01: ports 80 and 443 must be reachable) and are
+# renewed automatically. Caddy also redirects http to https.
+{
+	admin off
+	email {$ACME_EMAIL}
+	# Set ACME_CA to the Let's Encrypt staging directory for the first tests (no rate limits).
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$PUBLIC_HOSTNAME} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	# Caddy sets X-Forwarded-For/-Proto for the API, which trusts only this proxy's address.
+	reverse_proxy api:8000
+}

@@ -86,6 +86,7 @@ jobs:
           # The VM only accepts this one command (forced command): it receives the tag, the
           # token and the compose files, pulls the images, restarts and rolls back on failure.
           { printf '%s\n%s\n' "$ACTOR" "$REGISTRY_TOKEN"
-            tar czf - docker-compose.yml deploy/docker-compose.prod.yml infra/redis/entrypoint.sh
+            tar czf - docker-compose.yml deploy/docker-compose.prod.yml infra/redis/entrypoint.sh \
+              infra/caddy/Caddyfile
           } | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
                   -o StrictHostKeyChecking=yes "deploy@${DEPLOY_HOST}" "$TAG"

@@ -29,7 +29,9 @@ WORKER_CPUS=1.0          # number of CPUs of the VM (check with `nproc`), at mos
 PUBLIC_URL=https://<your-host>   # exact public origin, no trailing slash
 GITHUB_CLIENT_ID=<oauth app client id>
 GITHUB_CLIENT_SECRET=<oauth app client secret>
-COOKIE_SECURE=false      # only while serving plain HTTP; set true (or remove) once behind TLS
+PUBLIC_HOSTNAME=<name>.duckdns.org   # DNS name of the VM; the app's PUBLIC_URL becomes https://<it>
+ACME_EMAIL=<your email>              # Let's Encrypt contact
+# ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory   # first test only, then remove
 EOF
 sudo chmod 600 /opt/codecheck/.env
 ```
@@ -79,13 +81,13 @@ Approve the `deploy` job in the Actions tab. Manual rollback: `ls /opt/codecheck
 
 ## Accessing the application
 
-The API listens on `127.0.0.1:8000` on the VM, deliberately. While there is no domain/TLS, do **not** open it to the Internet: login passwords would travel in clear text. Use an SSH tunnel:
+Production includes Caddy (`deploy/docker-compose.prod.yml`, never the development setup): it listens on ports 80 and 443, obtains and renews the Let's Encrypt certificate for `PUBLIC_HOSTNAME`, and forwards to the API. Requirements:
 
-```bash
-ssh -L 8000:127.0.0.1:8000 <your-user>@<vm-ip>   # then browse http://localhost:8000
-```
+- the DNS name points to the VM's (reserved) public IP;
+- ports 80 and 443 are open both in the Oracle security list/NSG and in the VM's iptables;
+- the GitHub OAuth app uses `https://<PUBLIC_HOSTNAME>` as homepage and `https://<PUBLIC_HOSTNAME>/auth/github/callback` as callback URL.
 
-When you have a domain, put Caddy (automatic Let's Encrypt) in front, set `COOKIE_SECURE=true` and keep `TRUSTED_PROXY_IPS` to the proxy's address.
+For the very first deployment set `ACME_CA` to the staging directory (the browser will warn about the certificate, which is expected), check that Caddy gets a certificate (`docker logs codecheck-caddy-1`), then remove the line and redeploy. The API also stays bound to `127.0.0.1:8000` on the VM for an SSH tunnel in emergencies.
 
 ## Residual risk
 

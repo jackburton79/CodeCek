@@ -1,10 +1,18 @@
-# Production override: run the images built by the release workflow instead of building locally.
+# Production override: run the images built by the release workflow instead of building locally,
+# and put Caddy (TLS) in front of the API. Caddy exists only here: the development setup
+# (docker-compose.yml + docker-compose.dev.yml) has no reverse proxy.
 # Used as: docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml ...
 # IMAGE_PREFIX (for example ghcr.io/your-user) comes from /opt/codecheck/.env on the VM,
 # so the pipeline cannot change which registry is used; TAG is set by the deploy script.
+# Needs in .env: PUBLIC_HOSTNAME (for example app.duckdns.org), ACME_EMAIL, optionally ACME_CA.
 services:
   api:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-api:${TAG:?}
+    environment:
+      # Single source for the public address: the same host Caddy serves.
+      PUBLIC_URL: https://${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in .env}
+      # Only Caddy (fixed address below) may set X-Forwarded-For.
+      FORWARDED_ALLOW_IPS: 172.30.0.2
   fetcher:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-fetcher:${TAG:?}
   worker:
@@ -13,3 +21,35 @@ services:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-egress-proxy:${TAG:?}
   egress-proxy-auth:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-egress-proxy:${TAG:?}
+
+  caddy:
+    # TODO: pin by digest. Official multi-arch image (arm64 included).
+    image: caddy:2-alpine
+    read_only: true
+    cap_drop: [ALL] # ports 80/443 need no capability: Docker lowers the unprivileged port floor
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    pids_limit: 128
+    cpus: 1.0
+    mem_limit: 128m
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates and ACME account: keep it, or renewals start over
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.0.2
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

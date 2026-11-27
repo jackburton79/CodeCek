@@ -44,7 +44,7 @@ make_bundle() { # <output> [extra tar args...]
   local out="$1"
   shift
   (cd "$root" && tar czf "$out" docker-compose.yml deploy/docker-compose.prod.yml \
-    infra/redis/entrypoint.sh "$@")
+    infra/redis/entrypoint.sh infra/caddy/Caddyfile "$@")
 }
 
 run_deploy() { # <tag> <bundle>; prints exit code
@@ -103,9 +103,10 @@ rc="$(run_deploy v1.4.0 "$tmp/extra.tgz")"
 check "rejects bundle with an extra file" "$([[ "$rc" == 2 ]] && echo 0 || echo 1)"
 
 mkdir "$tmp/sym"
-(cd "$tmp/sym" && mkdir -p deploy infra/redis && cp "$root/docker-compose.yml" . &&
+(cd "$tmp/sym" && mkdir -p deploy infra/redis infra/caddy && cp "$root/docker-compose.yml" . && cp "$root/infra/caddy/Caddyfile" infra/caddy/ &&
   cp "$root/deploy/docker-compose.prod.yml" deploy/ && ln -s /etc/passwd infra/redis/entrypoint.sh &&
-  tar czf "$tmp/symlink.tgz" docker-compose.yml deploy/docker-compose.prod.yml infra/redis/entrypoint.sh)
+  tar czf "$tmp/symlink.tgz" docker-compose.yml deploy/docker-compose.prod.yml infra/redis/entrypoint.sh \
+    infra/caddy/Caddyfile)
 rc="$(run_deploy v1.4.0 "$tmp/symlink.tgz")"
 check "rejects bundle with a symlink member" "$([[ "$rc" == 2 ]] && echo 0 || echo 1)"
 

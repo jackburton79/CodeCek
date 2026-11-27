@@ -90,6 +90,31 @@ jobs:
           pip install -r fetcher/requirements.txt
           python infra/redis/test_client.py
 
+  compose-config:
+    runs-on: ubuntu-latest
+    env:
+      REDIS_API_PASSWORD: x
+      REDIS_FETCHER_PASSWORD: x
+      REDIS_WORKER_PASSWORD: x
+      IMAGE_PREFIX: ghcr.io/example
+      TAG: v0.0.0
+      PUBLIC_HOSTNAME: app.example.org
+      ACME_EMAIL: admin@example.org
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - name: Production composition is valid and includes Caddy
+        run: |
+          docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config --services | grep -qx caddy
+      - name: Development composition has no reverse proxy
+        run: |
+          ! docker compose -f docker-compose.yml -f docker-compose.dev.yml config --services | grep -qx caddy
+      - name: Caddyfile is valid
+        run: |
+          docker run --rm -e PUBLIC_HOSTNAME -e ACME_EMAIL \
+            -v "$PWD/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
   deploy-script:
     runs-on: ubuntu-latest
     steps:
