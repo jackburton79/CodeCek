@@ -4,8 +4,8 @@ Last run R2 (quick) · commit 98b9166 · 2026-11-27 · Gate: FAILED · Coverage:
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 4 | 2 |
-| Fixed, awaiting verify | 0 | 0 | 1 | 0 | 0 |
+| Open | 0 | 0 | 0 | 4 | 1 |
+| Fixed, awaiting verify | 0 | 0 | 1 | 0 | 1 |
 | Verified | 0 | 1 | 2 | 3 | 1 |
 
 ## Open
@@ -56,15 +56,6 @@ Last run R2 (quick) · commit 98b9166 · 2026-11-27 · Gate: FAILED · Coverage:
 - **How to fix:** Regola sull'host nella catena DOCKER-USER che scarta le connessioni NEW in uscita dalla subnet edge (172.30.0.0/24), documentata in docs/deployment.md; non applicabile dal repository. Alternativa: mettere il reverse proxy in un container sulla rete edge e rendere internal il resto.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
-### SEC-014 · Info · Una richiesta di ritorno da GitHub con state non ASCII provoca un errore 500
-- **Where:** api/app/auth_routes.py:150 (github_callback)
-- **Category:** A10:2025 · CWE-248 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** hmac.compare_digest tra due str solleva TypeError se contengono caratteri non ASCII (verificato con Python). Il parametro state della query o il cookie possono contenerne: la rotta risponde 500 invece di 400.
-- **Impact:** Solo una pagina di errore per chi segue un link costruito apposta; nessun accesso né esposizione di dati.
-- **How to fix:** Confrontare i byte (state.encode() e cookie_state.encode()), oppure rifiutare con 400 gli state che non sono ASCII.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R2
-
 ## Fixed, awaiting verification
 
 ### SEC-003 · Medium · Il limite di tentativi di login per IP usa l'IP del reverse proxy: 20 richieste bloccano il login a tutti
@@ -77,6 +68,18 @@ Last run R2 (quick) · commit 98b9166 · 2026-11-27 · Gate: FAILED · Coverage:
 - **Fix:** uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account. AGGIORNAMENTO (login GitHub): il codice del login con password e il suo rate limit sono stati rimossi; i contatori atomici sono in api/app/ratelimit.py e limitano ora i passaggi /auth/github/* per IP (rl:oauth:ip:*). Il rilevamento dell'IP reale via TRUSTED_PROXY_IPS resta valido.
 - **Fix commit:** ec231ec (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+
+### SEC-014 · Info · Una richiesta di ritorno da GitHub con state non ASCII provoca un errore 500
+- **Where:** api/app/auth_routes.py:150 (github_callback)
+- **Category:** A10:2025 · CWE-248 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** hmac.compare_digest tra due str solleva TypeError se contengono caratteri non ASCII (verificato con Python). Il parametro state della query o il cookie possono contenerne: la rotta risponde 500 invece di 400.
+- **Impact:** Solo una pagina di errore per chi segue un link costruito apposta; nessun accesso né esposizione di dati.
+- **How to fix:** Confrontare i byte (state.encode() e cookie_state.encode()), oppure rifiutare con 400 gli state che non sono ASCII.
+- **Root cause (dichiarata):** hmac.compare_digest su str con caratteri non ASCII (state dalla query o dal cookie, controllati dal client) solleva TypeError.
+- **Fix:** Il confronto avviene sui byte (_same_state in auth_routes.py, utf-8 con surrogatepass): uno state non ASCII dà 400 come qualunque altro non valido. Test parametrizzato in api/tests/test_auth_routes.py (query e cookie; solo in CI: fastapi assente in locale).
+- **Fix commit:** 7aa57f2 (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R2
 
 ## Accepted risks (with expiry dates)
 

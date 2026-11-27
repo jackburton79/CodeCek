@@ -121,6 +121,18 @@ def test_wrong_state_is_refused(client, github, env):
     assert res.status_code == 400 and not _sessions(env) and not github.requests
 
 
+@pytest.mark.parametrize("bad", ["é", "stato-ß", "\u202e", "😀"])
+def test_non_ascii_state_is_a_400_not_a_crash(client, github, env, bad):
+    """SEC-014: hmac.compare_digest raises TypeError on non-ASCII str."""
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": bad})
+    assert res.status_code == 400
+    attacker = TestClient(app, follow_redirects=False, cookies={"oauth-state": bad})
+    res = attacker.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 400
+    assert not _sessions(env) and not github.requests
+
+
 def test_missing_parameters_are_refused(client, github, env):
     _, query = _start(client)
     assert client.get("/auth/github/callback").status_code == 400

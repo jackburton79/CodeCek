@@ -36,3 +36,5 @@
 {"ts": "2026-11-27T07:00:19Z", "id": "SEC-012", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R2)", "commit": "98b9166"}
 {"ts": "2026-11-27T07:00:19Z", "id": "SEC-003", "event": "note", "by": "claude (security-verify R2)", "note": "Resta Fixed: l'efficacia dipende dall'IP reale del proxy (TRUSTED_PROXY_IPS, predefinito 172.30.0.1), da confermare in staging; se l'IP è diverso il limite per IP ricade sul proxy e un client può bloccare l'accesso a tutti."}
 {"ts": "2026-11-27T07:00:19Z", "id": "SEC-014", "event": "created", "by": "claude (security-verify R2)", "severity": "Info"}
+{"ts": "2026-11-27T12:56:08Z", "id": "SEC-014", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79"}
+{"ts": "2026-11-27T12:56:08Z", "id": "SEC-014", "event": "status", "from": "Open", "to": "Fixed", "by": "claude, su richiesta di jackburton79", "commit": "7aa57f2"}

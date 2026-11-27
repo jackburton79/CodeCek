@@ -870,8 +870,8 @@
       "impact": "Solo una pagina di errore per chi segue un link costruito apposta; nessun accesso né esposizione di dati.",
       "fix": "Confrontare i byte (state.encode() e cookie_state.encode()), oppure rifiutare con 400 gli state che non sono ASCII.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R2",
         "commit": "98b9166",
@@ -881,9 +881,9 @@
         "run": "R2",
         "commit": "98b9166"
       },
-      "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "rootCause": "hmac.compare_digest su str con caratteri non ASCII (state dalla query o dal cookie, controllati dal client) solleva TypeError.",
+      "fixNote": "Il confronto avviene sui byte (_same_state in auth_routes.py, utf-8 con surrogatepass): uno state non ASCII dà 400 come qualunque altro non valido. Test parametrizzato in api/tests/test_auth_routes.py (query e cookie; solo in CI: fastapi assente in locale).",
+      "fixCommit": "7aa57f2",
       "verification": null,
       "secret": null,
       "falsePositive": null,
