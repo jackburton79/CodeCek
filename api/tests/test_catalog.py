@@ -50,7 +50,7 @@ def test_the_form_groups_mark_what_is_selected():
     groups = catalog.groups(["semgrep:python"])
     checked = {p["id"] for g in groups for p in g["packs"] if p["checked"]}
     assert checked == {"semgrep:python"}
-    assert {g["id"] for g in groups} == {"semgrep", "cppcheck"}
+    assert {g["id"] for g in groups} == {"semgrep", "gitleaks", "cppcheck"}
     assert all(g["summary"] and g["cost"] for g in groups)
     assert all(p["languages"] for g in groups for p in g["packs"])
     everything = catalog.groups()

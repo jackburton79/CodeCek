@@ -1,5 +1,6 @@
 import contextlib
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ RULES = Path(__file__).resolve().parents[1] / "rules"
 def test_default_plan_runs_what_matches_the_languages():
     plan = catalog.plan(None, {"Python", "C++"})
     assert plan.semgrep == ["semgrep:python", "semgrep:cpp", "semgrep:secrets"]
+    assert plan.gitleaks == ["gitleaks:secrets"]
     assert plan.cppcheck == ["cppcheck:c-cpp"]
     assert plan.skipped == {"semgrep:javascript": "no matching files"}
 
@@ -97,6 +99,9 @@ def fake_run(tmp_path, monkeypatch):
     monkeypatch.setattr(scanner, "job_scratch", fake_scratch)
     monkeypatch.setattr(scanner, "run_semgrep", semgrep)
     monkeypatch.setattr(scanner, "run_cppcheck", cppcheck)
+    monkeypatch.setattr(
+        scanner, "run_gitleaks", lambda root, scr: calls.append(("gitleaks", None)) or []
+    )
     src = tmp_path / "src"
     src.mkdir()
     (src / "a.py").write_text("x = 1\n")
@@ -125,6 +130,7 @@ def test_scan_without_selection_uses_the_defaults(fake_run):
         "semgrep:python",
         "semgrep:cpp",
         "semgrep:secrets",
+        "gitleaks:secrets",
         "cppcheck:c-cpp",
     }
 
@@ -149,3 +155,113 @@ def test_scan_fails_clearly_when_nothing_applies_or_the_selection_is_bad(fake_ru
     with pytest.raises(ScanError, match="no valid tool"):
         scanner.scan(src, selection=["evil:x"])
     assert calls == []
+
+
+# ---- gitleaks
+
+REPORT = (
+    '[{"RuleID": "github-pat", "Description": "Uncovered a GitHub Personal Access Token",'
+    ' "StartLine": 3, "EndLine": 3, "Match": "ghp_REALLYSECRET", "Secret": "ghp_REALLYSECRET",'
+    ' "File": "/w/src/app/config.py", "Fingerprint": "x"},'
+    ' {"RuleID": "weird id!/..", "Description": "d", "StartLine": 0, "File": "/etc/passwd"}]'
+)
+
+
+def test_gitleaks_findings_say_where_and_never_what():
+    root = Path("/w/src")
+    found = scanner.parse_gitleaks(REPORT, root)
+    assert found[0] == {
+        "rule": "gitleaks.github-pat",
+        "tool": "gitleaks:secrets",
+        "severity": "high",
+        "category": "secrets",
+        "cwe": "CWE-798",
+        "file": "app/config.py",
+        "line": 3,
+        "end_line": 3,
+        "message": "Uncovered a GitHub Personal Access Token",
+    }
+    assert "REALLYSECRET" not in str(found)
+    assert found[1]["rule"] == "gitleaks.weird-id--.." and found[1]["file"] == "passwd"
+    assert scanner.parse_gitleaks("[]", root) == []
+
+
+@pytest.mark.parametrize("bad", ["not json", '{"a": 1}', "[1, 2]"])
+def test_an_unexpected_gitleaks_report_is_an_error_not_a_crash(bad, tmp_path, monkeypatch):
+    monkeypatch.setattr(scanner, "run_in_own_group", lambda cmd, env, timeout: (0, bad, ""))
+    if bad == "[1, 2]":
+        assert scanner.run_gitleaks(tmp_path, tmp_path) == []  # non-objects are ignored
+    else:
+        with pytest.raises(ScanError, match="unparseable"):
+            scanner.run_gitleaks(tmp_path, tmp_path)
+
+
+def test_gitleaks_runs_with_our_configuration_and_ignores_the_repository_s(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(cmd, env, timeout):
+        seen.update(cmd=cmd, env=env, timeout=timeout)
+        return 0, "[]", ""
+
+    monkeypatch.setattr(scanner, "run_in_own_group", fake)
+    root, scratch = tmp_path / "src", tmp_path / "scratch"
+    root.mkdir()
+    scratch.mkdir()
+    assert scanner.run_gitleaks(root, scratch) == []
+    cmd = seen["cmd"]
+    assert cmd[:3] == [scanner.GITLEAKS_BIN, "dir", str(root)]
+    assert cmd[cmd.index("--config") + 1] == scanner.GITLEAKS_CONFIG
+    assert "--ignore-gitleaks-allow" in cmd and "--redact" in cmd
+    assert cmd[cmd.index("--exit-code") + 1] == "0"
+    ignore = Path(cmd[cmd.index("--gitleaks-ignore-path") + 1])
+    assert ignore.parent == scratch and ignore.is_dir() and list(ignore.iterdir()) == []
+    assert seen["env"]["HOME"] == seen["env"]["TMPDIR"] == str(scratch)
+    assert seen["timeout"] == scanner.GITLEAKS_TIMEOUT_SECONDS
+
+
+def test_gitleaks_failures_are_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(scanner, "run_in_own_group", lambda cmd, env, timeout: (1, "", "boom"))
+    with pytest.raises(ScanError, match="exited with code 1"):
+        scanner.run_gitleaks(tmp_path, tmp_path)
+
+    def too_slow(cmd, env, timeout):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(scanner, "run_in_own_group", too_slow)
+    with pytest.raises(ScanError, match="timed out"):
+        scanner.run_gitleaks(tmp_path, tmp_path)
+
+
+def test_a_key_found_by_both_tools_is_reported_once():
+    both = [
+        {
+            "tool": "semgrep:secrets",
+            "file": "id_rsa",
+            "line": 1,
+            "rule": "codecheck.generic.private-key",
+        },
+        {"tool": "gitleaks:secrets", "file": "id_rsa", "line": 1, "rule": "gitleaks.private-key"},
+        {
+            "tool": "semgrep:secrets",
+            "file": "other.pem",
+            "line": 1,
+            "rule": "codecheck.generic.private-key",
+        },
+        {
+            "tool": "semgrep:python",
+            "file": "id_rsa",
+            "line": 1,
+            "rule": "codecheck.python.eval-exec",
+        },
+    ]
+    kept = scanner._drop_duplicate_secrets(both)
+    assert [(f["tool"], f["file"]) for f in kept] == [
+        ("gitleaks:secrets", "id_rsa"),
+        ("semgrep:secrets", "other.pem"),
+        ("semgrep:python", "id_rsa"),
+    ]
+
+
+def test_the_gitleaks_config_file_is_the_built_in_rules_only():
+    text = (Path(__file__).resolve().parents[1] / "gitleaks.toml").read_text()
+    assert "useDefault = true" in text and "[[rules]]" not in text and "allowlist" not in text

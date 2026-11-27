@@ -17,6 +17,7 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 | Tool | Languages | Notes |
 | --- | --- | --- |
 | [Semgrep](https://semgrep.dev) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with the small rule set in `worker/rules/`. |
+| [gitleaks](https://github.com/gitleaks/gitleaks) | any file | Secrets committed by mistake (API keys, tokens, private keys). Reads the files, not the Git history; the secret itself is never stored, only where it is. A `.gitleaks.toml`, `.gitleaksignore` or `gitleaks:allow` comment inside the repository is ignored, so a repository cannot hide its own secrets from the scan. |
 | [cppcheck](https://cppcheck.sourceforge.io) | C, C++ | Runs only when the repository contains C/C++ files. |
 
 If one analyzer fails, the results of the others are kept and the scan page says the results are partial.
@@ -25,7 +26,7 @@ If one analyzer fails, the results of the others are kept and the scan page says
 
 ```
 browser ──> api ──> redis ──> fetcher ──> workspaces volume ──> worker
-         (web, login)       (git clone,                     (Semgrep, cppcheck;
+         (web, login)       (git clone,                     (Semgrep, gitleaks, cppcheck;
                              via egress-proxy)               no internet,
                                 │                            read-only source)
                                 └──> egress-proxy ──> github.com / gitlab.com / codeberg.org
@@ -58,7 +59,7 @@ Production signs in with GitHub only: set `PUBLIC_URL`, `GITHUB_CLIENT_ID` and `
 
 Access is **by invitation only**: logins in `ADMIN_LOGINS` can always sign in, everyone else must be invited first. Manage access with `docker compose exec api python -m app.manage invite <login|id> | revoke <login|id> | invites | accounts | block <login|id> | unblock <login|id>`, or from the **Admin** page in the web app (visible only to `ADMIN_LOGINS`; entries can be logins or numeric GitHub ids, ids survive renames).
 
-Before each scan you can choose which tools run (Semgrep rule packs per language, cppcheck), with the languages and purpose of each shown next to it; tools that do not apply to the repository are skipped with a note. The comparison in a project only considers the tools both scans used. How to add a tool: [docs/adding-tools.md](docs/adding-tools.md).
+Before each scan you can choose which tools run (Semgrep rule packs per language, gitleaks, cppcheck), with the languages and purpose of each shown next to it; tools that do not apply to the repository are skipped with a note. The comparison in a project only considers the tools both scans used. How to add a tool: [docs/adding-tools.md](docs/adding-tools.md).
 
 The **Admin → Event log** page shows what happened in the application (sign-ins and refused sign-ins, admin actions, scans created or refused, rejected CSRF tokens, server errors), newest first. Events are stored in the same SQLite database, kept for 30 days and at most 10,000; they contain GitHub logins and short reasons, never tokens, IP addresses or scanned code. Logs of the other containers are still read with `docker logs`.
 

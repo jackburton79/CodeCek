@@ -172,6 +172,9 @@ jobs:
           cp -r worker/rule-samples "$samples"
           # Built at run time so the repository never contains a key-like string.
           printf '%s\n' '-----BEGIN RSA PRIVATE KEY-----' > "$samples/key.txt"
+          # Also generated here, for gitleaks: a token-shaped string and a real (throwaway) key.
+          printf 'token = "ghp_%s"\n' "$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 36)" > "$samples/config.py"
+          openssl genrsa -traditional 2048 > "$samples/id_rsa" 2>/dev/null
           docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
             codecheck-worker:ci /venv/bin/semgrep scan --config /srv/rules --json --quiet \
             --metrics=off --disable-version-check /samples > "$RUNNER_TEMP/out.json"
@@ -179,7 +182,7 @@ jobs:
           for id in $(grep -h '^  - id:' worker/rules/*.yml | awk '{print $3}'); do
             grep -q "$id" "$RUNNER_TEMP/out.json" || { echo "rule never fired: $id"; exit 1; }
           done
-      - name: Run the real scanner (Semgrep and cppcheck) on the samples
+      - name: Run the real scanner (Semgrep, gitleaks and cppcheck) on the samples
         if: matrix.service == 'worker'
         run: |
           set -eu
@@ -192,7 +195,7 @@ jobs:
           print(json.dumps({'tools': sorted({f['rule'].split('.')[0] for f in r.findings}), 'warnings': r.warnings}))
           ")
           echo "$out"
-          echo "$out" | jq -e '(.warnings | length == 0) and (.tools | index("cppcheck")) and (.tools | index("codecheck"))'
+          echo "$out" | jq -e '(.warnings | length == 0) and (.tools | index("cppcheck")) and (.tools | index("codecheck")) and (.tools | index("gitleaks"))'
       - name: Audit the Python packages installed in the worker image
         if: matrix.service == 'worker'
         run: |
