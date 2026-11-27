@@ -26,6 +26,7 @@
       </td>
       <td class="nowrap">
         <a href="/analyses/{{ it.id }}">Open</a>
+        <a href="/projects/{{ project_id(it.repo_url) }}">Project</a>
         {% if it.status in ("completed", "failed") %}
         <form class="inline-form" method="post" action="/analyses/{{ it.id }}/delete">
           <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">

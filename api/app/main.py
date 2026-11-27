@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from app import db
 from app.auth_routes import router as auth_router
 from app.limits import BodySizeLimitMiddleware
+from app.projects import router as projects_router
 from app.settings import cookie_secure, validate_auth_settings
 from app.web import NotAuthenticatedError, router
 
@@ -37,6 +38,7 @@ app = FastAPI(title="CodeCheck", docs_url=None, redoc_url=None, openapi_url=None
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
 app.include_router(router)
+app.include_router(projects_router)
 # Oversized bodies are refused before any route or form parsing (SEC-004).
 app.add_middleware(BodySizeLimitMiddleware)
 

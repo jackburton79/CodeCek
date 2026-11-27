@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Projects · CodeCheck{% endblock %}
+{% block content %}
+<h1>Projects</h1>
+<p class="muted">A project is a repository you have analyzed. Results are kept for 24 hours, so only recent scans appear.</p>
+{% if projects %}
+<table>
+  <thead><tr><th>Repository</th><th>Scans</th><th>Last scan</th><th>Issues (last completed scan)</th><th>Change</th></tr></thead>
+  <tbody>
+  {% for p in projects %}
+    <tr>
+      <td><a href="/projects/{{ p.pid }}">{{ p.repo_url }}</a></td>
+      <td>{{ p.scans }}</td>
+      <td class="nowrap">{{ p.latest.created | utc }} <span class="muted">({{ p.latest.status }})</span></td>
+      <td class="nowrap">
+        {% if p.counts %}
+          <span class="badge high">High</span> {{ p.counts.high }}
+          <span class="badge medium">Medium</span> {{ p.counts.medium }}
+          <span class="badge low">Low</span> {{ p.counts.low }}
+        {% else %}<span class="muted">no completed scan</span>{% endif %}
+      </td>
+      <td class="nowrap">
+        {% if p.delta %}
+          {% for sev in ("high", "medium", "low") %}{{ sev }} {{ "%+d" | format(p.delta[sev]) }}{% if not loop.last %}, {% endif %}{% endfor %}
+        {% else %}<span class="muted">&ndash;</span>{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No projects yet. <a href="/">Start an analysis.</a></p>
+{% endif %}
+{% endblock %}

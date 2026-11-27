@@ -4,6 +4,7 @@
 {% block content %}
 <p><a href="/">&larr; All analyses</a></p>
 <h1>{{ data.repo_url }}</h1>
+<p><a href="/projects/{{ project_id(data.repo_url) }}">All scans of this repository</a></p>
 <p>Status: <strong>{{ data.status }}</strong>{% if refresh %} <span class="muted">(this page refreshes by itself)</span>{% endif %}</p>
 
 {% if data.status == "failed" %}

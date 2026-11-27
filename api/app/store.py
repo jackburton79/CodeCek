@@ -1,0 +1,113 @@
+"""Read access to analyses and projects.
+
+A project is the set of analyses of one repository made by one user. Everything the web layer
+needs to know about projects goes through this module, so that the storage behind it (Redis with
+a 24 hour expiry today) can be replaced by a persistent one without touching the routes.
+"""
+
+import hashlib
+import json
+from collections import Counter
+from typing import Any
+
+import redis
+
+MAX_LISTED = 50  # analyses kept per user (see web.create_analysis)
+SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
+def normalize_repo_url(url: str) -> str:
+    """Same repository, same string: case, a trailing slash and ".git" do not matter."""
+    value = url.strip().lower().rstrip("/")
+    return value.removesuffix(".git").rstrip("/")
+
+
+def project_id(repo_url: str) -> str:
+    return hashlib.sha256(normalize_repo_url(repo_url).encode()).hexdigest()[:16]
+
+
+def user_analyses(r: redis.Redis, uid: str) -> list[dict[str, str]]:
+    """The user's analyses, newest first. Expired ones are dropped from the index."""
+    list_key = f"user:{uid}:analyses"
+    items = []
+    for job_id in r.zrevrange(list_key, 0, MAX_LISTED - 1):
+        data = r.hgetall(f"analysis:{job_id}")
+        if not data:
+            r.zrem(list_key, job_id)
+            continue
+        items.append({"id": job_id, **data})
+    return items
+
+
+def load_findings(r: redis.Redis, job_id: str) -> list[dict[str, Any]]:
+    raw = r.get(f"analysis:{job_id}:findings")
+    return json.loads(raw) if raw else []
+
+
+def _count(item: dict[str, str], severity: str) -> int:
+    try:
+        return int(item.get(f"findings_{severity}") or 0)
+    except ValueError:
+        return 0
+
+
+def project_analyses(r: redis.Redis, uid: str, pid: str) -> list[dict[str, str]]:
+    """The analyses of one project, newest first (empty if the user has none for it)."""
+    return [a for a in user_analyses(r, uid) if project_id(a.get("repo_url", "")) == pid]
+
+
+def summarize(analyses: list[dict[str, str]]) -> dict[str, Any]:
+    """One row for the project list: latest scan and how it moved against the one before."""
+    latest = analyses[0]
+    finished = [a for a in analyses if a.get("status") == "completed"]
+    last = finished[0] if finished else None
+    delta = None
+    if last is not None and len(finished) > 1:
+        before = finished[1]
+        delta = {s: _count(last, s) - _count(before, s) for s in SEVERITY_ORDER}
+    return {
+        "pid": project_id(latest.get("repo_url", "")),
+        "repo_url": latest.get("repo_url", ""),
+        "scans": len(analyses),
+        "latest": latest,
+        "last_completed": last,
+        "counts": {s: _count(last, s) for s in SEVERITY_ORDER} if last else None,
+        "delta": delta,
+    }
+
+
+def list_projects(r: redis.Redis, uid: str) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, str]]] = {}
+    for a in user_analyses(r, uid):  # newest first, so each group keeps that order
+        groups.setdefault(project_id(a.get("repo_url", "")), []).append(a)
+    # Dicts keep insertion order, so the project with the newest scan comes first.
+    return [summarize(g) for g in groups.values()]
+
+
+def _key(finding: dict[str, Any]) -> tuple[str, str, str]:
+    # Line numbers are left out on purpose: they move whenever code above is edited.
+    return (finding["rule"], finding["file"], finding["message"])
+
+
+def _pick(findings: list[dict[str, Any]], budget: Counter) -> list[dict[str, Any]]:
+    """The findings that exceed the other side, honouring how many times each one occurs."""
+    taken: Counter = Counter()
+    out = []
+    for f in findings:
+        k = _key(f)
+        if budget[k] - taken[k] > 0:
+            taken[k] += 1
+            out.append(f)
+    out.sort(key=lambda f: (SEVERITY_ORDER.get(f.get("severity", ""), 9), f["file"], f["line"]))
+    return out
+
+
+def compare(previous: list[dict[str, Any]], current: list[dict[str, Any]]) -> dict[str, Any]:
+    """New, resolved and unchanged findings between two scans of the same project."""
+    before = Counter(_key(f) for f in previous)
+    now = Counter(_key(f) for f in current)
+    return {
+        "new": _pick(current, now - before),
+        "resolved": _pick(previous, before - now),
+        "unchanged": sum((now & before).values()),
+    }
