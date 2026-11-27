@@ -170,7 +170,7 @@ def test_rescan_queues_a_new_scan_of_the_same_repository(client, env):
     uid = _uid(env)
     _seed(env, uid, "https://github.com/owner/repo", 1000, [_finding("r1")])
     pid = store.project_id("https://github.com/owner/repo")
-    assert "Scan again" in client.get(f"/projects/{pid}").text
+    assert "Rescan" in client.get(f"/projects/{pid}").text
 
     res = _rescan(client, env, uid, pid)
     assert res.status_code == 303 and res.headers["location"].startswith("/analyses/")
@@ -185,7 +185,7 @@ def test_rescan_is_replaced_by_a_link_while_a_scan_is_running(client, env):
     uid = _uid(env)
     _seed(env, uid, "https://github.com/owner/repo", 1000, [], status="running")
     page = client.get(f"/projects/{store.project_id('https://github.com/owner/repo')}").text
-    assert "Scan again" not in page and "A scan is in progress" in page
+    assert "Rescan" not in page and "A scan is in progress" in page
 
 
 def test_rescan_needs_csrf_login_and_ownership(client, env):

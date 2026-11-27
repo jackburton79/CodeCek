@@ -9,7 +9,7 @@
 {% else %}
 <form method="post" action="/projects/{{ project.pid }}/rescan">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button type="submit">Scan again</button>
+  <button type="submit">Rescan</button>
 </form>
 {% endif %}
 
