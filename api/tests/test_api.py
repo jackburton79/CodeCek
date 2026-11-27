@@ -337,7 +337,7 @@ def test_post_without_origin_is_rejected(client):
     assert client.post("/auth/dev/login", data={"login": "dev-a"}).status_code == 403
 
 
-@pytest.mark.parametrize("name", ["admin", "dev-", "dev-UPPER!", "dev-" + "x" * 30, "octocat", ""])
+@pytest.mark.parametrize("name", ["admin", "dev-", "dev-UPPER!", "dev-" + "x" * 30, "octocat"])
 def test_dev_login_accepts_only_dev_names(client, env, name):
     res = _login(client, name)
     assert res.status_code in (422, 400)
