@@ -50,6 +50,8 @@ sudo iptables -I DOCKER-USER -s 172.30.0.0/24 -m conntrack --ctstate NEW -j DROP
 sudo iptables -I DOCKER-USER -s 172.30.0.250 -m conntrack --ctstate NEW -j ACCEPT
 ```
 
+`sudo deploy/setup-vm.sh <deploy_key.pub>` installs this rule as a systemd service (`codecheck-egress`, idempotent, applied after Docker starts), so you do not need to run the commands above by hand.
+
 Verify it on the VM (`docker compose exec api python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"` must fail) before relying on it; the repository cannot enforce it.
 
 SSH key (generate it on your machine, not on the VM):
