@@ -16,6 +16,7 @@ RUN otel="$(/venv/bin/python -c "import importlib.metadata as m; print(' '.join(
 FROM python:3.13-slim-bookworm
 ENV WORKER_ISOLATED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends cppcheck \
  && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin worker
