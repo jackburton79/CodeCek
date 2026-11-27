@@ -9,11 +9,13 @@ import logging
 import os
 import signal
 import sys
+import time
 import uuid
 from pathlib import Path
 
 import redis
 
+from worker_app.progress import Heartbeat
 from worker_app.scanner import ScanError, scan, summarize
 from worker_app.scratch import ScratchError, reset_in_container
 
@@ -58,7 +60,19 @@ def process(r: redis.Redis, job: dict) -> None:
     try:
         if not src.is_dir():
             raise ScanError("source not found")
-        result = scan(src)
+        with Heartbeat(r, key, {"stage": "prepare", "stage_started": int(time.time())}) as beat:
+
+            def on_stage(name: str, number: int, total: int, cov: dict[str, str]) -> None:
+                beat.update(
+                    stage=name,
+                    stage_index=number,
+                    stage_total=total,
+                    stage_started=int(time.time()),
+                    files_supported=cov["files_supported"],
+                    files_total=cov["files_total"],
+                )
+
+            result = scan(src, on_stage)
     except ScanError as exc:
         r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
         log.warning("job %s failed: %s", job_id, exc)

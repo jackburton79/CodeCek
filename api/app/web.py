@@ -14,7 +14,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app import db
+from app import db, store
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
 from app.redis_client import get_redis
@@ -279,6 +279,7 @@ def analysis_detail(
             "languages": _pairs(data.get("languages")),
             "unsupported": _pairs(data.get("unsupported")),
             "refresh": data.get("status") in ACTIVE_STATUSES,
+            "progress": store.progress(data),
             "total": total,
             "first_shown": first + 1 if total else 0,
             "last_shown": min(first + size, total),

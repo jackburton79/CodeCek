@@ -38,3 +38,9 @@ form.inline-form { display: inline; margin-left: .75rem; }
 .pagesize { display: flex; gap: .5rem; align-items: center; }
 .pages { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 header nav { display: inline-flex; gap: .9rem; margin-left: 1.5rem; }
+
+.progress { display: flex; gap: .8rem; align-items: flex-start; margin: 1rem 0; padding: .8rem 1rem; border: 1px solid var(--border, #ccc); border-radius: 6px; }
+.spinner { flex: none; width: 1.1rem; height: 1.1rem; margin-top: .15rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
+.spinner.stopped { animation: none; opacity: .35; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
