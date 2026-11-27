@@ -8,7 +8,9 @@ RUN pip --python /venv/bin/python install -r requirements.txt
 # 1.37.0, wcmatch 8.5.2). Override them with the fixed releases (pip warns about the conflict,
 # which is expected), then smoke-test that semgrep still starts. CI scans the installed packages
 # (pip-audit) and runs the real scanner on samples, so a broken override fails the build.
-RUN pip --python /venv/bin/python install mcp==1.30.0 opentelemetry-api==1.45.2 wcmatch==11.2 \
+# The opentelemetry-* packages must move together, so upgrade every installed one.
+RUN otel="$(/venv/bin/python -c "import importlib.metadata as m; print(' '.join(sorted({d.metadata['Name'] for d in m.distributions() if d.metadata['Name'].startswith('opentelemetry-')})))")" \
+ && pip --python /venv/bin/python install --upgrade mcp==1.30.0 wcmatch==11.2 "opentelemetry-api>=1.45.2" $otel \
  && SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off /venv/bin/semgrep --version
 
 FROM python:3.13-slim-bookworm
