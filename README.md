@@ -6,11 +6,11 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 
 ## Features
 
-- Web UI with GitHub sign-in (anyone with a GitHub account), server-rendered (Jinja, no JavaScript). Each user sees only their own analyses.
+- Web UI with GitHub sign-in (anyone with a GitHub account), server-rendered (Jinja, no JavaScript). Each user sees only their own scans.
 - Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only).
 - Findings classified as high / medium / low, with rule, location, CWE and message, filterable by severity.
 - Coverage report on every analysis: how many files the rules can actually analyze, in which languages, and which extensions were skipped. A warning is shown when no file is in a supported language, since "no findings" would be meaningless.
-- Delete finished analyses one by one or all at once. Results are kept for 24 hours anyway.
+- Delete finished scans one by one or all at once. Results are kept for 24 hours anyway.
 
 ## Analyzers
 
@@ -19,7 +19,7 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 | [Semgrep](https://semgrep.dev) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with the small rule set in `worker/rules/`. |
 | [cppcheck](https://cppcheck.sourceforge.io) | C, C++ | Runs only when the repository contains C/C++ files. |
 
-If one analyzer fails, the results of the others are kept and the analysis page says the results are partial.
+If one analyzer fails, the results of the others are kept and the scan page says the results are partial.
 
 ## Architecture
 
@@ -58,7 +58,7 @@ Production signs in with GitHub only: set `PUBLIC_URL`, `GITHUB_CLIENT_ID` and `
 
 Access is **by invitation only**: logins in `ADMIN_LOGINS` can always sign in, everyone else must be invited first. Manage access with `docker compose exec api python -m app.manage invite <login|id> | revoke <login|id> | invites | accounts | block <login|id> | unblock <login|id>`, or from the **Admin** page in the web app (visible only to `ADMIN_LOGINS`; entries can be logins or numeric GitHub ids, ids survive renames).
 
-Then open <http://localhost:8000>, sign in, paste a repository URL such as `https://github.com/owner/repo` and start the analysis.
+Then open <http://localhost:8000>, sign in, paste a repository URL such as `https://github.com/owner/repo` and start the scan.
 
 ### Configuration
 

@@ -176,7 +176,7 @@ def create_analysis(
             request,
             r,
             sess,
-            error=f"You already have {MAX_ACTIVE_PER_USER} analyses running: please wait.",
+            error=f"You already have {MAX_ACTIVE_PER_USER} scans running: please wait.",
             status_code=429,
             retry_after=60,
         )
@@ -191,7 +191,7 @@ def create_analysis(
         )
     if not allow(r, f"rl:submit:{sess['uid']}", 10, 3600):
         return _dashboard(
-            request, r, sess, error="Limit of 10 analyses per hour reached.", status_code=429
+            request, r, sess, error="Limit of 10 scans per hour reached.", status_code=429
         )
     job_id = str(uuid.uuid4())
     key = f"analysis:{job_id}"
@@ -339,7 +339,7 @@ def delete_analysis(
             request,
             r,
             sess,
-            error="You cannot delete an analysis that is still running.",
+            error="You cannot delete a scan that is still running.",
             status_code=409,
         )
     _delete_analysis(r, sess["uid"], str(job_id))

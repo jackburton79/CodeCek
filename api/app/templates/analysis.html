@@ -17,7 +17,7 @@
       {% if progress.last_signal %}&middot; last signal {{ progress.last_signal }} ago{% endif %}
     </div>
     {% if progress.stalled %}
-    <p class="error" role="alert">No signal for {{ progress.last_signal }}: the service may be stuck or restarting. If this does not change, the analysis will not finish.</p>
+    <p class="error" role="alert">No signal for {{ progress.last_signal }}: the service may be stuck or restarting. If this does not change, the scan will not finish.</p>
     {% endif %}
   </div>
 </div>
@@ -95,7 +95,7 @@
 {% if data.status in ("completed", "failed") %}
 <form method="post" action="/analyses/{{ job_id }}/delete">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button class="link" type="submit">Delete this analysis</button>
+  <button class="link" type="submit">Delete this scan</button>
 </form>
 {% endif %}
 {% endblock %}
