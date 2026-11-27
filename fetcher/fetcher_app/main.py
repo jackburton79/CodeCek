@@ -9,17 +9,23 @@ import logging
 import os
 import shutil
 import signal
+import time
 import uuid
 from pathlib import Path
 
 import redis
 
 from fetcher_app.git_ops import FetchError, clone
+from fetcher_app.workspaces import has_capacity, sweep_orphans
 
 JOBS_QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
 CLEANUP_QUEUE = "analysis:cleanup"
 WORKSPACES = Path(os.environ.get("WORKSPACES_DIR", "/workspaces"))
+# A job directory older than this has outlived any legitimate job (queue wait + clone + scan):
+# it belongs to a service that died mid-job. See sweep_orphans().
+ORPHAN_MAX_AGE_SECONDS = int(os.environ.get("ORPHAN_MAX_AGE_SECONDS", "7200"))
+SWEEP_INTERVAL_SECONDS = 60
 
 log = logging.getLogger("fetcher")
 _running = True
@@ -36,6 +42,8 @@ def fetch(r: redis.Redis, job: dict) -> None:
     workdir = WORKSPACES / job_id
     r.hset(key, mapping={"status": "fetching"})
     try:
+        if not has_capacity(WORKSPACES):
+            raise FetchError("service busy, try again later")
         workdir.mkdir(mode=0o755)
         clone(str(job["repo_url"]), workdir / "src")
     except (FetchError, OSError) as exc:
@@ -66,7 +74,17 @@ def main() -> None:
         socket_timeout=10,
     )
     log.info("fetcher started")
+    next_sweep = 0.0  # sweep at startup too: a restart is when orphans are most likely
     while _running:
+        if time.monotonic() >= next_sweep:
+            next_sweep = time.monotonic() + SWEEP_INTERVAL_SECONDS
+            try:
+                removed = sweep_orphans(WORKSPACES, ORPHAN_MAX_AGE_SECONDS)
+            except OSError:
+                log.exception("workspace sweep failed")
+            else:
+                if removed:
+                    log.warning("removed %d orphaned workspace(s)", removed)
         item = r.blpop([CLEANUP_QUEUE, JOBS_QUEUE], timeout=5)
         if item is None:
             continue
