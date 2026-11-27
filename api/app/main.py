@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from app import db
+from app.limits import BodySizeLimitMiddleware
 from app.settings import cookie_secure
 from app.web import NotAuthenticatedError, router
 
@@ -33,6 +34,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="CodeCheck", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(router)
+# Oversized bodies are refused before any route or form parsing (SEC-004).
+app.add_middleware(BodySizeLimitMiddleware)
 
 
 @app.exception_handler(NotAuthenticatedError)

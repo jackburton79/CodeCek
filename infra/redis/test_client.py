@@ -45,6 +45,13 @@ if api.hgetall("session:test").get("uid") != "1":
     print("FAIL  api cannot read back its own session")
     sys.exit(1)
 api.rpush("analysis:jobs", "{}")
+api.delete("rl:login:ip:test")
+pipe = api.pipeline()  # same transaction as the login rate limiter in api/app/web.py
+pipe.incrby("rl:login:ip:test", 1)
+pipe.expire("rl:login:ip:test", 900, nx=True)
+if pipe.execute() != [1, True]:  # first hit: counter is 1 and the expiry was set
+    print("FAIL  api rate limit transaction")
+    sys.exit(1)
 fetcher.blpop(["analysis:cleanup", "analysis:jobs"], timeout=1)
 fetcher.hset(JOB, mapping={"status": "fetching"})
 fetcher.rpush("analysis:scan", "{}")

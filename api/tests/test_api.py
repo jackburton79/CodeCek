@@ -4,7 +4,7 @@ import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
+from app import db, web
 from app.main import app
 from app.redis_client import get_redis
 from app.security import hash_password, verify_password
@@ -289,3 +289,29 @@ def test_redis_client_uses_the_service_credentials(monkeypatch):
         assert kwargs["password"] == secret
     finally:
         get_redis.cache_clear()
+
+
+def test_successful_logins_do_not_use_up_the_ip_budget(client, monkeypatch):
+    # Many legitimate users can share one address (SEC-003): only failures count.
+    monkeypatch.setattr(web, "LOGIN_IP_LIMIT", 3)
+    _add_user()
+    assert [_login(client).status_code for _ in range(6)] == [303] * 6
+
+
+def test_failed_logins_from_one_address_are_limited(client, monkeypatch):
+    monkeypatch.setattr(web, "LOGIN_IP_LIMIT", 3)
+    monkeypatch.setattr(web, "LOGIN_EMAIL_LIMIT", 100)
+    _add_user()
+    codes = [
+        _login(client, email=f"user{i}@example.com", password="bad bad bad bad").status_code
+        for i in range(5)
+    ]
+    assert codes == [401, 401, 401, 429, 429]
+
+
+def test_rate_limit_counters_always_expire(client, env):
+    _add_user()
+    _login(client, password="bad bad bad bad")
+    keys = env.keys("rl:login:*")
+    assert len(keys) == 2
+    assert all(0 < env.ttl(key) <= web.LOGIN_WINDOW_SECONDS for key in keys)
