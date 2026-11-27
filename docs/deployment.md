@@ -69,7 +69,7 @@ Oracle Cloud: open TCP 22 in the VPC security list / NSG, ideally limited to you
 - **Environment `production`** (Settings → Environments): required reviewers = you; deployment branches and tags = selected tags `v*`.
   - Secret `DEPLOY_SSH_KEY`: contents of `deploy_key` (private).
   - Secret `DEPLOY_KNOWN_HOSTS`: output of `ssh-keyscan`.
-  - Variable `DEPLOY_HOST`: VM IP or hostname.
+- **Repository variable** `DEPLOY_HOST` (Settings → Secrets and variables → Actions → Variables): VM IP or hostname. It must be a *repository* variable, not an environment one: the job's `if` is evaluated before the environment is entered, so it cannot see environment variables and the deploy job would be skipped.
 - **Tag ruleset** (Settings → Rules): restrict creation of `v*` tags to admins.
 - Settings → Actions → General: workflow permissions "Read repository contents" by default.
 
