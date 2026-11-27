@@ -153,7 +153,9 @@ def test_admin_actions_and_rejected_requests_are_logged(admin, env):
     kinds = {(e["kind"], e["actor"]) for e in events.recent()[0]}
     assert ("admin.invite", "boss") in kinds and ("csrf_rejected", "boss") in kinds
     page = admin.get("/admin/log?level=warning").text
-    assert "csrf_rejected" in page and "admin.invite" not in page
+    # "admin.invite" is also an option of the kind filter: look at the table cells only
+    assert '<td class="nowrap">csrf_rejected</td>' in page
+    assert '<td class="nowrap">admin.invite</td>' not in page
     assert "newperson" in admin.get("/admin/log?kind=admin.invite").text
 
 
