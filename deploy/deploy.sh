@@ -17,7 +17,7 @@ HEALTH_TIMEOUT="${CODECHECK_HEALTH_TIMEOUT:-120}"
 STABLE_SECONDS="${CODECHECK_STABLE_SECONDS:-10}"
 MAX_BUNDLE_BYTES=$((1024 * 1024))
 BUNDLE_FILES=(docker-compose.yml deploy/docker-compose.prod.yml infra/redis/entrypoint.sh)
-SERVICES=(redis api worker fetcher)
+SERVICES=(redis api worker fetcher egress-proxy)
 
 fail() { echo "deploy: $*" >&2; exit "${2:-1}"; }
 

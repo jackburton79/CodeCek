@@ -24,7 +24,7 @@ jobs:
       - run: pip install -r api/requirements-dev.txt
       - run: ruff check .
       - run: pytest
-      - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app
+      - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app egress-proxy/egress_proxy
       # Audited separately: each service has its own image and its own dependency set.
       - run: pip-audit -r api/requirements.txt
       # worker: audited on the installed packages of its image (see the images job), because
@@ -97,11 +97,43 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [api, worker, fetcher]
+        service: [api, worker, fetcher, egress-proxy]
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
       - run: docker build -t codecheck-${{ matrix.service }}:ci ./${{ matrix.service }}
+      # SEC-006: the image must start with the production constraints and refuse what it should.
+      # The allowed path (a tunnel to a real host) needs the internet and is covered by unit tests.
+      - name: Smoke test the egress proxy
+        if: matrix.service == 'egress-proxy'
+        run: |
+          set -eu
+          docker run -d --name egress --user 10004:10004 --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true --tmpfs /tmp:size=64m,mode=1777 \
+            codecheck-egress-proxy:ci
+          sleep 3
+          docker exec -i egress python - <<'PY'
+          import socket
+
+          def status(raw):
+              with socket.create_connection(("127.0.0.1", 3128), 5) as s:
+                  s.sendall(raw)
+                  return s.recv(100).split(b"\r\n")[0].decode()
+
+          checks = [
+              (b"CONNECT 169.254.169.254:443 HTTP/1.1\r\n\r\n", "403"),
+              (b"CONNECT evil.example:443 HTTP/1.1\r\n\r\n", "403"),
+              (b"CONNECT github.com:22 HTTP/1.1\r\n\r\n", "403"),
+              (b"GET http://github.com/ HTTP/1.1\r\n\r\n", "405"),
+          ]
+          for raw, code in checks:
+              got = status(raw)
+              print(raw.split(b"\r\n")[0].decode(), "->", got)
+              assert code in got, got
+          PY
+      - name: Show the proxy log
+        if: matrix.service == 'egress-proxy' && always()
+        run: docker logs egress || true
       - name: Validate and exercise Semgrep rules
         if: matrix.service == 'worker'
         run: |

@@ -25,15 +25,17 @@ If one analyzer fails, the results of the others are kept and the analysis page 
 
 ```
 browser ──> api ──> redis ──> fetcher ──> workspaces volume ──> worker
-         (web, login)       (git clone;                     (Semgrep, cppcheck;
-                             only service                    no internet,
-                             with internet)                  read-only source)
+         (web, login)       (git clone,                     (Semgrep, cppcheck;
+                             via egress-proxy)               no internet,
+                                │                            read-only source)
+                                └──> egress-proxy ──> github.com / gitlab.com / codeberg.org
 ```
 
 | Service | Role |
 | --- | --- |
 | `api/` | FastAPI web app. Authenticates users, validates input, enqueues jobs. Users are stored in SQLite (volume `appdata`), sessions in Redis. Never touches repository code. |
 | `fetcher/` | Shallow-clones the repository without hooks or submodules, removes `.git` and symlinks, enforces size limits, never executes the cloned code. |
+| `egress-proxy/` | The only service with a route to the internet. Allowlisting HTTPS CONNECT proxy: only the Git hosts on port 443, and only if they resolve to public addresses. The fetcher reaches nothing else. |
 | `worker/` | Runs the analyzers on the source mounted read-only. No internet access. Stores normalized findings (matched source lines are discarded). |
 | `redis` | Job queue and short-lived state. One ACL user per service with minimal permissions (`infra/redis/`). |
 

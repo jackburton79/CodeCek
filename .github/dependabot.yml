@@ -10,7 +10,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: docker
-    directories: ["/api", "/worker", "/fetcher"]
+    directories: ["/api", "/worker", "/fetcher", "/egress-proxy"]
     schedule: {interval: weekly}
     open-pull-requests-limit: 3
 
