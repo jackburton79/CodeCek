@@ -13,11 +13,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import db, events
+from app import db, events, history
 from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
 from app.limits import BodySizeLimitMiddleware
 from app.projects import router as projects_router
+from app.redis_client import get_redis
 from app.settings import cookie_secure, validate_auth_settings
 from app.web import NotAuthenticatedError, router
 
@@ -32,7 +33,10 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     validate_auth_settings()  # refuses to start with a login that is open or half configured
     db.init_db()
+    # Copies finished scans into the database even when nobody opens their page.
+    stop_sweeper = history.start_sweeper(get_redis)
     yield
+    stop_sweeper.set()
 
 
 app = FastAPI(title="CodeCheck", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)

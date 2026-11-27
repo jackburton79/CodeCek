@@ -78,13 +78,14 @@ def fetch(r: redis.Redis, job: dict) -> None:
         with Heartbeat(
             r, key, {"stage": "clone", "stage_started": int(time.time())}, detail=downloaded
         ):
-            clone(str(job["repo_url"]), src)
+            checkout = clone(str(job["repo_url"]), src)
     except (FetchError, OSError) as exc:
         shutil.rmtree(workdir, ignore_errors=True)
         r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
         log.warning("job %s fetch failed: %s", job_id, exc)
         return
-    r.hset(key, mapping={"status": "fetched"})
+    # Commit and branch let the history tell which version of the code each scan saw.
+    r.hset(key, mapping={"status": "fetched", **checkout})
     r.rpush(SCAN_QUEUE, json.dumps({"id": job_id, **({"tools": tools} if tools else {})}))
 
 

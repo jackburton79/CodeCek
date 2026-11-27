@@ -100,3 +100,15 @@ For the very first deployment set `ACME_CA` to the staging directory (the browse
 - A key that can run `docker compose` is effectively root on the VM. The forced command, the root-owned script, the exact-content bundle check, the fixed registry (`IMAGE_PREFIX` lives on the VM) and the required approval limit what a compromised pipeline can do, but cannot remove the risk. Keep the VM dedicated to this application.
 - QEMU-emulated arm64 builds are slow (several minutes per image); if that becomes a problem, use a native `ubuntu-24.04-arm` runner.
 - The workflow has not run end to end until the first tag is pushed.
+
+## Backups
+
+The database (`/data/codecheck.db` in the `api` container, volume `appdata`) holds the accounts and the scan history. It runs in WAL mode, so copying the file while the app runs can give a broken copy. Make a consistent one with the app running, then take it off the VM:
+
+```sh
+docker compose exec api python -m app.manage backup /data/backup-$(date +%F).db
+docker compose cp api:/data/backup-$(date +%F).db .
+docker compose exec api rm /data/backup-$(date +%F).db
+```
+
+Encrypt the copy before storing it elsewhere (for example `age` or `gpg --symmetric`): it lists who has access and which repositories they scanned, with the findings.

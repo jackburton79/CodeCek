@@ -1,19 +1,22 @@
 """Read access to analyses and projects.
 
 A project is the set of analyses of one repository made by one user. Everything the web layer
-needs to know about projects goes through this module, so that the storage behind it (Redis with
-a 24 hour expiry today) can be replaced by a persistent one without touching the routes.
+needs to know about projects goes through this module. The scans themselves are kept in SQLite
+(see history.py); Redis only holds the state of the ones still running.
 """
 
 import hashlib
-import json
+import re
 import time
 from collections import Counter
 from typing import Any
+from urllib.parse import quote, urlparse
 
 import redis
 
-MAX_LISTED = 50  # analyses kept per user (see web.create_analysis)
+from app import history
+
+MAX_LISTED = 50  # scans shown on the dashboard
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -27,22 +30,46 @@ def project_id(repo_url: str) -> str:
     return hashlib.sha256(normalize_repo_url(repo_url).encode()).hexdigest()[:16]
 
 
-def user_analyses(r: redis.Redis, uid: str) -> list[dict[str, str]]:
-    """The user's analyses, newest first. Expired ones are dropped from the index."""
-    list_key = f"user:{uid}:analyses"
-    items = []
-    for job_id in r.zrevrange(list_key, 0, MAX_LISTED - 1):
-        data = r.hgetall(f"analysis:{job_id}")
-        if not data:
-            r.zrem(list_key, job_id)
-            continue
-        items.append({"id": job_id, **data})
-    return items
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# How each supported host addresses a file at a commit: (repository URL, sha, path, line).
+_SOURCE_LINKS = {
+    "github.com": "{repo}/blob/{sha}/{path}#L{line}",
+    "gitlab.com": "{repo}/-/blob/{sha}/{path}#L{line}",
+    "codeberg.org": "{repo}/src/commit/{sha}/{path}#L{line}",
+}
+
+
+def source_url(scan: dict[str, str], finding: dict[str, Any]) -> str | None:
+    """Link to the finding's line at the exact commit the scan saw, or None.
+
+    Built only from values the application produced (a validated repository URL, a commit id
+    read by the fetcher, a path relative to the checkout) and checked again here, because the
+    link ends up in an href.
+    """
+    sha = scan.get("commit", "")
+    repo = normalize_repo_url(scan.get("repo_url", ""))
+    parsed = urlparse(repo)
+    template = _SOURCE_LINKS.get(parsed.hostname or "")
+    if not _SHA.fullmatch(sha) or template is None or parsed.scheme != "https":
+        return None
+    parts = str(finding.get("file", "")).split("/")
+    if not parts or any(p in ("", ".", "..") for p in parts):
+        return None
+    try:
+        line = max(1, int(finding.get("line") or 1))
+    except (TypeError, ValueError):
+        line = 1
+    path = "/".join(quote(p, safe="") for p in parts)
+    return template.format(repo=repo, sha=sha, path=path, line=line)
+
+
+def user_analyses(r: redis.Redis, uid: str, limit: int | None = None) -> list[dict[str, str]]:
+    """The user's analyses, newest first (all of them unless a limit is given)."""
+    return history.user_scans(r, uid, limit)
 
 
 def load_findings(r: redis.Redis, job_id: str) -> list[dict[str, Any]]:
-    raw = r.get(f"analysis:{job_id}:findings")
-    return json.loads(raw) if raw else []
+    return history.load_findings(r, job_id)
 
 
 def _count(item: dict[str, str], severity: str) -> int:
@@ -54,7 +81,7 @@ def _count(item: dict[str, str], severity: str) -> int:
 
 def project_analyses(r: redis.Redis, uid: str, pid: str) -> list[dict[str, str]]:
     """The analyses of one project, newest first (empty if the user has none for it)."""
-    return [a for a in user_analyses(r, uid) if project_id(a.get("repo_url", "")) == pid]
+    return history.project_scans(r, uid, pid)
 
 
 def summarize(analyses: list[dict[str, str]]) -> dict[str, Any]:

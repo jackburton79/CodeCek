@@ -312,15 +312,18 @@ def test_scans_with_the_same_tools_are_compared_as_before(client, env):
 
 
 def test_the_change_in_counts_is_not_shown_when_the_tools_differ(env):
-    uid = "u1"
     repo = "https://github.com/owner/repo"
-    a = _seed(env, uid, repo, 1000, [_finding("r", severity="high")])
-    b = _seed(env, uid, repo, 2000, [])
-    env.hset(f"analysis:{a}", "tools_run", "semgrep:python,cppcheck:c-cpp")
-    env.hset(f"analysis:{b}", "tools_run", "semgrep:python")
-    assert store.list_projects(env, uid)[0]["delta"] is None
-    env.hset(f"analysis:{b}", "tools_run", "semgrep:python,cppcheck:c-cpp")
-    assert store.list_projects(env, uid)[0]["delta"]["high"] == -1
+
+    def delta(uid, newer_tools):
+        # Finished scans are stored once and never change, so each case has its own user.
+        a = _seed(env, uid, repo, 1000, [_finding("r", severity="high")])
+        b = _seed(env, uid, repo, 2000, [])
+        env.hset(f"analysis:{a}", "tools_run", "semgrep:python,cppcheck:c-cpp")
+        env.hset(f"analysis:{b}", "tools_run", newer_tools)
+        return store.list_projects(env, uid)[0]["delta"]
+
+    assert delta("u1", "semgrep:python") is None
+    assert delta("u2", "semgrep:python,cppcheck:c-cpp")["high"] == -1
 
 
 def test_the_result_page_lists_the_tools_that_ran_and_the_ones_that_did_not(client, env):

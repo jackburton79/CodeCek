@@ -53,6 +53,43 @@ def validate_repo_url(url: str) -> str:
     return url
 
 
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,100}")
+
+
+def head_info(root: Path) -> dict[str, str]:
+    """Commit and branch of a fresh clone, read from .git without running git again.
+
+    Best effort: anything unexpected gives an empty result, never a failed fetch.
+    """
+    git_dir = root / ".git"
+    try:
+        head = (git_dir / "HEAD").read_text(encoding="ascii")[:200].strip()
+        if _SHA.fullmatch(head):
+            return {"commit": head}  # detached HEAD
+        ref = head.removeprefix("ref: ")
+        if ref == head or not ref.startswith("refs/heads/"):
+            return {}
+        branch = ref.removeprefix("refs/heads/")
+        if not _BRANCH.fullmatch(branch) or ".." in branch:
+            return {}
+        loose = git_dir / "refs" / "heads" / branch
+        if loose.is_file() and not loose.is_symlink():
+            sha = loose.read_text(encoding="ascii")[:100].strip()
+        else:  # packed refs: "<sha> refs/heads/<branch>" lines
+            sha = ""
+            packed = git_dir / "packed-refs"
+            if packed.is_file() and not packed.is_symlink():
+                for line in packed.read_text(encoding="ascii").splitlines()[:10_000]:
+                    value, _, name = line.partition(" ")
+                    if name == ref:
+                        sha = value
+                        break
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return {"commit": sha, "branch": branch} if _SHA.fullmatch(sha) else {"branch": branch}
+
+
 def sanitize_tree(root: Path) -> None:
     """Remove .git and every symlink, then enforce size and file-count limits.
 
@@ -77,7 +114,8 @@ def sanitize_tree(root: Path) -> None:
                 raise FetchError("repository too large")
 
 
-def clone(url: str, dest: Path) -> None:
+def clone(url: str, dest: Path) -> dict[str, str]:
+    """Clone, sanitize, and return what was checked out (see head_info)."""
     validate_repo_url(url)
     cmd = [
         GIT_BIN,
@@ -118,7 +156,9 @@ def clone(url: str, dest: Path) -> None:
                 stderr.read().decode(errors="replace").strip(),
             )
             raise FetchError("clone failed")
+    info = head_info(dest)
     sanitize_tree(dest)
+    return info
 
 
 def _wait_for_clone(proc: subprocess.Popen, dest: Path) -> None:
