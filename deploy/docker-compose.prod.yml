@@ -1,0 +1,11 @@
+# Production override: run the images built by the release workflow instead of building locally.
+# Used as: docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml ...
+# IMAGE_PREFIX (for example ghcr.io/your-user) comes from /opt/codecheck/.env on the VM,
+# so the pipeline cannot change which registry is used; TAG is set by the deploy script.
+services:
+  api:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-api:${TAG:?}
+  fetcher:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-fetcher:${TAG:?}
+  worker:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-worker:${TAG:?}

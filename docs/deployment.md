@@ -1,0 +1,80 @@
+# Deployment (Oracle Cloud VM, ARM, Ubuntu)
+
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`:
+
+1. `ci` – the full CI workflow (tests, scanners, image scans) must be green.
+2. `build` – builds `api`, `worker`, `fetcher` for `linux/arm64` and pushes them to `ghcr.io/<owner>/codecheck-<service>:<tag>`.
+3. `deploy` – waits for manual approval (GitHub Environment `production`), then connects to the VM over SSH. The VM accepts one command only: `deploy/deploy.sh`.
+
+`deploy.sh` validates the tag and the bundle, pulls the images, swaps `app/` and `app.prev/`, runs `docker compose up -d`, waits until the services are healthy and stable, and rolls back to the previous release if they are not. Redis is not recreated unless its definition changes.
+
+## One-time setup on the VM
+
+```bash
+# 1. Docker Engine + compose plugin from Docker's apt repository (arm64), then:
+sudo useradd -m -s /bin/bash deploy
+sudo usermod -aG docker deploy          # NOTE: docker group == root-equivalent, see "Residual risk"
+sudo install -d -o deploy -g deploy -m 750 /opt/codecheck
+
+# 2. The script. Owned by root, so the deploy user cannot modify it.
+sudo install -o root -g root -m 755 deploy/deploy.sh /usr/local/bin/codecheck-deploy
+
+# 3. Secrets and settings (never in the repository)
+sudo -u deploy tee /opt/codecheck/.env >/dev/null <<'EOF'
+IMAGE_PREFIX=ghcr.io/<github-owner-lowercase>
+REDIS_API_PASSWORD=<random>
+REDIS_FETCHER_PASSWORD=<random>
+REDIS_WORKER_PASSWORD=<random>
+COOKIE_SECURE=false      # only while serving plain HTTP; set true (or remove) once behind TLS
+EOF
+sudo chmod 600 /opt/codecheck/.env
+```
+
+Generate the passwords with `openssl rand -base64 32 | tr -d '/+='`. Create the first user with the `manage` command described in the README.
+
+SSH key (generate it on your machine, not on the VM):
+
+```bash
+ssh-keygen -t ed25519 -f deploy_key -N '' -C codecheck-deploy
+# On the VM, in /home/deploy/.ssh/authorized_keys (one line):
+command="/usr/local/bin/codecheck-deploy",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,restrict <contents of deploy_key.pub>
+```
+
+Add the VM's host key for the pipeline: `ssh-keyscan -t ed25519 <ip>` and **verify the fingerprint** against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run on the VM.
+
+Oracle Cloud: open TCP 22 in the VPC security list / NSG, ideally limited to your own IP and GitHub's Actions ranges are too broad to be useful, so rely on key-only auth (`PasswordAuthentication no`). Ubuntu images also ship an iptables ruleset: allow 22 there too.
+
+## GitHub setup
+
+- **Environment `production`** (Settings → Environments): required reviewers = you; deployment branches and tags = selected tags `v*`.
+  - Secret `DEPLOY_SSH_KEY`: contents of `deploy_key` (private).
+  - Secret `DEPLOY_KNOWN_HOSTS`: output of `ssh-keyscan`.
+  - Variable `DEPLOY_HOST`: VM IP or hostname.
+- **Tag ruleset** (Settings → Rules): restrict creation of `v*` tags to admins.
+- Settings → Actions → General: workflow permissions "Read repository contents" by default.
+
+The first time a package is pushed to GHCR it is private and linked to the repository (via the `org.opencontainers.image.source` label), so the workflow's `GITHUB_TOKEN` can pull it. The VM never stores a registry credential: it receives the short-lived token for the duration of the deploy and logs out afterwards.
+
+## Releasing
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Approve the `deploy` job in the Actions tab. Manual rollback: `ls /opt/codecheck/app.prev` holds the previous release; re-run the workflow for the older tag.
+
+## Accessing the application
+
+The API listens on `127.0.0.1:8000` on the VM, deliberately. While there is no domain/TLS, do **not** open it to the Internet: login passwords would travel in clear text. Use an SSH tunnel:
+
+```bash
+ssh -L 8000:127.0.0.1:8000 <your-user>@<vm-ip>   # then browse http://localhost:8000
+```
+
+When you have a domain, put Caddy (automatic Let's Encrypt) in front, set `COOKIE_SECURE=true` and keep `TRUSTED_PROXY_IPS` to the proxy's address.
+
+## Residual risk
+
+- A key that can run `docker compose` is effectively root on the VM. The forced command, the root-owned script, the exact-content bundle check, the fixed registry (`IMAGE_PREFIX` lives on the VM) and the required approval limit what a compromised pipeline can do, but cannot remove the risk. Keep the VM dedicated to this application.
+- QEMU-emulated arm64 builds are slow (several minutes per image); if that becomes a problem, use a native `ubuntu-24.04-arm` runner.
+- The workflow has not run end to end until the first tag is pushed.

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # reused as the gate of the release workflow
 
 permissions:
   contents: read
@@ -82,6 +83,14 @@ jobs:
         run: |
           pip install -r fetcher/requirements.txt
           python infra/redis/test_client.py
+
+  deploy-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - run: shellcheck deploy/*.sh
+      - run: bash deploy/test_deploy.sh
 
   images:
     runs-on: ubuntu-latest
