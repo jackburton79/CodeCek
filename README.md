@@ -90,6 +90,5 @@ Dependency updates arrive as grouped Dependabot pull requests.
 - Public repositories only: the fetcher has no credentials.
 - The bundled Semgrep rules are few and hand-written. They find common mistakes, not a full audit.
 - Analysis state lives in Redis without persistence: results expire after 24 hours, and a Redis restart signs everyone out and drops pending jobs.
-- The web interface is in Italian.
 
 The security audit register is in `.security-audit/`.
