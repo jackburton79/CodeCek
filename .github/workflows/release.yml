@@ -53,6 +53,8 @@ jobs:
 
   deploy:
     needs: build
+    # Build-only until the VM is configured: set the DEPLOY_HOST variable to enable deployment.
+    if: vars.DEPLOY_HOST != ''
     runs-on: ubuntu-latest
     environment: production # required reviewers are enforced here
     concurrency:
