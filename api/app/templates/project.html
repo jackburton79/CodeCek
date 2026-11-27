@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Project · CodeCheck{% endblock %}
+{% block content %}
+<p><a href="/projects">&larr; All projects</a></p>
+<h1>{{ project.repo_url }}</h1>
+
+{% if project.counts %}
+<div class="summary">
+  <span><span class="badge high">High</span> {{ project.counts.high }}</span>
+  <span><span class="badge medium">Medium</span> {{ project.counts.medium }}</span>
+  <span><span class="badge low">Low</span> {{ project.counts.low }}</span>
+  <span class="muted">in the last completed scan, {{ project.last_completed.created | utc }}</span>
+</div>
+{% else %}
+<p class="muted">No completed scan yet.</p>
+{% endif %}
+
+<h2>Scans</h2>
+<table>
+  <thead><tr><th>Date</th><th>Status</th><th>High</th><th>Medium</th><th>Low</th><th></th></tr></thead>
+  <tbody>
+  {% for a in analyses %}
+    <tr>
+      <td class="nowrap">{{ a.created | utc }}</td>
+      <td>{{ a.status }}</td>
+      {% if a.status == "completed" %}
+      <td>{{ a.findings_high }}</td><td>{{ a.findings_medium }}</td><td>{{ a.findings_low }}</td>
+      {% else %}<td></td><td></td><td></td>{% endif %}
+      <td><a href="/analyses/{{ a.id }}">Open</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Changes since the previous scan</h2>
+{% if diff %}
+<p class="muted">{{ diff.older.created | utc }} &rarr; {{ diff.newer.created | utc }}. Findings are matched by rule, file and message, so moving code does not count as a change.</p>
+<div class="summary">
+  <span><strong>{{ diff.new | length }}</strong> new</span>
+  <span><strong>{{ diff.resolved | length }}</strong> resolved</span>
+  <span><strong>{{ diff.unchanged }}</strong> unchanged</span>
+</div>
+{% for title, items in (("New", diff.new), ("Resolved", diff.resolved)) %}
+  {% if items %}
+  <h3>{{ title }}</h3>
+  <table>
+    <thead><tr><th class="nowrap">Severity</th><th>Rule</th><th>Location</th><th>Message</th></tr></thead>
+    <tbody>
+    {% for f in items[:diff.limit] %}
+      <tr>
+        <td class="nowrap"><span class="badge {{ f.severity }}">{{ f.severity }}</span></td>
+        <td>{{ f.rule }}</td>
+        <td>{{ f.file }}:{{ f.line }}</td>
+        <td>{{ f.message }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if items | length > diff.limit %}
+  <p class="muted">Showing the first {{ diff.limit }} of {{ items | length }}. Open the scan for the full list.</p>
+  {% endif %}
+  {% endif %}
+{% endfor %}
+{% else %}
+<p class="muted">At least two completed scans of this repository are needed to compare them.</p>
+{% endif %}
+{% endblock %}
