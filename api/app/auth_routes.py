@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from app import db
+from app import db, events
 from app.github_oauth import (
     GitHubAuthError,
     HttpClient,
@@ -169,9 +169,11 @@ def github_callback(
         return _login_page(request, "GitHub did not confirm the sign-in. Try again.", 502)
     if not db.record_login(user.id, user.login):
         log.warning("sign-in refused (not invited or blocked): %s", user.id)
+        events.record("warning", "login_denied", "not invited or blocked", actor=user.login)
         return _login_page(
             request, "This account is not allowed to sign in. Access is by invitation only.", 403
         )
+    events.record("info", "login", actor=user.login)
     return start_session(request, r, user.id, user.login)
 
 

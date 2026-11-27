@@ -68,6 +68,18 @@ def init_db() -> None:
             " key TEXT PRIMARY KEY,"
             " created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
         )
+        # Event log (see events.py). `source` lets other services report here later.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS events ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " ts INTEGER NOT NULL,"
+            " source TEXT NOT NULL DEFAULT 'api',"
+            " level TEXT NOT NULL,"
+            " kind TEXT NOT NULL,"
+            " actor TEXT NOT NULL DEFAULT '',"
+            " message TEXT NOT NULL DEFAULT '')"
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS events_kind ON events (kind, id)")
         conn.commit()
 
 

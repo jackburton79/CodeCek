@@ -178,6 +178,10 @@ def test_rescan_queues_a_new_scan_of_the_same_repository(client, env):
     assert job["repo_url"] == "https://github.com/owner/repo"
     assert env.hget(f"analysis:{job['id']}", "owner") == uid
     assert len(store.project_analyses(env, uid, pid)) == 2
+    from app import events
+
+    created = events.recent(kind="scan.created")[0]
+    assert created and created[0]["actor"] == "dev-a"
 
 
 def test_rescan_is_replaced_by_a_link_while_a_scan_is_running(client, env):
@@ -218,3 +222,6 @@ def test_rescan_obeys_the_same_limits_as_a_new_analysis(client, env):
     res = _rescan(client, env, uid, pid)  # third in a row: two are already queued
     assert res.status_code == 429 and "Retry-After" in res.headers
     assert "already have" in res.text and env.llen("analysis:jobs") == 2
+    from app import events
+
+    assert events.recent(kind="scan.refused")[0][0]["level"] == "warning"

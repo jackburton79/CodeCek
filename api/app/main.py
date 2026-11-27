@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import db
+from app import db, events
 from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
 from app.limits import BodySizeLimitMiddleware
@@ -50,6 +50,15 @@ async def _not_authenticated(request: Request, _: NotAuthenticatedError) -> Resp
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "not authenticated"}, status_code=401)
     return RedirectResponse("/login", status_code=303)
+
+
+@app.exception_handler(Exception)
+async def _server_error(request: Request, exc: Exception) -> Response:
+    # Only the place and the exception type: the message can carry user data.
+    events.record(
+        "error", "server_error", f"{request.method} {request.url.path} {type(exc).__name__}"
+    )
+    return PlainTextResponse("Internal Server Error", status_code=500)
 
 
 @app.get("/health")

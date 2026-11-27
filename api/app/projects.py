@@ -111,7 +111,7 @@ def rescan(
     analyses = store.project_analyses(r, sess["uid"], pid) if PID.fullmatch(pid) else []
     if not analyses:
         raise HTTPException(status_code=404, detail="not found")
-    job_id, refusal = submit_analysis(r, sess["uid"], analyses[0]["repo_url"])
+    job_id, refusal = submit_analysis(r, sess["uid"], analyses[0]["repo_url"], sess["login"])
     if refusal:
         return _project_page(
             request,
