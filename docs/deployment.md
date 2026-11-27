@@ -44,6 +44,8 @@ The API reaches GitHub only through `egress-proxy-auth` (allowlist `github.com`,
 
 ```bash
 sudo iptables -I DOCKER-USER -s 172.30.0.0/24 -m conntrack --ctstate NEW -j DROP
+# Caddy (172.30.0.250) must reach Let's Encrypt: insert this AFTER the rule above, so it sits first
+sudo iptables -I DOCKER-USER -s 172.30.0.250 -m conntrack --ctstate NEW -j ACCEPT
 ```
 
 Verify it on the VM (`docker compose exec api python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"` must fail) before relying on it; the repository cannot enforce it.
