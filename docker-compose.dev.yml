@@ -1,0 +1,12 @@
+# Local development: sign in with a fake user, no GitHub and no password.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# NEVER use this file on a server: anyone who can reach the app would be signed in. The API also
+# refuses to start in this mode if PUBLIC_URL points to a non-local address, and the production
+# deployment (deploy/deploy.sh) does not include this file.
+services:
+  api:
+    environment:
+      AUTH_MODE: dev
+      COOKIE_SECURE: "false" # plain http on localhost
+  egress-proxy-auth:
+    profiles: ["unused-in-dev"] # not needed without GitHub

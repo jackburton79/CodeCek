@@ -6,7 +6,7 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 
 ## Features
 
-- Web UI with login, server-rendered (Jinja, no JavaScript). Each user sees only their own analyses.
+- Web UI with GitHub sign-in (anyone with a GitHub account), server-rendered (Jinja, no JavaScript). Each user sees only their own analyses.
 - Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only).
 - Findings classified as high / medium / low, with rule, location, CWE and message, filterable by severity.
 - Coverage report on every analysis: how many files the rules can actually analyze, in which languages, and which extensions were skipped. A warning is shown when no file is in a supported language, since "no findings" would be meaningless.
@@ -49,11 +49,14 @@ Requires Docker with Compose.
 cp .env.example .env
 # Set a different strong value for each Redis password:
 #   openssl rand -base64 32 | tr -d '=+/'
-docker compose up --build -d
 
-# There is no public registration: create users from the command line.
-docker compose run --rm api python -m app.manage create-user you@example.com
+# Local development: fake sign-in (any name dev-xxx), no GitHub needed.
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 ```
+
+Production signs in with GitHub only: set `PUBLIC_URL`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` and start with `docker compose up -d` (see `docs/deployment.md`). The fake login exists only in `docker-compose.dev.yml`; the API refuses to start in that mode with a non-local `PUBLIC_URL`.
+
+Accounts are created on first sign-in. Manage them with `docker compose exec api python -m app.manage accounts | block <login|id> | unblock <login|id>`.
 
 Then open <http://localhost:8000>, sign in, paste a repository URL such as `https://github.com/owner/repo` and start the analysis.
 
@@ -64,8 +67,9 @@ Set in `.env` (see `.env.example`):
 | Variable | Purpose |
 | --- | --- |
 | `REDIS_API_PASSWORD`, `REDIS_FETCHER_PASSWORD`, `REDIS_WORKER_PASSWORD` | One password per service, at least 16 characters, all different. |
+| `PUBLIC_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth App used for sign-in (production). Callback URL: `<PUBLIC_URL>/auth/github/callback`. |
 | `COOKIE_SECURE` | Keep `true` behind TLS. Set `false` only for plain-http development (for example Safari on localhost). |
-| `TRUSTED_PROXY_IPS` | Address of your reverse proxy. Only it may set `X-Forwarded-For`, which the login rate limit relies on. Never use `*`. |
+| `TRUSTED_PROXY_IPS` | Address of your reverse proxy. Only it may set `X-Forwarded-For`, which the sign-in rate limit relies on. Never use `*`. |
 
 ## Development
 

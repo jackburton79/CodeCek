@@ -1,48 +1,60 @@
-"""Admin CLI. Accounts are created here: there is no public registration.
+"""Admin CLI. Anyone with a GitHub account can sign in; this is how abuse is handled.
 
-docker compose run --rm api python -m app.manage create-user you@example.com
+docker compose run --rm api python -m app.manage accounts
+docker compose run --rm api python -m app.manage block octocat      # by login or by numeric id
+docker compose run --rm api python -m app.manage unblock octocat
+docker compose run --rm api python -m app.manage drop-legacy-users   # old password table
+
+A blocked account cannot sign in and its open sessions stop working on the next request.
 """
 
 import argparse
-import getpass
-import sqlite3
 import sys
 
 from app import db
-from app.security import hash_password
-
-MIN_PASSWORD_LENGTH = 12
 
 
-def create_user(email: str) -> int:
-    email = email.strip().lower()
-    if "@" not in email or len(email) > 254:
-        print("Email non valida", file=sys.stderr)
-        return 2
-    password = getpass.getpass("Password: ")
-    if password != getpass.getpass("Ripeti la password: "):
-        print("Le password non coincidono", file=sys.stderr)
-        return 2
-    if not MIN_PASSWORD_LENGTH <= len(password) <= 1024:
-        print(f"La password deve avere almeno {MIN_PASSWORD_LENGTH} caratteri", file=sys.stderr)
-        return 2
+def _block(who: str, blocked: bool) -> int:
     db.init_db()
-    try:
-        db.create_user(email, hash_password(password))
-    except sqlite3.IntegrityError:
-        print("Esiste già un utente con questa email", file=sys.stderr)
+    if who.isdecimal():
+        db.set_blocked_by_id(int(who), blocked)
+        matched = 1
+    else:
+        matched = db.set_blocked_by_login(who, blocked)
+    if not matched:
+        print(f"Nessun account con login {who}: usa l'id numerico di GitHub", file=sys.stderr)
         return 1
-    print(f"Utente {email} creato")
+    print(f"{who}: {'bloccato' if blocked else 'sbloccato'}")
+    return 0
+
+
+def _accounts() -> int:
+    db.init_db()
+    for row in db.list_accounts():
+        flag = "BLOCCATO" if row["blocked"] else ""
+        print(f"{row['github_id']:>12}  {row['login']:<40}  {row['last_login_at']}  {flag}")
+    return 0
+
+
+def _drop_legacy_users() -> int:
+    db.init_db()
+    print("Tabella users eliminata" if db.drop_legacy_users() else "Nessuna tabella users")
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="app.manage")
     sub = parser.add_subparsers(dest="command", required=True)
-    cu = sub.add_parser("create-user", help="crea un utente")
-    cu.add_argument("email")
+    sub.add_parser("accounts", help="elenca gli account che hanno fatto accesso")
+    for name in ("block", "unblock"):
+        sub.add_parser(name, help=f"{name} un account").add_argument("who")
+    sub.add_parser("drop-legacy-users", help="elimina la vecchia tabella delle password")
     args = parser.parse_args()
-    return create_user(args.email)
+    if args.command == "accounts":
+        return _accounts()
+    if args.command == "drop-legacy-users":
+        return _drop_legacy_users()
+    return _block(args.who, args.command == "block")
 
 
 if __name__ == "__main__":
