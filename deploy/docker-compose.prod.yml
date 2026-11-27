@@ -12,7 +12,7 @@ services:
       # Single source for the public address: the same host Caddy serves.
       PUBLIC_URL: https://${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in .env}
       # Only Caddy (fixed address below) may set X-Forwarded-For.
-      FORWARDED_ALLOW_IPS: 172.30.0.2
+      FORWARDED_ALLOW_IPS: 172.30.0.250
   fetcher:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-fetcher:${TAG:?}
   worker:
@@ -46,7 +46,9 @@ services:
       - caddy_config:/config
     networks:
       edge:
-        ipv4_address: 172.30.0.2
+        # High on purpose: Docker hands out the low addresses of the subnet to the other
+        # containers, and a fixed address already taken by one of them stops Caddy from starting.
+        ipv4_address: 172.30.0.250
     depends_on:
       api: {condition: service_healthy}
 
