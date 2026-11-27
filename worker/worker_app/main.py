@@ -26,6 +26,25 @@ log = logging.getLogger("worker")
 _running = True
 
 
+def lower_priority() -> int | None:
+    """Run (and so let Semgrep and cppcheck run) at a lower CPU priority than the host's services.
+
+    Children inherit the niceness. Lowering priority needs no capability. Returns the new
+    niceness, or None when it could not be changed. WORKER_NICE=0 disables it.
+    """
+    try:
+        wanted = max(0, min(19, int(os.environ.get("WORKER_NICE", "10"))))
+    except ValueError:
+        wanted = 10
+    if wanted == 0:
+        return None
+    try:
+        return os.nice(wanted)
+    except OSError as exc:  # pragma: no cover - platform dependent
+        log.warning("could not lower priority: %s", exc)
+        return None
+
+
 def _stop(*_):
     global _running
     _running = False
@@ -66,6 +85,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
+    niceness = lower_priority()
+    if niceness is not None:
+        log.info("running with niceness %s", niceness)
     r = redis.Redis(
         host=os.environ.get("REDIS_HOST", "redis"),
         port=6379,
