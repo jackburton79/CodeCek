@@ -23,6 +23,8 @@ services:
       # by docker-compose.dev.yml, never by a value in .env.
       AUTH_MODE: github
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # GitHub logins that may always sign in (comma separated); everyone else needs an invitation.
+      ADMIN_LOGINS: ${ADMIN_LOGINS:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       # GitHub is reached only through this allowlisting proxy (github.com, api.github.com).

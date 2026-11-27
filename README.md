@@ -56,7 +56,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 
 Production signs in with GitHub only: set `PUBLIC_URL`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` and start with `docker compose up -d` (see `docs/deployment.md`). The fake login exists only in `docker-compose.dev.yml`; the API refuses to start in that mode with a non-local `PUBLIC_URL`.
 
-Accounts are created on first sign-in. Manage them with `docker compose exec api python -m app.manage accounts | block <login|id> | unblock <login|id>`.
+Access is **by invitation only**: logins in `ADMIN_LOGINS` can always sign in, everyone else must be invited first. Manage access with `docker compose exec api python -m app.manage invite <login|id> | revoke <login|id> | invites | accounts | block <login|id> | unblock <login|id>`.
 
 Then open <http://localhost:8000>, sign in, paste a repository URL such as `https://github.com/owner/repo` and start the analysis.
 

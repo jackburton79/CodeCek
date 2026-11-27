@@ -4,6 +4,7 @@
 <h1>Sign in</h1>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if mode == "github" %}
+<p>Access is by invitation only. Ask the administrator to invite your GitHub account.</p>
 <p>You sign in with your GitHub account. CodeCheck only reads your public username and asks for no access to your repositories.</p>
 <p><a class="button" href="/auth/github/login">Sign in with GitHub</a></p>
 {% else %}

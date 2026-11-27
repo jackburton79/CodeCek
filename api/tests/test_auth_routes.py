@@ -44,6 +44,9 @@ def github(env, monkeypatch):
     monkeypatch.setenv("PUBLIC_URL", "https://codecheck.example")
     fake = FakeGitHub()
     app.dependency_overrides[get_github_http] = lambda: fake
+    db.record_login(
+        4242, "octocat", trusted=True
+    )  # the fake user is a member unless a test says no
     return fake
 
 
@@ -242,3 +245,50 @@ def test_logout_clears_the_cookie_with_the_secure_attributes(client, github, env
     cleared = [c for c in res.headers.get_list("set-cookie") if c.startswith("__Host-session=")]
     assert cleared and "Secure" in cleared[0] and "Max-Age=0" in cleared[0]
     assert not _sessions(env)
+
+
+def test_an_account_that_was_not_invited_cannot_sign_in(client, github, env):
+    db.revoke("octocat")
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 403 and not _sessions(env)
+    assert "invitation" in res.text
+
+
+def test_a_stranger_leaves_no_account_behind(client, github, env, tmp_path):
+    github.user = {"id": 777, "login": "stranger"}
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 403
+    assert [r["github_id"] for r in db.list_accounts()] == [4242]
+
+
+def test_an_invited_login_can_sign_in_once_and_the_invitation_is_used_up(client, github, env):
+    github.user = {"id": 888, "login": "Newcomer"}
+    db.invite("newcomer")
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 303 and len(_sessions(env)) == 1
+    assert db.list_invites() == []
+
+
+def test_revoking_ends_an_open_session(client, github, env):
+    _, query = _start(client)
+    client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert client.get("/").status_code == 200
+    db.revoke("octocat")
+    res = client.get("/")
+    assert res.status_code == 303 and res.headers["location"] == "/login"
+    assert not _sessions(env)
+
+
+def test_admin_logins_can_sign_in_without_an_invitation(client, github, env, monkeypatch):
+    db.revoke("octocat")
+    monkeypatch.setenv("ADMIN_LOGINS", "octocat")
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 303 and len(_sessions(env)) == 1
+
+
+def test_login_page_says_that_access_is_by_invitation(client, github):
+    assert "invitation only" in client.get("/login").text
