@@ -7,6 +7,7 @@ a 24 hour expiry today) can be replaced by a persistent one without touching the
 
 import hashlib
 import json
+import time
 from collections import Counter
 from typing import Any
 
@@ -110,4 +111,79 @@ def compare(previous: list[dict[str, Any]], current: list[dict[str, Any]]) -> di
         "new": _pick(current, now - before),
         "resolved": _pick(previous, before - now),
         "unchanged": sum((now & before).values()),
+    }
+
+
+ACTIVE = ("queued", "fetching", "fetched", "running")
+STALL_SECONDS = 30  # no heartbeat for this long while a service should be working: say so
+STAGE_LABELS = {
+    "prepare": "Preparing the scan",
+    "clone": "Cloning the repository",
+    "semgrep": "Running Semgrep",
+    "cppcheck": "Running cppcheck",
+}
+WAITING_LABELS = {
+    "queued": "Waiting in the queue",
+    "fetched": "Waiting for a free scanner",
+    "fetching": "Starting the download",
+    "running": "Starting the scan",
+}
+
+
+def _seconds(value: str | None) -> int | None:
+    try:
+        return int(float(value)) if value else None
+    except ValueError:
+        return None
+
+
+def duration(seconds: int | float | None) -> str:
+    if seconds is None:
+        return "-"
+    seconds = max(0, int(seconds))
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def _size(num_bytes: int) -> str:
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.0f} KB"
+    return f"{num_bytes / (1024 * 1024):.1f} MB"
+
+
+def progress(data: dict[str, str], now: float | None = None) -> dict[str, Any] | None:
+    """What an analysis in progress is doing, for display; None once it has finished."""
+    status = data.get("status", "")
+    if status not in ACTIVE:
+        return None
+    now = time.time() if now is None else now
+    stage = data.get("stage", "")
+    beat = _seconds(data.get("heartbeat"))
+    started = _seconds(data.get("stage_started"))
+    created = _seconds(data.get("created"))
+    silent = None if beat is None else max(0, int(now) - beat)
+    working = status in ("fetching", "running")
+    # A heartbeat that stopped: the service is stuck, was restarted or the job was lost.
+    stalled = working and silent is not None and silent > STALL_SECONDS
+    detail = ""
+    if stage == "clone":
+        size, files = _seconds(data.get("bytes")), _seconds(data.get("files"))
+        if size is not None:
+            detail = f"{_size(size)} downloaded" + (f", {files} files" if files else "")
+    elif stage in ("semgrep", "cppcheck", "prepare") and data.get("files_supported"):
+        detail = f"{data['files_supported']} of {data.get('files_total', '?')} files covered"
+    step = ""
+    if data.get("stage_index") and data.get("stage_total"):
+        step = f"step {data['stage_index']} of {data['stage_total']}"
+    return {
+        "label": STAGE_LABELS.get(stage) or WAITING_LABELS.get(status, status),
+        "step": step,
+        "detail": detail,
+        "stage_elapsed": duration(None if started is None else now - started),
+        "total_elapsed": duration(None if created is None else now - created),
+        "last_signal": duration(silent) if silent is not None else "",
+        "alive": working and silent is not None and not stalled,
+        "waiting": not working,
+        "stalled": stalled,
     }

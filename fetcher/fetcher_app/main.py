@@ -15,8 +15,9 @@ from pathlib import Path
 
 import redis
 
-from fetcher_app.git_ops import FetchError, clone
-from fetcher_app.workspaces import has_capacity, sweep_orphans
+from fetcher_app.git_ops import MAX_TOTAL_BYTES, FetchError, clone
+from fetcher_app.progress import Heartbeat
+from fetcher_app.workspaces import has_capacity, sweep_orphans, tree_usage
 
 JOBS_QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
@@ -45,7 +46,16 @@ def fetch(r: redis.Redis, job: dict) -> None:
         if not has_capacity(WORKSPACES):
             raise FetchError("service busy, try again later")
         workdir.mkdir(mode=0o755)
-        clone(str(job["repo_url"]), workdir / "src")
+        src = workdir / "src"
+
+        def downloaded() -> dict[str, object]:
+            size, files = tree_usage(src, max_bytes=MAX_TOTAL_BYTES)
+            return {"bytes": size, "files": files}
+
+        with Heartbeat(
+            r, key, {"stage": "clone", "stage_started": int(time.time())}, detail=downloaded
+        ):
+            clone(str(job["repo_url"]), src)
     except (FetchError, OSError) as exc:
         shutil.rmtree(workdir, ignore_errors=True)
         r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})

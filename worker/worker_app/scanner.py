@@ -9,6 +9,7 @@ import os
 import subprocess  # nosec B404 - only for TimeoutExpired; processes start in scratch.py
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -216,8 +217,14 @@ class ScanResult:
     coverage: dict[str, str]
 
 
-def scan(root: Path) -> ScanResult:
-    """Run every applicable analyzer. One failing analyzer does not discard the others."""
+StageCallback = Callable[[str, int, int, dict[str, str]], None]
+
+
+def scan(root: Path, on_stage: StageCallback | None = None) -> ScanResult:
+    """Run every applicable analyzer. One failing analyzer does not discard the others.
+
+    on_stage(name, number, total, coverage) is called before each analyzer starts.
+    """
     cov = coverage(root)
     languages = {item.rpartition(":")[0] for item in cov["languages"].split(",") if item}
     runners = [("semgrep", run_semgrep)]
@@ -227,7 +234,9 @@ def scan(root: Path) -> ScanResult:
     warnings: list[str] = []
     # One private directory for the whole scan, gone when it ends (SEC-009).
     with job_scratch() as scratch:
-        for name, runner in runners:
+        for number, (name, runner) in enumerate(runners, start=1):
+            if on_stage is not None:
+                on_stage(name, number, len(runners), cov)
             try:
                 findings.extend(runner(root, scratch))
             except ScanError as exc:

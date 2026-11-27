@@ -99,3 +99,25 @@ def test_short_rule_id_strips_rules_prefix():
     assert _short_rule_id("rules.codecheck.c.gets") == "codecheck.c.gets"
     assert _short_rule_id("codecheck.c.gets") == "codecheck.c.gets"
     assert _short_rule_id("other.rule") == "other.rule"
+
+
+def test_scan_reports_each_stage(tmp_path, monkeypatch):
+    import contextlib
+
+    from worker_app import scanner
+
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "b.cpp").write_text("int main() { return 0; }\n")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    @contextlib.contextmanager
+    def fake_scratch():
+        yield scratch
+
+    monkeypatch.setattr(scanner, "job_scratch", fake_scratch)
+    monkeypatch.setattr(scanner, "run_semgrep", lambda root, scratch: [])
+    monkeypatch.setattr(scanner, "run_cppcheck", lambda root, scratch: [])
+    seen = []
+    scanner.scan(tmp_path, lambda name, number, total, cov: seen.append((name, number, total)))
+    assert seen == [("semgrep", 1, 2), ("cppcheck", 2, 2)]

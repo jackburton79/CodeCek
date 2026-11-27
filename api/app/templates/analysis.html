@@ -6,6 +6,22 @@
 <h1>{{ data.repo_url }}</h1>
 <p><a href="/projects/{{ project_id(data.repo_url) }}">All scans of this repository</a></p>
 <p>Status: <strong>{{ data.status }}</strong>{% if refresh %} <span class="muted">(this page refreshes by itself)</span>{% endif %}</p>
+{% if progress %}
+<div class="progress" role="status">
+  <span class="spinner{{ '' if progress.alive or progress.waiting else ' stopped' }}" aria-hidden="true"></span>
+  <div>
+    <strong>{{ progress.label }}</strong>{% if progress.step %} <span class="muted">({{ progress.step }})</span>{% endif %}
+    <div class="muted">
+      {% if progress.detail %}{{ progress.detail }} &middot; {% endif %}
+      this step {{ progress.stage_elapsed }} &middot; total {{ progress.total_elapsed }}
+      {% if progress.last_signal %}&middot; last signal {{ progress.last_signal }} ago{% endif %}
+    </div>
+    {% if progress.stalled %}
+    <p class="error" role="alert">No signal for {{ progress.last_signal }}: the service may be stuck or restarting. If this does not change, the analysis will not finish.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 
 {% if data.status == "failed" %}
   <p class="error">Analysis failed{% if data.error %}: {{ data.error }}{% endif %}.</p>

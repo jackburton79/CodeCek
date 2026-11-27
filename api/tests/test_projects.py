@@ -102,3 +102,52 @@ def test_projects_are_private_and_the_id_is_validated(client, env):
 def test_projects_require_login(client):
     assert client.get("/projects").status_code == 303
     assert client.get("/projects/" + "0" * 16).status_code == 303
+
+
+def test_progress_shows_what_the_scan_is_doing():
+    now = 10_000
+    data = {
+        "status": "fetching", "created": str(now - 75), "stage": "clone",
+        "stage_started": str(now - 60), "heartbeat": str(now - 1),
+        "bytes": str(5 * 1024 * 1024), "files": "120",
+    }  # fmt: skip
+    info = store.progress(data, now)
+    assert info["label"] == "Cloning the repository"
+    assert info["detail"] == "5.0 MB downloaded, 120 files"
+    assert info["stage_elapsed"] == "1:00" and info["total_elapsed"] == "1:15"
+    assert info["alive"] and not info["stalled"]
+
+    running = {
+        "status": "running", "created": str(now - 10), "stage": "cppcheck", "stage_index": "2",
+        "stage_total": "2", "stage_started": str(now - 5), "heartbeat": str(now),
+        "files_supported": "79", "files_total": "102",
+    }  # fmt: skip
+    info = store.progress(running, now)
+    assert info["label"] == "Running cppcheck" and info["step"] == "step 2 of 2"
+    assert info["detail"] == "79 of 102 files covered"
+
+
+def test_progress_flags_a_silent_service_and_waiting_jobs():
+    now = 10_000
+    stuck = {"status": "running", "created": str(now - 500), "stage": "semgrep",
+             "heartbeat": str(now - 90)}  # fmt: skip
+    info = store.progress(stuck, now)
+    assert info["stalled"] and not info["alive"] and info["last_signal"] == "1:30"
+    queued = store.progress({"status": "queued", "created": str(now - 7)}, now)
+    assert queued["label"] == "Waiting in the queue" and queued["waiting"]
+    assert not queued["stalled"]
+    assert store.progress({"status": "completed"}, now) is None
+    assert store.progress({"status": "failed", "stage": "clone"}, now) is None
+
+
+def test_analysis_page_shows_progress_only_while_active(client, env):
+    _login(client)
+    uid = _uid(env)
+    now = int(__import__("time").time())
+    job = _seed(env, uid, "https://github.com/owner/repo", now, [], status="running")
+    env.hset(f"analysis:{job}", mapping={"stage": "semgrep", "heartbeat": str(now),
+                                         "stage_started": str(now)})  # fmt: skip
+    page = client.get(f"/analyses/{job}").text
+    assert "Running Semgrep" in page and 'role="status"' in page
+    env.hset(f"analysis:{job}", "status", "completed")
+    assert "Running Semgrep" not in client.get(f"/analyses/{job}").text
