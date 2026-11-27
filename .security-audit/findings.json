@@ -628,8 +628,8 @@
       "impact": "Gli altri utenti restano in attesa per ore e un job pesante può far terminare il worker per memoria. Solo disponibilità, serve un account valido.",
       "fix": "Limitare i job attivi per utente e la lunghezza della coda, aggiungere cpus: ai servizi e riportare il tmpfs e --max-memory dentro mem_limit.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -640,8 +640,8 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "Ogni utente può avere al massimo 2 analisi in coda o in esecuzione (quelle ferme da oltre un'ora non contano, per non bloccare chi ha un job rimasto a metà); le nuove richieste sono rifiutate con 503 quando 20 job attendono già il fetcher o il worker, e un rifiuto non consuma il budget orario. Aggiunti limiti di CPU ai servizi e tmpfs del worker ridotto a 256m, così Semgrep (1500 MB) e lo spazio temporaneo stanno nei 2g. ACL: api con +llen (test_acl.sh passato in locale). Test in api/tests/test_api.py non eseguiti in locale (mancano fastapi e fakeredis): li esegue la CI. Limiti residui: il controllo non è atomico (sotto raffica può passare qualche job in più); la coda resta FIFO con un solo worker, quindi 20 job pesanti possono ancora far attendere a lungo; i limiti sono per utente, non per IP (serve con l'accesso anonimo); i limiti di CPU e il tmpfs ridotto non sono stati provati con scansioni reali.",
+      "fixCommit": "00991d7",
       "verification": null,
       "secret": null,
       "falsePositive": null,

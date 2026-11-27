@@ -6,6 +6,7 @@ x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
   tmpfs: ["/tmp:size=64m,mode=1777"]
   pids_limit: 256
+  cpus: 1.0
   restart: unless-stopped
 
 services:
@@ -56,7 +57,10 @@ services:
       REDIS_PASSWORD: ${REDIS_WORKER_PASSWORD:?set REDIS_WORKER_PASSWORD in .env}
     volumes:
       - workspaces:/workspaces:ro
-    tmpfs: ["/tmp:size=512m,mode=1777"]
+    # Semgrep may use up to 1500 MB (--max-memory) and tmpfs counts against mem_limit, so the
+    # scratch space is kept small enough for both to fit under 2g.
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cpus: 2.0
     networks: [backend] # internal network: no internet access
     depends_on:
       redis: {condition: service_healthy}

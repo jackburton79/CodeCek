@@ -18,3 +18,5 @@
 {"ts": "2026-11-27T00:14:03Z", "id": "SEC-004", "event": "status", "from": "Open", "to": "Fixed", "by": "jackburton79 (stated)", "commit": "ec231ec", "note": "Causa radice non dichiarata (facoltativa per i Medium)"}
 {"ts": "2026-11-27T00:22:20Z", "id": "SEC-002", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79 (owner assunto, da confermare)"}
 {"ts": "2026-11-27T00:22:20Z", "id": "SEC-002", "event": "status", "from": "Open", "to": "Fixed", "by": "claude, su richiesta di jackburton79 (owner assunto, da confermare)", "commit": "b927c76", "note": "Causa radice non dichiarata (facoltativa per i Medium)"}
+{"ts": "2026-11-27T00:31:13Z", "id": "SEC-010", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79 (owner assunto, da confermare)"}
+{"ts": "2026-11-27T00:31:13Z", "id": "SEC-010", "event": "status", "from": "Open", "to": "Fixed", "by": "claude, su richiesta di jackburton79 (owner assunto, da confermare)", "commit": "00991d7", "note": "Causa radice non dichiarata (facoltativa per i Medium)"}

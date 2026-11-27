@@ -20,6 +20,7 @@ from app.sessions import create_session, destroy_session, load_session
 from app.settings import SESSION_TTL_SECONDS, cookie_name, cookie_secure
 
 QUEUE = "analysis:jobs"
+SCAN_QUEUE = "analysis:scan"
 RESULT_TTL_SECONDS = 24 * 3600
 ACTIVE_STATUSES = {"queued", "fetching", "fetched", "running"}
 FINISHED_STATUSES = {"completed", "failed"}
@@ -28,6 +29,12 @@ MAX_LISTED = 50
 LOGIN_IP_LIMIT = 20  # failed logins per client address in the window
 LOGIN_EMAIL_LIMIT = 5  # failed logins per account in the window
 LOGIN_WINDOW_SECONDS = 900
+# Capacity limits (SEC-010): one worker processes jobs in sequence, so a few accepted jobs
+# per owner and a short global queue keep one user from starving the others.
+MAX_ACTIVE_PER_USER = 2  # analyses queued or running at the same time
+MAX_QUEUED_TOTAL = 20  # jobs waiting for the fetcher or the worker, all users together
+# A job still "active" after this long is stuck (a service died mid-job), not working.
+ACTIVE_MAX_AGE_SECONDS = 3600
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 router = APIRouter()
@@ -87,6 +94,18 @@ def _pairs(raw: str | None) -> list[tuple[str, str]]:
     return out
 
 
+def _active_jobs(r: redis.Redis, uid: str) -> int:
+    """Analyses of this owner that are really still in progress."""
+    now = time.time()
+    active = 0
+    for job_id in r.zrevrange(f"user:{uid}:analyses", 0, MAX_LISTED - 1):
+        data = r.hgetall(f"analysis:{job_id}")
+        created = float(data.get("created") or 0)
+        if data.get("status") in ACTIVE_STATUSES and now - created < ACTIVE_MAX_AGE_SECONDS:
+            active += 1
+    return active
+
+
 def _dashboard(
     request: Request,
     r: redis.Redis,
@@ -94,6 +113,7 @@ def _dashboard(
     *,
     error: str | None = None,
     status_code: int = 200,
+    retry_after: int | None = None,
 ) -> Response:
     list_key = f"user:{sess['uid']}:analyses"
     items = []
@@ -103,12 +123,15 @@ def _dashboard(
             r.zrem(list_key, job_id)  # result expired
             continue
         items.append({"id": job_id, **data})
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request,
         "dashboard.html",
         {"sess": sess, "items": items, "error": error},
         status_code=status_code,
     )
+    if retry_after is not None:
+        response.headers["Retry-After"] = str(retry_after)
+    return response
 
 
 @router.get("/login")
@@ -195,13 +218,42 @@ def create_analysis(
     except ValidationError as exc:
         message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
         return _dashboard(request, r, sess, error=message, status_code=422)
+    # Capacity checks come before the hourly budget so a refused request does not use it up.
+    # They are checked, then acted on, without a lock: under a burst the limits can be
+    # exceeded by a few jobs, which is harmless for a limit meant to bound the queue.
+    if _active_jobs(r, sess["uid"]) >= MAX_ACTIVE_PER_USER:
+        return _dashboard(
+            request,
+            r,
+            sess,
+            error=f"Hai già {MAX_ACTIVE_PER_USER} analisi in corso: attendi che finiscano.",
+            status_code=429,
+            retry_after=60,
+        )
+    if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
+        return _dashboard(
+            request,
+            r,
+            sess,
+            error="Il servizio è occupato: riprova tra qualche minuto.",
+            status_code=503,
+            retry_after=120,
+        )
     if not _allow(r, f"rl:submit:{sess['uid']}", 10, 3600):
         return _dashboard(
             request, r, sess, error="Limite di 10 analisi all'ora raggiunto.", status_code=429
         )
     job_id = str(uuid.uuid4())
     key = f"analysis:{job_id}"
-    r.hset(key, mapping={"status": "queued", "repo_url": req.repo_url, "owner": sess["uid"]})
+    r.hset(
+        key,
+        mapping={
+            "status": "queued",
+            "repo_url": req.repo_url,
+            "owner": sess["uid"],
+            "created": str(int(time.time())),
+        },
+    )
     r.expire(key, RESULT_TTL_SECONDS)
     list_key = f"user:{sess['uid']}:analyses"
     r.zadd(list_key, {job_id: time.time()})

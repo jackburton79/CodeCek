@@ -4,8 +4,8 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 6 | 2 |
-| Fixed, awaiting verify | 0 | 1 | 3 | 0 | 0 |
+| Open | 0 | 0 | 0 | 5 | 2 |
+| Fixed, awaiting verify | 0 | 1 | 3 | 1 | 0 |
 
 ## Open
 
@@ -53,15 +53,6 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **What's wrong:** Il worker è un processo unico a lunga durata che esegue i job in sequenza; HOME=/tmp (scanner.py) e il tmpfs vengono conservati finché il container resta attivo. Un analizzatore compromesso durante un job potrebbe lasciare file (per esempio configurazione in $HOME/.semgrep) che influenzano i job di altri utenti.
 - **Impact:** Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.
 - **How to fix:** Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
-
-### SEC-010 · Low · Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda
-- **Where:** api/app/web.py:182 (create_analysis), worker/worker_app/scanner.py:17, docker-compose.yml:56 (services.worker.mem_limit)
-- **Category:** A06:2025 · CWE-770 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** Il worker legge una sola coda in sequenza; un job può durare fino a 600 s (Semgrep) più 900 s (cppcheck) e un utente può accodarne 10 all'ora. Non c'è un tetto di job in coda per utente né in totale, e i servizi non hanno limite di CPU (solo memoria e PID). Il tmpfs da 512 MB conta sulla memoria del container insieme ai 1500 MB concessi a Semgrep, con mem_limit 2g.
-- **Impact:** Gli altri utenti restano in attesa per ore e un job pesante può far terminare il worker per memoria. Solo disponibilità, serve un account valido.
-- **How to fix:** Limitare i job attivi per utente e la lunghezza della coda, aggiungere cpus: ai servizi e riportare il tmpfs e --max-memory dentro mem_limit.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-011 · Info · Il .dockerignore nella radice non si applica ai contesti di build ./api, ./worker, ./fetcher
@@ -128,6 +119,17 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **How to fix:** Limitare il body a livello di reverse proxy (per esempio 16 KB sulle rotte di form) e aggiungere un middleware ASGI che rifiuta Content-Length oltre soglia e interrompe lo stream. Passare max_fields basso dove possibile. Verificare con una richiesta di prova in staging.
 - **Fix:** Nuovo middleware ASGI api/app/limits.py: rifiuta con 413 i body oltre 16 KiB prima di leggere i form (Content-Length dichiarato) e interrompe quelli senza Content-Length man mano che arrivano (FastAPI può trasformare quel caso in un 400). Test in api/tests/test_limits.py: 6 passati in locale. Resta da impostare lo stesso limite sul reverse proxy (indicato in SECURITY.md).
 - **Fix commit:** ec231ec (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+
+### SEC-010 · Low · Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda
+- **Where:** api/app/web.py:182 (create_analysis), worker/worker_app/scanner.py:17, docker-compose.yml:56 (services.worker.mem_limit)
+- **Category:** A06:2025 · CWE-770 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** Il worker legge una sola coda in sequenza; un job può durare fino a 600 s (Semgrep) più 900 s (cppcheck) e un utente può accodarne 10 all'ora. Non c'è un tetto di job in coda per utente né in totale, e i servizi non hanno limite di CPU (solo memoria e PID). Il tmpfs da 512 MB conta sulla memoria del container insieme ai 1500 MB concessi a Semgrep, con mem_limit 2g.
+- **Impact:** Gli altri utenti restano in attesa per ore e un job pesante può far terminare il worker per memoria. Solo disponibilità, serve un account valido.
+- **How to fix:** Limitare i job attivi per utente e la lunghezza della coda, aggiungere cpus: ai servizi e riportare il tmpfs e --max-memory dentro mem_limit.
+- **Fix:** Ogni utente può avere al massimo 2 analisi in coda o in esecuzione (quelle ferme da oltre un'ora non contano, per non bloccare chi ha un job rimasto a metà); le nuove richieste sono rifiutate con 503 quando 20 job attendono già il fetcher o il worker, e un rifiuto non consuma il budget orario. Aggiunti limiti di CPU ai servizi e tmpfs del worker ridotto a 256m, così Semgrep (1500 MB) e lo spazio temporaneo stanno nei 2g. ACL: api con +llen (test_acl.sh passato in locale). Test in api/tests/test_api.py non eseguiti in locale (mancano fastapi e fakeredis): li esegue la CI. Limiti residui: il controllo non è atomico (sotto raffica può passare qualche job in più); la coda resta FIFO con un solo worker, quindi 20 job pesanti possono ancora far attendere a lungo; i limiti sono per utente, non per IP (serve con l'accesso anonimo); i limiti di CPU e il tmpfs ridotto non sono stati provati con scansioni reali.
+- **Fix commit:** 00991d7 (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
 ## Accepted risks (with expiry dates)
