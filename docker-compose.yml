@@ -32,20 +32,38 @@ services:
       redis: {condition: service_healthy}
     mem_limit: 512m
 
-  # Only service with internet access. Clones repositories, never executes them.
+  # Clones repositories, never executes them. No route to the internet of its own: git goes
+  # through egress-proxy, which only allows the Git hosts (SEC-006).
   fetcher:
     <<: *hardened
     build: ./fetcher
     environment:
+      EGRESS_PROXY: http://egress-proxy:3128
       REDIS_HOST: redis
       REDIS_USERNAME: fetcher
       REDIS_PASSWORD: ${REDIS_FETCHER_PASSWORD:?set REDIS_FETCHER_PASSWORD in .env}
     volumes:
       - workspaces:/workspaces
-    networks: [egress, backend]
+    networks: [fetch, backend]
     depends_on:
       redis: {condition: service_healthy}
+      egress-proxy: {condition: service_healthy}
     mem_limit: 512m
+
+  # The only service with internet access: tunnels HTTPS to the allowlisted Git hosts and
+  # refuses everything else, including names that resolve to private or metadata addresses.
+  egress-proxy:
+    <<: *hardened
+    build: ./egress-proxy
+    environment:
+      EGRESS_ALLOWED_HOSTS: github.com,gitlab.com,codeberg.org
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [fetch, egress]
+    mem_limit: 128m
 
   # Runs Semgrep on untrusted code: no internet, workspace mounted read-only.
   worker:
@@ -100,5 +118,7 @@ networks:
         - subnet: 172.30.0.0/24
           gateway: 172.30.0.1
   egress: {}
+  fetch:
+    internal: true # fetcher <-> egress-proxy only: no route to the internet
   backend:
     internal: true # containers here cannot reach the internet

@@ -4,8 +4,8 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 5 | 2 |
-| Fixed, awaiting verify | 0 | 1 | 3 | 1 | 0 |
+| Open | 0 | 0 | 0 | 4 | 2 |
+| Fixed, awaiting verify | 0 | 1 | 3 | 2 | 0 |
 
 ## Open
 
@@ -18,15 +18,6 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **How to fix:** Registrare in JSON, senza password né token: login riusciti e falliti (hash dell'email e IP reale), blocchi di rate limit, rifiuti CSRF/Origin, creazione ed eliminazione di analisi. Inviare i log fuori dal container e impostare un allarme su picchi di 401 e 429.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 - **Compliance:** Dati personali (GDPR, se in UE): definire retention dei log (da verificare con il responsabile)
-
-### SEC-006 · Low · Il fetcher ha accesso a internet senza filtri di destinazione
-- **Where:** docker-compose.yml:38 (services.fetcher.networks.egress)
-- **Category:** A02:2025 · CWE-284 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** La rete egress è una bridge predefinita: il fetcher può raggiungere qualunque host, compresa la LAN dell'host, altri container e l'endpoint metadata del cloud (169.254.169.254). La validazione dell'URL (host in allowlist, solo https, niente porte né credenziali) è stretta e ripetuta nel fetcher, quindi oggi non c'è un percorso SSRF noto. Il problema è la difesa in profondità se git o il fetcher venissero compromessi.
-- **Impact:** Un fetcher compromesso potrebbe raggiungere servizi interni o il metadata del cloud e portare fuori dati.
-- **How to fix:** Limitare l'uscita del fetcher ai soli host consentiti: regole nella catena DOCKER-USER, oppure un proxy di uscita con allowlist (github.com, gitlab.com, codeberg.org), e bloccare gli intervalli privati e 169.254.0.0/16.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-007 · Low · Immagini base e dipendenze non fissate per digest/hash; la CI controlla requirements.txt, non l'immagine che va in produzione
 - **Where:** api/Dockerfile:3 (FROM.builder), worker/Dockerfile:2 (FROM.builder), fetcher/Dockerfile:2 (FROM.builder), docker-compose.yml:60 (services.redis.image), .github/workflows/ci.yml:29 (jobs.test.pip-audit)
@@ -119,6 +110,17 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **How to fix:** Limitare il body a livello di reverse proxy (per esempio 16 KB sulle rotte di form) e aggiungere un middleware ASGI che rifiuta Content-Length oltre soglia e interrompe lo stream. Passare max_fields basso dove possibile. Verificare con una richiesta di prova in staging.
 - **Fix:** Nuovo middleware ASGI api/app/limits.py: rifiuta con 413 i body oltre 16 KiB prima di leggere i form (Content-Length dichiarato) e interrompe quelli senza Content-Length man mano che arrivano (FastAPI può trasformare quel caso in un 400). Test in api/tests/test_limits.py: 6 passati in locale. Resta da impostare lo stesso limite sul reverse proxy (indicato in SECURITY.md).
 - **Fix commit:** ec231ec (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+
+### SEC-006 · Low · Il fetcher ha accesso a internet senza filtri di destinazione
+- **Where:** docker-compose.yml:38 (services.fetcher.networks.egress)
+- **Category:** A02:2025 · CWE-284 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** La rete egress è una bridge predefinita: il fetcher può raggiungere qualunque host, compresa la LAN dell'host, altri container e l'endpoint metadata del cloud (169.254.169.254). La validazione dell'URL (host in allowlist, solo https, niente porte né credenziali) è stretta e ripetuta nel fetcher, quindi oggi non c'è un percorso SSRF noto. Il problema è la difesa in profondità se git o il fetcher venissero compromessi.
+- **Impact:** Un fetcher compromesso potrebbe raggiungere servizi interni o il metadata del cloud e portare fuori dati.
+- **How to fix:** Limitare l'uscita del fetcher ai soli host consentiti: regole nella catena DOCKER-USER, oppure un proxy di uscita con allowlist (github.com, gitlab.com, codeberg.org), e bloccare gli intervalli privati e 169.254.0.0/16.
+- **Fix:** Il fetcher ora sta solo su reti interne: git passa da un nuovo servizio egress-proxy (solo libreria standard, immagine propria) che accetta CONNECT unicamente verso github.com, gitlab.com e codeberg.org sulla porta 443, risolve il nome da sé, rifiuta se anche un solo indirizzo non è pubblico (loopback, privati, link-local/metadata, riservati, IPv4 mappati in IPv6) e si collega all'indirizzo controllato. Limiti su header, tempi, tunnel e connessioni. 52 test in egress-proxy/tests (passati in locale; con tre mutazioni del codice i test falliscono) e uno smoke test in CI con i vincoli di produzione. Immagine aggiunta a release, deploy, Dependabot e Trivy. Limiti residui: un fetcher compromesso può ancora parlare in TLS con i tre host consentiti; la modifica a deploy.sh va reinstallata a mano sulla VM per includere il proxy nel controllo di salute. Non verificato: un clone reale attraverso il proxy dentro i container (nessuna rete né Docker in questo ambiente); provalo in staging.
+- **Fix commit:** ef143fb (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-010 · Low · Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda

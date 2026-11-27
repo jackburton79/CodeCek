@@ -147,3 +147,23 @@ def test_has_capacity_respects_quota_and_free_space(tmp_path, monkeypatch):
     monkeypatch.setattr(workspaces, "MAX_WORKSPACES_BYTES", 10**9)
     monkeypatch.setattr(workspaces, "MIN_FREE_BYTES", 10**18)
     assert not has_capacity(tmp_path)
+
+
+def test_git_is_pointed_at_the_egress_proxy(tmp_path, monkeypatch):
+    args_file = tmp_path / "args"
+    body = f'printf "%s\\n" "$@" > "{args_file}"'
+    monkeypatch.setattr(git_ops, "GIT_BIN", _fake_git(tmp_path, body))
+    monkeypatch.setenv("EGRESS_PROXY", "http://egress-proxy:3128")
+    git_ops.clone("https://github.com/o/r", tmp_path / "src")
+    args = args_file.read_text().splitlines()
+    assert "http.proxy=http://egress-proxy:3128" in args
+    assert args.index("http.proxy=http://egress-proxy:3128") < args.index("clone")
+
+
+def test_git_runs_without_proxy_setting_in_development(tmp_path, monkeypatch):
+    args_file = tmp_path / "args"
+    body = f'printf "%s\\n" "$@" > "{args_file}"'
+    monkeypatch.setattr(git_ops, "GIT_BIN", _fake_git(tmp_path, body))
+    monkeypatch.delenv("EGRESS_PROXY", raising=False)
+    git_ops.clone("https://github.com/o/r", tmp_path / "src")
+    assert not any(a.startswith("http.proxy") for a in args_file.read_text().splitlines())

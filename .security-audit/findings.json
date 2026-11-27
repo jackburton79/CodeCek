@@ -376,8 +376,8 @@
       "impact": "Un fetcher compromesso potrebbe raggiungere servizi interni o il metadata del cloud e portare fuori dati.",
       "fix": "Limitare l'uscita del fetcher ai soli host consentiti: regole nella catena DOCKER-USER, oppure un proxy di uscita con allowlist (github.com, gitlab.com, codeberg.org), e bloccare gli intervalli privati e 169.254.0.0/16.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -388,8 +388,8 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "Il fetcher ora sta solo su reti interne: git passa da un nuovo servizio egress-proxy (solo libreria standard, immagine propria) che accetta CONNECT unicamente verso github.com, gitlab.com e codeberg.org sulla porta 443, risolve il nome da sé, rifiuta se anche un solo indirizzo non è pubblico (loopback, privati, link-local/metadata, riservati, IPv4 mappati in IPv6) e si collega all'indirizzo controllato. Limiti su header, tempi, tunnel e connessioni. 52 test in egress-proxy/tests (passati in locale; con tre mutazioni del codice i test falliscono) e uno smoke test in CI con i vincoli di produzione. Immagine aggiunta a release, deploy, Dependabot e Trivy. Limiti residui: un fetcher compromesso può ancora parlare in TLS con i tre host consentiti; la modifica a deploy.sh va reinstallata a mano sulla VM per includere il proxy nel controllo di salute. Non verificato: un clone reale attraverso il proxy dentro i container (nessuna rete né Docker in questo ambiente); provalo in staging.",
+      "fixCommit": "ef143fb",
       "verification": null,
       "secret": null,
       "falsePositive": null,

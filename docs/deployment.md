@@ -3,7 +3,7 @@
 Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`:
 
 1. `ci` – the full CI workflow (tests, scanners, image scans) must be green.
-2. `build` – builds `api`, `worker`, `fetcher` for `linux/arm64` and pushes them to `ghcr.io/<owner>/codecheck-<service>:<tag>`.
+2. `build` – builds `api`, `worker`, `fetcher`, `egress-proxy` for `linux/arm64` and pushes them to `ghcr.io/<owner>/codecheck-<service>:<tag>`.
 3. `deploy` – waits for manual approval (GitHub Environment `production`), then connects to the VM over SSH. The VM accepts one command only: `deploy/deploy.sh`.
 
 `deploy.sh` validates the tag and the bundle, pulls the images, swaps `app/` and `app.prev/`, runs `docker compose up -d`, waits until the services are healthy and stable, and rolls back to the previous release if they are not. Redis is not recreated unless its definition changes.

@@ -9,3 +9,5 @@ services:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-fetcher:${TAG:?}
   worker:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-worker:${TAG:?}
+  egress-proxy:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-egress-proxy:${TAG:?}

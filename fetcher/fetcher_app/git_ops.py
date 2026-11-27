@@ -28,6 +28,9 @@ MAX_CLONE_BYTES = 2 * MAX_TOTAL_BYTES
 MAX_CLONE_FILES = 2 * MAX_FILES
 CLONE_POLL_SECONDS = 0.5
 GIT_BIN = "/usr/bin/git"
+# Where git must send its HTTPS traffic (SEC-006): the fetcher has no direct route to the
+# internet, only to this allowlisting proxy. Unset only for local development.
+PROXY_ENV = "EGRESS_PROXY"
 
 log = logging.getLogger("fetcher.git")
 
@@ -82,6 +85,7 @@ def clone(url: str, dest: Path) -> None:
         "-c", "protocol.https.allow=always",
         "-c", "core.hooksPath=/dev/null",
         "-c", "transfer.fsckObjects=true",
+        *(["-c", f"http.proxy={proxy}"] if (proxy := os.environ.get(PROXY_ENV)) else []),
         "clone", "--depth", "1", "--single-branch", "--no-tags",
         "--no-recurse-submodules", "--", url, str(dest),
     ]  # fmt: skip
