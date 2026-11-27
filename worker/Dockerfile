@@ -14,7 +14,7 @@ RUN otel="$(/venv/bin/python -c "import importlib.metadata as m; print(' '.join(
  && SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off /venv/bin/semgrep --version
 
 FROM python:3.13-slim-bookworm
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
+ENV WORKER_ISOLATED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
 RUN apt-get update \
  && apt-get install -y --no-install-recommends cppcheck \
  && rm -rf /var/lib/apt/lists/*
