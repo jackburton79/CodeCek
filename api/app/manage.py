@@ -7,6 +7,7 @@ docker compose exec api python -m app.manage accounts
 docker compose exec api python -m app.manage block octocat       # by login or by numeric id
 docker compose exec api python -m app.manage unblock octocat
 docker compose exec api python -m app.manage drop-legacy-users   # old password table
+docker compose exec api python -m app.manage backup /data/backup.db  # safe while running
 
 An invitation names a GitHub login (or a numeric id, which cannot be renamed) and is used up by
 the first sign-in. Logins in ADMIN_LOGINS can always sign in. `revoke` and `block` also end open
@@ -14,7 +15,10 @@ sessions on the next request.
 """
 
 import argparse
+import sqlite3
 import sys
+from contextlib import closing
+from pathlib import Path
 
 from app import db
 
@@ -86,6 +90,20 @@ def _drop_legacy_users() -> int:
     return 0
 
 
+def _backup(target: str) -> int:
+    """A consistent copy of the database, safe while the app runs (WAL: copying the file is not)."""
+    path = Path(target)
+    if path.exists():
+        print(f"{target} already exists: choose a new file", file=sys.stderr)
+        return 1
+    db.init_db()
+    with closing(db.connect()) as source, closing(sqlite3.connect(path)) as copy:
+        source.backup(copy)
+    path.chmod(0o600)  # holds accounts and scan results
+    print(f"database copied to {target}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="app.manage")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -94,6 +112,7 @@ def main() -> int:
     for name in ("invite", "revoke", "block", "unblock"):
         sub.add_parser(name, help=f"{name} an account").add_argument("who")
     sub.add_parser("drop-legacy-users", help="drop the old password table")
+    sub.add_parser("backup", help="copy the database to a new file").add_argument("target")
     args = parser.parse_args()
     if args.command == "accounts":
         return _accounts()
@@ -101,6 +120,8 @@ def main() -> int:
         return _invites()
     if args.command == "drop-legacy-users":
         return _drop_legacy_users()
+    if args.command == "backup":
+        return _backup(args.target)
     if args.command == "invite":
         return _invite(args.who)
     if args.command == "revoke":

@@ -15,7 +15,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app import catalog, db, events, store
+from app import catalog, db, events, history, store
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
 from app.redis_client import get_redis
@@ -75,16 +75,12 @@ def _check_csrf(sess: dict[str, str], token: str) -> None:
 
 
 def _load_owned(r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str]) -> dict[str, str]:
-    data = r.hgetall(f"analysis:{job_id}")
-    # Same 404 for "missing" and "someone else's": do not reveal which ids exist.
-    if not data or data.get("owner") != sess["uid"]:
+    # Only the user's own scans are looked up, so "missing" and "someone else's" are the
+    # same 404: this does not reveal which ids exist.
+    data = history.get_scan(r, sess["uid"], str(job_id))
+    if data is None:
         raise HTTPException(status_code=404, detail="not found")
     return data
-
-
-def _delete_analysis(r: redis.Redis, uid: str, job_id: str) -> None:
-    r.delete(f"analysis:{job_id}", f"analysis:{job_id}:findings")
-    r.zrem(f"user:{uid}:analyses", job_id)
 
 
 def _pairs(raw: str | None) -> list[tuple[str, str]]:
@@ -101,10 +97,9 @@ def _active_jobs(r: redis.Redis, uid: str) -> int:
     """Analyses of this owner that are really still in progress."""
     now = time.time()
     active = 0
-    for job_id in r.zrevrange(f"user:{uid}:analyses", 0, MAX_LISTED - 1):
-        data = r.hgetall(f"analysis:{job_id}")
+    for data in history.active_scans(r, uid):
         created = float(data.get("created") or 0)
-        if data.get("status") in ACTIVE_STATUSES and now - created < ACTIVE_MAX_AGE_SECONDS:
+        if now - created < ACTIVE_MAX_AGE_SECONDS:
             active += 1
     return active
 
@@ -144,21 +139,17 @@ def _enqueue(
         return None, Refusal("Limit of 10 scans per hour reached.", 429)
     job_id = str(uuid.uuid4())
     key = f"analysis:{job_id}"
-    r.hset(
-        key,
-        mapping={
-            "status": "queued",
-            "repo_url": repo_url,
-            "tools": ",".join(tools),
-            "owner": uid,
-            "created": str(int(time.time())),
-        },
-    )
+    data = {
+        "status": "queued",
+        "repo_url": repo_url,
+        "tools": ",".join(tools),
+        "owner": uid,
+        "created": str(int(time.time())),
+    }
+    r.hset(key, mapping=data)
     r.expire(key, RESULT_TTL_SECONDS)
-    list_key = f"user:{uid}:analyses"
-    r.zadd(list_key, {job_id: time.time()})
-    r.zremrangebyrank(list_key, 0, -(MAX_LISTED + 1))
-    r.expire(list_key, 7 * 24 * 3600)
+    # The row exists before the job is queued, so a scan can never finish unrecorded.
+    history.record_queued(job_id, uid, repo_url, store.project_id(repo_url), data)
     r.rpush(QUEUE, json.dumps({"id": job_id, "repo_url": repo_url, "tools": tools}))
     return job_id, None
 
@@ -173,14 +164,7 @@ def _dashboard(
     retry_after: int | None = None,
     selected: list[str] | None = None,
 ) -> Response:
-    list_key = f"user:{sess['uid']}:analyses"
-    items = []
-    for job_id in r.zrevrange(list_key, 0, MAX_LISTED - 1):
-        data = r.hgetall(f"analysis:{job_id}")
-        if not data:
-            r.zrem(list_key, job_id)  # result expired
-            continue
-        items.append({"id": job_id, **data})
+    items = store.user_analyses(r, sess["uid"], MAX_LISTED)
     response = templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -297,10 +281,7 @@ def analysis_detail(
     size = _int(per_page, DEFAULT_PAGE_SIZE)
     if size not in PAGE_SIZES:
         size = DEFAULT_PAGE_SIZE
-    findings: list[dict] = []
-    raw = r.get(f"analysis:{job_id}:findings")
-    if raw:
-        findings = json.loads(raw)
+    findings = history.load_findings(r, str(job_id))
     filtered = [f for f in findings if severity is None or f["severity"] == severity]
     total = len(filtered)
     pages = max(1, math.ceil(total / size))
@@ -353,10 +334,9 @@ def api_findings(
     r: redis.Redis = Depends(get_redis),
 ) -> list[dict]:
     _load_owned(r, job_id, sess)
-    raw = r.get(f"analysis:{job_id}:findings")
-    if raw is None:
+    if not history.has_findings(r, str(job_id)):
         raise HTTPException(status_code=404, detail="findings not available")
-    return json.loads(raw)
+    return history.load_findings(r, str(job_id))
 
 
 @router.post("/analyses/{job_id}/delete")
@@ -378,7 +358,7 @@ def delete_analysis(
             error="You cannot delete a scan that is still running.",
             status_code=409,
         )
-    _delete_analysis(r, sess["uid"], str(job_id))
+    history.delete_scan(r, sess["uid"], str(job_id))
     return RedirectResponse("/", status_code=303)
 
 
@@ -389,8 +369,5 @@ def clear_finished(
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     _check_csrf(sess, csrf_token)
-    for job_id in r.zrange(f"user:{sess['uid']}:analyses", 0, -1):
-        status = r.hget(f"analysis:{job_id}", "status")
-        if status is None or status in FINISHED_STATUSES:
-            _delete_analysis(r, sess["uid"], job_id)
+    history.delete_finished(r, sess["uid"])
     return RedirectResponse("/", status_code=303)

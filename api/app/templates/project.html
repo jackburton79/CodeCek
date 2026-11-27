@@ -107,11 +107,12 @@
   <h2>Scans</h2>
   <div class="card rows">
     <table>
-      <thead><tr><th>Date</th><th>Status</th><th>High</th><th>Medium</th><th>Low</th><th></th></tr></thead>
+      <thead><tr><th>Date</th><th>Commit</th><th>Status</th><th>High</th><th>Medium</th><th>Low</th><th></th></tr></thead>
       <tbody>
       {% for a in analyses %}
         <tr>
           <td class="nowrap">{{ a.created | utc }}</td>
+          <td>{% if a.commit %}<code title="{{ a.commit }}">{{ a.commit[:12] }}</code>{% endif %}</td>
           <td>{{ status_pill(a.status) }}</td>
           {% if a.status == "completed" %}
           <td class="num t-high">{{ a.findings_high }}</td><td class="num t-medium">{{ a.findings_medium }}</td><td class="num t-low">{{ a.findings_low }}</td>

@@ -198,7 +198,7 @@ def _fetch(monkeypatch, tmp_path, job):
 
     monkeypatch.setattr(main, "WORKSPACES", tmp_path)
     monkeypatch.setattr(main, "has_capacity", lambda _: True)
-    monkeypatch.setattr(main, "clone", lambda url, dest: dest.mkdir())
+    monkeypatch.setattr(main, "clone", lambda url, dest: dest.mkdir() or {})
     r = _Queue()
     main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/r", **job})
     return r.pushed
@@ -216,3 +216,52 @@ def test_the_worker_job_carries_the_tool_selection(monkeypatch, tmp_path):
 def test_a_malformed_selection_fails_the_job_before_cloning(monkeypatch, tmp_path):
     pushed = _fetch(monkeypatch, tmp_path, {"tools": ["not valid"]})
     assert pushed == []
+
+
+# --- commit and branch of the checkout (scan history) ---------------------------------------------
+
+
+def _git_dir(tmp_path, head: str) -> os.PathLike:
+    git = tmp_path / ".git"
+    (git / "refs" / "heads").mkdir(parents=True)
+    (git / "HEAD").write_text(head)
+    return git
+
+
+def test_head_info_reads_a_loose_branch_ref(tmp_path):
+    git = _git_dir(tmp_path, "ref: refs/heads/main\n")
+    (git / "refs" / "heads" / "main").write_text("a" * 40 + "\n")
+    assert git_ops.head_info(tmp_path) == {"commit": "a" * 40, "branch": "main"}
+
+
+def test_head_info_reads_packed_refs(tmp_path):
+    git = _git_dir(tmp_path, "ref: refs/heads/dev\n")
+    (git / "packed-refs").write_text(f"# pack-refs with: peeled\n{'b' * 40} refs/heads/dev\n")
+    assert git_ops.head_info(tmp_path) == {"commit": "b" * 40, "branch": "dev"}
+
+
+@pytest.mark.parametrize(
+    "head",
+    ["ref: refs/heads/../../etc\n", "garbage\n", "ref: refs/tags/v1\n", "ref: refs/heads/\n"],
+)
+def test_head_info_ignores_unexpected_content(tmp_path, head):
+    _git_dir(tmp_path, head)
+    assert git_ops.head_info(tmp_path) == {}
+
+
+def test_head_info_without_git_dir_is_empty(tmp_path):
+    assert git_ops.head_info(tmp_path) == {}
+
+
+def test_successful_clone_reports_the_commit(tmp_path, monkeypatch):
+    sha = "c" * 40
+    body = (
+        'mkdir -p "$last/.git/refs/heads"; echo "ref: refs/heads/main" > "$last/.git/HEAD";'
+        f' echo {sha} > "$last/.git/refs/heads/main"'
+    )
+    monkeypatch.setattr(git_ops, "GIT_BIN", _fake_git(tmp_path, body))
+    assert git_ops.clone("https://github.com/o/r", tmp_path / "src") == {
+        "commit": sha,
+        "branch": "main",
+    }
+    assert not (tmp_path / "src" / ".git").exists()

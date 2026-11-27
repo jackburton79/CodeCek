@@ -11,6 +11,7 @@
     <div class="meta">
       {{ status_pill(data.status) }}
       <span>started {{ data.created | utc }}</span>
+      {% if data.commit %}<span>commit <code title="{{ data.commit }}">{{ data.commit[:12] }}</code>{% if data.branch %} on <code>{{ data.branch }}</code>{% endif %}</span>{% endif %}
       {% if data.files_supported is defined and data.status == "completed" %}<span>{{ data.files_supported }} of {{ data.files_total }} files covered by the rules</span>{% endif %}
       {% if refresh %}<span>this page refreshes by itself</span>{% endif %}
     </div>

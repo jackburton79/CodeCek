@@ -20,6 +20,7 @@ def _path() -> str:
 def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(_path(), timeout=5)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")  # per connection in SQLite: findings follow scans
     return conn
 
 
@@ -49,7 +50,12 @@ def invite_key(who: str) -> str:
 
 
 def init_db() -> None:
+    from app import history  # history uses connect(): imported here to avoid a cycle
+
     with closing(connect()) as conn:
+        # Readers do not wait for the writer, and a crash cannot corrupt the file. The mode is
+        # stored in the database file, so setting it on every start is harmless.
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.execute(
             "CREATE TABLE IF NOT EXISTS accounts ("
             " github_id INTEGER PRIMARY KEY,"
@@ -80,6 +86,7 @@ def init_db() -> None:
             " message TEXT NOT NULL DEFAULT '')"
         )
         conn.execute("CREATE INDEX IF NOT EXISTS events_kind ON events (kind, id)")
+        history.init_schema(conn)
         conn.commit()
 
 

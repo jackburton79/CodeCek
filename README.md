@@ -10,7 +10,7 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 - Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only).
 - Findings classified as high / medium / low, with rule, location, CWE and message, filterable by severity.
 - Coverage report on every analysis: how many files the rules can actually analyze, in which languages, and which extensions were skipped. A warning is shown when no file is in a supported language, since "no findings" would be meaningless.
-- Delete finished scans one by one or all at once. Results are kept for 24 hours anyway.
+- Scans are kept in the database (the last 100 per repository), with the commit each one saw, so a project's history survives restarts. Delete finished scans one by one or all at once.
 
 ## Analyzers
 
@@ -34,7 +34,7 @@ browser ──> api ──> redis ──> fetcher ──> workspaces volume ─�
 
 | Service | Role |
 | --- | --- |
-| `api/` | FastAPI web app. Authenticates users, validates input, enqueues jobs. Users are stored in SQLite (volume `appdata`), sessions in Redis. Never touches repository code. |
+| `api/` | FastAPI web app. Authenticates users, validates input, enqueues jobs. Users and the scan history (results and findings) are stored in SQLite (volume `appdata`), sessions and running scans in Redis. Never touches repository code. |
 | `fetcher/` | Shallow-clones the repository without hooks or submodules, removes `.git` and symlinks, enforces size limits, never executes the cloned code. |
 | `egress-proxy/` | The only service with a route to the internet. Allowlisting HTTPS CONNECT proxy: only the Git hosts on port 443, and only if they resolve to public addresses. The fetcher reaches nothing else. |
 | `worker/` | Runs the analyzers on the source mounted read-only. No internet access. Stores normalized findings (matched source lines are discarded). |
@@ -92,6 +92,6 @@ Dependency updates arrive as grouped Dependabot pull requests.
 
 - Public repositories only: the fetcher has no credentials.
 - The bundled Semgrep rules are few and hand-written. They find common mistakes, not a full audit.
-- Analysis state lives in Redis without persistence: results expire after 24 hours, and a Redis restart signs everyone out and drops pending jobs.
+- Scans that are still queued or running live only in Redis: a Redis restart signs everyone out and the pending scans are marked as lost. Finished scans are in SQLite and are not affected.
 
 The security audit register is in `.security-audit/`.
