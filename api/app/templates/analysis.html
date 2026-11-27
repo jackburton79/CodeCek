@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
-{% block title %}Analysis · CodeCheck{% endblock %}
+{% block title %}Scan · CodeCheck{% endblock %}
 {% block content %}
 <p><a href="/">&larr; All analyses</a></p>
 <h1>{{ data.repo_url }}</h1>
@@ -24,7 +24,7 @@
 {% endif %}
 
 {% if data.status == "failed" %}
-  <p class="error">Analysis failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
+  <p class="error">Scan failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
 {% elif data.status == "completed" %}
   {% if data.files_supported is defined %}
     <p class="muted">
