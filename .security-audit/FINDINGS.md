@@ -4,8 +4,8 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 3 | 6 | 2 |
-| Fixed, awaiting verify | 0 | 1 | 0 | 0 | 0 |
+| Open | 0 | 0 | 1 | 6 | 2 |
+| Fixed, awaiting verify | 0 | 1 | 2 | 0 | 0 |
 
 ## Open
 
@@ -16,24 +16,6 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **What's wrong:** I limiti di dimensione (200 MB, 50.000 file) sono controllati da sanitize_tree() dopo che il clone è finito (git_ops.py:102 e :63): durante i 120 secondi del clone non c'è nessun tetto sui byte scritti sul volume workspaces. La pulizia è richiesta dal worker nel blocco finally (main.py:60) e fatta dal fetcher: se il worker o il fetcher vengono terminati (OOM, riavvio) a metà job, la directory resta. SECURITY.md riconosce entrambe le lacune.
 - **Impact:** Un utente autenticato (fino a 10 analisi/ora) può riempire il disco dell'host con repository enormi, bloccando anche API e database utenti, che usano lo stesso disco. Le directory orfane si accumulano e conservano codice di terzi oltre il tempo previsto.
 - **How to fix:** Montare workspaces su un volume con quota (driver tmpfs con size=, o filesystem con project quota). Controllare la dimensione mentre git gira (Popen + polling della directory, kill oltre il limite) e usare --filter=blob:limit. Aggiungere una pulizia periodica nel fetcher che elimina le directory più vecchie di N minuti.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
-
-### SEC-003 · Medium · Il limite di tentativi di login per IP usa l'IP del reverse proxy: 20 richieste bloccano il login a tutti
-- **Where:** api/app/web.py:120 (login), api/app/web.py:52 (_allow), api/Dockerfile:22 (CMD.uvicorn)
-- **Category:** A07:2025 · CWE-307 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** login() conta ogni tentativo (riusciti e falliti) su rl:login:ip:<request.client.host>, soglia 20 ogni 15 minuti (web.py:120). Il compose pubblica l'API solo su 127.0.0.1 e chiede un proxy TLS davanti: l'app vede l'IP del proxy o del gateway Docker, non quello del client, e uvicorn si fida di X-Forwarded-For solo da 127.0.0.1 (impostazione predefinita, nessun --forwarded-allow-ips). SECURITY.md lo elenca tra le cose da fare. Inoltre _allow() fa INCR ed EXPIRE in due comandi: se il processo si ferma in mezzo, la chiave resta senza scadenza. Anche il limite per email (5 ogni 15 minuti) permette a chiunque conosca l'email di un utente di bloccargli l'accesso.
-- **Impact:** Chiunque su internet, senza credenziali, può impedire il login a tutti gli utenti con 20 richieste ogni 15 minuti. Il limite per IP non protegge dal password spraying distribuito.
-- **How to fix:** Dietro al proxy: avviare uvicorn con --proxy-headers e --forwarded-allow-ips con l'IP esatto del proxy (o leggere l'header dal proxy con un meccanismo fidato). Separare il contatore per IP dai login riusciti. Rendere atomico INCR+EXPIRE (pipeline o script Lua). Valutare un ritardo progressivo per email al posto del blocco duro.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
-
-### SEC-004 · Medium · Nessun tetto alla dimensione complessiva del body delle richieste POST, esposte senza autenticazione
-- **Where:** api/app/main.py:57 (security_middleware), api/app/web.py:113 (login), docker-compose.yml:27 (services.api.mem_limit)
-- **Category:** A02:2025 · CWE-770 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** FastAPI legge e analizza tutto il form prima di applicare max_length: Starlette limita ogni campo a 1 MB ma ammette fino a 1000 campi (verificato nei sorgenti di Starlette 1.7.0 installato qui; la versione risolta da fastapi 0.165.0 non è stata controllata), cioè circa 1 GB per richiesta. Il controllo Origin del middleware (main.py:55-58) è aggirabile da qualunque client non browser, che può impostare Origin uguale a Host. /login è raggiungibile senza sessione e l'API ha mem_limit 512m. Non esiste un limite sul Content-Length né in uvicorn né nell'app.
-- **Impact:** Poche richieste grandi dall'esterno possono far terminare il container api per memoria (OOM), interrompendo il servizio per tutti.
-- **How to fix:** Limitare il body a livello di reverse proxy (per esempio 16 KB sulle rotte di form) e aggiungere un middleware ASGI che rifiuta Content-Length oltre soglia e interrompe lo stream. Passare max_fields basso dove possibile. Verificare con una richiesta di prova in staging.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-005 · Low · Nessun log di sicurezza applicativo (login falliti, blocchi per rate limit, rifiuti CSRF)
@@ -123,6 +105,28 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **Fix commit:** 555162e (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 - **Compliance:** Dati personali (GDPR, se in UE) (da verificare con il responsabile)
+
+### SEC-003 · Medium · Il limite di tentativi di login per IP usa l'IP del reverse proxy: 20 richieste bloccano il login a tutti
+- **Where:** api/app/web.py:120 (login), api/app/web.py:52 (_allow), api/Dockerfile:22 (CMD.uvicorn)
+- **Category:** A07:2025 · CWE-307 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** login() conta ogni tentativo (riusciti e falliti) su rl:login:ip:<request.client.host>, soglia 20 ogni 15 minuti (web.py:120). Il compose pubblica l'API solo su 127.0.0.1 e chiede un proxy TLS davanti: l'app vede l'IP del proxy o del gateway Docker, non quello del client, e uvicorn si fida di X-Forwarded-For solo da 127.0.0.1 (impostazione predefinita, nessun --forwarded-allow-ips). SECURITY.md lo elenca tra le cose da fare. Inoltre _allow() fa INCR ed EXPIRE in due comandi: se il processo si ferma in mezzo, la chiave resta senza scadenza. Anche il limite per email (5 ogni 15 minuti) permette a chiunque conosca l'email di un utente di bloccargli l'accesso.
+- **Impact:** Chiunque su internet, senza credenziali, può impedire il login a tutti gli utenti con 20 richieste ogni 15 minuti. Il limite per IP non protegge dal password spraying distribuito.
+- **How to fix:** Dietro al proxy: avviare uvicorn con --proxy-headers e --forwarded-allow-ips con l'IP esatto del proxy (o leggere l'header dal proxy con un meccanismo fidato). Separare il contatore per IP dai login riusciti. Rendere atomico INCR+EXPIRE (pipeline o script Lua). Valutare un ritardo progressivo per email al posto del blocco duro.
+- **Fix:** uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account.
+- **Fix commit:** ec231ec (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+
+### SEC-004 · Medium · Nessun tetto alla dimensione complessiva del body delle richieste POST, esposte senza autenticazione
+- **Where:** api/app/main.py:57 (security_middleware), api/app/web.py:113 (login), docker-compose.yml:27 (services.api.mem_limit)
+- **Category:** A02:2025 · CWE-770 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** FastAPI legge e analizza tutto il form prima di applicare max_length: Starlette limita ogni campo a 1 MB ma ammette fino a 1000 campi (verificato nei sorgenti di Starlette 1.7.0 installato qui; la versione risolta da fastapi 0.165.0 non è stata controllata), cioè circa 1 GB per richiesta. Il controllo Origin del middleware (main.py:55-58) è aggirabile da qualunque client non browser, che può impostare Origin uguale a Host. /login è raggiungibile senza sessione e l'API ha mem_limit 512m. Non esiste un limite sul Content-Length né in uvicorn né nell'app.
+- **Impact:** Poche richieste grandi dall'esterno possono far terminare il container api per memoria (OOM), interrompendo il servizio per tutti.
+- **How to fix:** Limitare il body a livello di reverse proxy (per esempio 16 KB sulle rotte di form) e aggiungere un middleware ASGI che rifiuta Content-Length oltre soglia e interrompe lo stream. Passare max_fields basso dove possibile. Verificare con una richiesta di prova in staging.
+- **Fix:** Nuovo middleware ASGI api/app/limits.py: rifiuta con 413 i body oltre 16 KiB prima di leggere i form (Content-Length dichiarato) e interrompe quelli senza Content-Length man mano che arrivano (FastAPI può trasformare quel caso in un 400). Test in api/tests/test_limits.py: 6 passati in locale. Resta da impostare lo stesso limite sul reverse proxy (indicato in SECURITY.md).
+- **Fix commit:** ec231ec (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
 ## Accepted risks (with expiry dates)
 

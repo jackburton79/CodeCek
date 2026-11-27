@@ -215,8 +215,8 @@
       "impact": "Chiunque su internet, senza credenziali, può impedire il login a tutti gli utenti con 20 richieste ogni 15 minuti. Il limite per IP non protegge dal password spraying distribuito.",
       "fix": "Dietro al proxy: avviare uvicorn con --proxy-headers e --forwarded-allow-ips con l'IP esatto del proxy (o leggere l'header dal proxy con un meccanismo fidato). Separare il contatore per IP dai login riusciti. Rendere atomico INCR+EXPIRE (pipeline o script Lua). Valutare un ritardo progressivo per email al posto del blocco duro.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -227,8 +227,8 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account.",
+      "fixCommit": "ec231ec",
       "verification": null,
       "secret": null,
       "falsePositive": null,
@@ -276,8 +276,8 @@
       "impact": "Poche richieste grandi dall'esterno possono far terminare il container api per memoria (OOM), interrompendo il servizio per tutti.",
       "fix": "Limitare il body a livello di reverse proxy (per esempio 16 KB sulle rotte di form) e aggiungere un middleware ASGI che rifiuta Content-Length oltre soglia e interrompe lo stream. Passare max_fields basso dove possibile. Verificare con una richiesta di prova in staging.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -288,8 +288,8 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "Nuovo middleware ASGI api/app/limits.py: rifiuta con 413 i body oltre 16 KiB prima di leggere i form (Content-Length dichiarato) e interrompe quelli senza Content-Length man mano che arrivano (FastAPI può trasformare quel caso in un 400). Test in api/tests/test_limits.py: 6 passati in locale. Resta da impostare lo stesso limite sul reverse proxy (indicato in SECURITY.md).",
+      "fixCommit": "ec231ec",
       "verification": null,
       "secret": null,
       "falsePositive": null,

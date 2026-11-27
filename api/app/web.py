@@ -25,6 +25,9 @@ ACTIVE_STATUSES = {"queued", "fetching", "fetched", "running"}
 FINISHED_STATUSES = {"completed", "failed"}
 SEVERITIES = ("high", "medium", "low")
 MAX_LISTED = 50
+LOGIN_IP_LIMIT = 20  # failed logins per client address in the window
+LOGIN_EMAIL_LIMIT = 5  # failed logins per account in the window
+LOGIN_WINDOW_SECONDS = 900
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 router = APIRouter()
@@ -48,11 +51,17 @@ def _check_csrf(sess: dict[str, str], token: str) -> None:
         raise HTTPException(status_code=403, detail="invalid CSRF token")
 
 
+def _hit(r: redis.Redis, key: str, window_seconds: int, delta: int = 1) -> int:
+    """Count one event. INCR and EXPIRE run in one transaction and the expiry is set only on
+    the first hit, so a counter can never be left without a TTL (a permanent lockout)."""
+    pipe = r.pipeline()
+    pipe.incrby(key, delta)
+    pipe.expire(key, window_seconds, nx=True)
+    return int(pipe.execute()[0])
+
+
 def _allow(r: redis.Redis, key: str, limit: int, window_seconds: int) -> bool:
-    count = r.incr(key)
-    if count == 1:
-        r.expire(key, window_seconds)
-    return count <= limit
+    return _hit(r, key, window_seconds) <= limit
 
 
 def _load_owned(r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str]) -> dict[str, str]:
@@ -116,8 +125,12 @@ def login(
 ) -> Response:
     email = email.strip().lower()
     ip = request.client.host if request.client else "unknown"
+    ip_key = f"rl:login:ip:{ip}"
     email_key = f"rl:login:email:{sha256_hex(email)}"
-    if not (_allow(r, f"rl:login:ip:{ip}", 20, 900) and _allow(r, email_key, 5, 900)):
+    if not (
+        _allow(r, ip_key, LOGIN_IP_LIMIT, LOGIN_WINDOW_SECONDS)
+        and _allow(r, email_key, LOGIN_EMAIL_LIMIT, LOGIN_WINDOW_SECONDS)
+    ):
         return templates.TemplateResponse(
             request, "login.html", {"error": "Troppi tentativi. Riprova tra qualche minuto."}, 429
         )
@@ -128,6 +141,9 @@ def login(
         return templates.TemplateResponse(
             request, "login.html", {"error": "Credenziali non valide."}, 401
         )
+    # Only failed attempts use up the budget: give back this one so that many legitimate users
+    # behind the same address do not lock each other out.
+    _hit(r, ip_key, LOGIN_WINDOW_SECONDS, delta=-1)
     r.delete(email_key)
     token = create_session(r, user["id"], user["email"])
     response = RedirectResponse("/", status_code=303)

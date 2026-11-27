@@ -18,6 +18,10 @@ services:
       REDIS_PASSWORD: ${REDIS_API_PASSWORD:?set REDIS_API_PASSWORD in .env}
       DB_PATH: /data/codecheck.db
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # Only this address (the reverse proxy, as the container sees it) may set X-Forwarded-For.
+      # It is the gateway of the fixed `edge` subnet below, which is what a proxy on the host
+      # looks like to the container. Never set it to "*".
+      FORWARDED_ALLOW_IPS: ${TRUSTED_PROXY_IPS:-172.30.0.1}
     volumes:
       - appdata:/data # user accounts (SQLite)
     ports:
@@ -86,7 +90,11 @@ volumes:
   appdata: {}
 
 networks:
-  edge: {}
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
   egress: {}
   backend:
     internal: true # containers here cannot reach the internet
