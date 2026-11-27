@@ -6,7 +6,6 @@ needs to know about projects goes through this module. The scans themselves are 
 """
 
 import hashlib
-import json
 import time
 from collections import Counter
 from typing import Any
