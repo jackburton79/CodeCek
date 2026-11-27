@@ -1,12 +1,12 @@
 # Security findings: CodeCheck
 
-Last run R2 (quick) · commit 98b9166 · 2026-11-27 · Gate: FAILED · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
+Last run R3 (quick) · commit e92316d · 2026-11-27 · Gate: PASSED (quick, copertura ridotta: serve una verifica completa con scanner prima del sign-off) · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 4 | 1 |
-| Fixed, awaiting verify | 0 | 0 | 1 | 0 | 1 |
-| Verified | 0 | 1 | 2 | 3 | 1 |
+| Open | 0 | 0 | 0 | 5 | 1 |
+| Fixed, awaiting verify | 0 | 0 | 0 | 0 | 0 |
+| Verified | 0 | 1 | 3 | 3 | 2 |
 
 ## Open
 
@@ -56,30 +56,16 @@ Last run R2 (quick) · commit 98b9166 · 2026-11-27 · Gate: FAILED · Coverage:
 - **How to fix:** Regola sull'host nella catena DOCKER-USER che scarta le connessioni NEW in uscita dalla subnet edge (172.30.0.0/24), documentata in docs/deployment.md; non applicabile dal repository. Alternativa: mettere il reverse proxy in un container sulla rete edge e rendere internal il resto.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
+### SEC-015 · Low · Gli amministratori (ADMIN_LOGINS) e gli inviti possono essere indicati per login GitHub, che può essere riassegnato
+- **Where:** api/app/db.py:38 (is_admin)
+- **Category:** A01:2025 · CWE-639 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** is_admin e access_allowed accettano un login come identificativo (ADMIN_LOGINS=nome). Un login GitHub non è permanente: se l'amministratore rinomina o cancella l'account, chiunque lo registri poi accede come amministratore (e lo stesso vale per un invito per login non ancora consumato). L'id numerico è supportato ma non è l'unica forma accettata, e non l'ho trovato imposto né segnalato nella documentazione.
+- **Impact:** Chi riprende il login di un amministratore ottiene la pagina /admin: può invitare account e bloccare o revocare gli altri. Non vede analisi o codice di altri utenti. Serve che l'amministratore abbandoni il login.
+- **How to fix:** Documentare e preferire gli id numerici in ADMIN_LOGINS; meglio, rifiutare i login nelle voci di amministratore (solo id) oppure registrare l'id al primo accesso e ignorare il login da quel momento. Per gli inviti per login, consumarli al primo accesso (già fatto) e mostrarne la scadenza.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R3
+
 ## Fixed, awaiting verification
-
-### SEC-003 · Medium · Il limite di tentativi di login per IP usa l'IP del reverse proxy: 20 richieste bloccano il login a tutti
-- **Where:** api/app/web.py:120 (login), api/app/web.py:52 (_allow), api/Dockerfile:22 (CMD.uvicorn)
-- **Category:** A07:2025 · CWE-307 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** login() conta ogni tentativo (riusciti e falliti) su rl:login:ip:<request.client.host>, soglia 20 ogni 15 minuti (web.py:120). Il compose pubblica l'API solo su 127.0.0.1 e chiede un proxy TLS davanti: l'app vede l'IP del proxy o del gateway Docker, non quello del client, e uvicorn si fida di X-Forwarded-For solo da 127.0.0.1 (impostazione predefinita, nessun --forwarded-allow-ips). SECURITY.md lo elenca tra le cose da fare. Inoltre _allow() fa INCR ed EXPIRE in due comandi: se il processo si ferma in mezzo, la chiave resta senza scadenza. Anche il limite per email (5 ogni 15 minuti) permette a chiunque conosca l'email di un utente di bloccargli l'accesso.
-- **Impact:** Chiunque su internet, senza credenziali, può impedire il login a tutti gli utenti con 20 richieste ogni 15 minuti. Il limite per IP non protegge dal password spraying distribuito.
-- **How to fix:** Dietro al proxy: avviare uvicorn con --proxy-headers e --forwarded-allow-ips con l'IP esatto del proxy (o leggere l'header dal proxy con un meccanismo fidato). Separare il contatore per IP dai login riusciti. Rendere atomico INCR+EXPIRE (pipeline o script Lua). Valutare un ritardo progressivo per email al posto del blocco duro.
-- **Fix:** uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account. AGGIORNAMENTO (login GitHub): il codice del login con password e il suo rate limit sono stati rimossi; i contatori atomici sono in api/app/ratelimit.py e limitano ora i passaggi /auth/github/* per IP (rl:oauth:ip:*). Il rilevamento dell'IP reale via TRUSTED_PROXY_IPS resta valido.
-- **Fix commit:** ec231ec (in attesa di verifica con security-verify)
-- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
-
-### SEC-014 · Info · Una richiesta di ritorno da GitHub con state non ASCII provoca un errore 500
-- **Where:** api/app/auth_routes.py:150 (github_callback)
-- **Category:** A10:2025 · CWE-248 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** hmac.compare_digest tra due str solleva TypeError se contengono caratteri non ASCII (verificato con Python). Il parametro state della query o il cookie possono contenerne: la rotta risponde 500 invece di 400.
-- **Impact:** Solo una pagina di errore per chi segue un link costruito apposta; nessun accesso né esposizione di dati.
-- **How to fix:** Confrontare i byte (state.encode() e cookie_state.encode()), oppure rifiutare con 400 gli state che non sono ASCII.
-- **Root cause (dichiarata):** hmac.compare_digest su str con caratteri non ASCII (state dalla query o dal cookie, controllati dal client) solleva TypeError.
-- **Fix:** Il confronto avviene sui byte (_same_state in auth_routes.py, utf-8 con surrogatepass): uno state non ASCII dà 400 come qualunque altro non valido. Test parametrizzato in api/tests/test_auth_routes.py (query e cookie; solo in CI: fastapi assente in locale).
-- **Fix commit:** 7aa57f2 (in attesa di verifica con security-verify)
-- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R2
 
 ## Accepted risks (with expiry dates)
 
@@ -93,11 +79,13 @@ Nessuno.
 
 SEC-001 · High · Una sola credenziale Redis condivisa da tutti i servizi, compresi quelli che toccano codice non fidato; Redis contiene anche le sessioni · verified R2
 SEC-002 · Medium · Nessun limite effettivo sul disco dei clone; workspace orfani se un servizio si ferma a metà job · verified R2
+SEC-003 · Medium · Il limite di tentativi di login per IP usa l'IP del reverse proxy: 20 richieste bloccano il login a tutti · verified R3
 SEC-004 · Medium · Nessun tetto alla dimensione complessiva del body delle richieste POST, esposte senza autenticazione · verified R2
 SEC-006 · Low · Il fetcher ha accesso a internet senza filtri di destinazione · verified R2
 SEC-009 · Low · Lo stesso container worker serve tutti gli utenti, con /tmp persistente tra un job e l'altro · verified R2
 SEC-010 · Low · Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda · verified R2
 SEC-012 · Info · Al logout il cookie __Host-session viene cancellato senza l'attributo Secure · verified R2
+SEC-014 · Info · Una richiesta di ritorno da GitHub con state non ASCII provoca un errore 500 · verified R3
 
 ## Triage dismissals (for human review)
 
