@@ -208,6 +208,54 @@ def test_findings_are_shown_and_filterable(client, env):
     assert client.get("/api" + path + "/findings").json()[0]["rule"] == "r1"
 
 
+def _completed_with(client, env, count):
+    _add_user()
+    _login(client)
+    res = client.post(
+        "/analyses",
+        data={"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf(env)},
+        headers=ORIGIN,
+    )
+    path = res.headers["location"]
+    job_id = path.rsplit("/", 1)[1]
+    findings = [
+        {"rule": f"rule{i:03d}", "severity": "low", "file": "a.py", "line": i, "cwe": None,
+         "message": "m", "category": "security", "end_line": i}
+        for i in range(count)
+    ]  # fmt: skip
+    env.set(f"analysis:{job_id}:findings", json.dumps(findings))
+    env.hset(
+        f"analysis:{job_id}",
+        mapping={"status": "completed", "findings_high": 0, "findings_medium": 0,
+                 "findings_low": count},
+    )  # fmt: skip
+    return path
+
+
+def test_results_are_paginated(client, env):
+    path = _completed_with(client, env, 60)
+    first = client.get(path).text  # default: 25 per page
+    assert "rule000" in first and "rule024" in first and "rule025" not in first
+    assert "Righe 1–25 di 60" in first
+    second = client.get(path + "?page=3").text
+    assert "rule050" in second and "rule059" in second and "rule049" not in second
+    assert "Righe 51–60 di 60" in second
+    ten = client.get(path + "?per_page=10&page=2").text
+    assert "rule010" in ten and "rule019" in ten and "rule009" not in ten
+    assert "per_page=10" in ten  # the page size is kept in the links
+
+
+def test_pagination_ignores_invalid_values(client, env):
+    path = _completed_with(client, env, 60)
+    bad = ("?page=abc", "?page=-4", "?page=0", "?per_page=7", "?per_page=x", "?per_page=100000")
+    for query in bad:
+        res = client.get(path + query)
+        assert res.status_code == 200, query
+    assert "Righe 1–25 di 60" in client.get(path + "?per_page=7").text
+    assert "Righe 51–60 di 60" in client.get(path + "?page=999").text
+    assert "Righe 1–60 di 60" in client.get(path + "?per_page=100").text
+
+
 def _create(client, env):
     res = client.post(
         "/analyses",

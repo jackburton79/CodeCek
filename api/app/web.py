@@ -2,9 +2,11 @@
 
 import hmac
 import json
+import math
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -25,6 +27,8 @@ RESULT_TTL_SECONDS = 24 * 3600
 ACTIVE_STATUSES = {"queued", "fetching", "fetched", "running"}
 FINISHED_STATUSES = {"completed", "failed"}
 SEVERITIES = ("high", "medium", "low")
+PAGE_SIZES = (10, 25, 50, 100)
+DEFAULT_PAGE_SIZE = 25
 MAX_LISTED = 50
 LOGIN_IP_LIMIT = 20  # failed logins per client address in the window
 LOGIN_EMAIL_LIMIT = 5  # failed logins per account in the window
@@ -263,34 +267,87 @@ def create_analysis(
     return RedirectResponse(f"/analyses/{job_id}", status_code=303)
 
 
+def _int(value: str | None, default: int) -> int:
+    try:
+        return int(value) if value is not None else default
+    except ValueError:
+        return default
+
+
+def _results_url(job_id: str, severity: str | None, per_page: int, page: int) -> str:
+    params: dict[str, str | int] = {}
+    if severity:
+        params["severity"] = severity
+    if per_page != DEFAULT_PAGE_SIZE:
+        params["per_page"] = per_page
+    if page > 1:
+        params["page"] = page
+    query = f"?{urlencode(params)}" if params else ""
+    return f"/analyses/{job_id}{query}"
+
+
+def _page_links(job_id: str, severity: str | None, per_page: int, page: int, pages: int) -> list:
+    """Page numbers around the current one, as (label, url) pairs; url is None for gaps."""
+    wanted = sorted({1, pages, *range(max(1, page - 2), min(pages, page + 2) + 1)})
+    links: list[tuple[str, str | None]] = []
+    previous = 0
+    for n in wanted:
+        if n - previous > 1:
+            links.append(("…", None))
+        links.append((str(n), _results_url(job_id, severity, per_page, n)))
+        previous = n
+    return links
+
+
 @router.get("/analyses/{job_id}")
 def analysis_detail(
     request: Request,
     job_id: uuid.UUID,
     severity: str | None = None,
+    page: str | None = None,
+    per_page: str | None = None,
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     data = _load_owned(r, job_id, sess)
     if severity not in (None, *SEVERITIES):
         severity = None
+    size = _int(per_page, DEFAULT_PAGE_SIZE)
+    if size not in PAGE_SIZES:
+        size = DEFAULT_PAGE_SIZE
     findings: list[dict] = []
     raw = r.get(f"analysis:{job_id}:findings")
     if raw:
         findings = json.loads(raw)
-    shown = [f for f in findings if severity is None or f["severity"] == severity]
+    filtered = [f for f in findings if severity is None or f["severity"] == severity]
+    total = len(filtered)
+    pages = max(1, math.ceil(total / size))
+    current = min(max(_int(page, 1), 1), pages)
+    first = (current - 1) * size
+    jid = str(job_id)
     return templates.TemplateResponse(
         request,
         "analysis.html",
         {
             "sess": sess,
-            "job_id": str(job_id),
+            "job_id": jid,
             "data": data,
-            "findings": shown,
+            "findings": filtered[first : first + size],
             "severity": severity,
             "languages": _pairs(data.get("languages")),
             "unsupported": _pairs(data.get("unsupported")),
             "refresh": data.get("status") in ACTIVE_STATUSES,
+            "total": total,
+            "first_shown": first + 1 if total else 0,
+            "last_shown": min(first + size, total),
+            "page": current,
+            "pages": pages,
+            "per_page": size,
+            "page_sizes": PAGE_SIZES,
+            "page_links": _page_links(jid, severity, size, current, pages),
+            "prev_url": _results_url(jid, severity, size, current - 1) if current > 1 else None,
+            "next_url": _results_url(jid, severity, size, current + 1) if current < pages else None,
+            "filter_urls": {key: _results_url(jid, key, size, 1) for key in (None, *SEVERITIES)},
         },
     )
 

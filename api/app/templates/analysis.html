@@ -28,12 +28,13 @@
     <span><span class="badge low">Bassa</span> {{ data.findings_low }}</span>
   </div>
   <p class="filters">
-    <a href="/analyses/{{ job_id }}" class="{{ 'active' if not severity }}">Tutte</a>
-    <a href="/analyses/{{ job_id }}?severity=high" class="{{ 'active' if severity == 'high' }}">Alta</a>
-    <a href="/analyses/{{ job_id }}?severity=medium" class="{{ 'active' if severity == 'medium' }}">Media</a>
-    <a href="/analyses/{{ job_id }}?severity=low" class="{{ 'active' if severity == 'low' }}">Bassa</a>
+    <a href="{{ filter_urls[None] }}" class="{{ 'active' if not severity }}">Tutte</a>
+    <a href="{{ filter_urls['high'] }}" class="{{ 'active' if severity == 'high' }}">Alta</a>
+    <a href="{{ filter_urls['medium'] }}" class="{{ 'active' if severity == 'medium' }}">Media</a>
+    <a href="{{ filter_urls['low'] }}" class="{{ 'active' if severity == 'low' }}">Bassa</a>
   </p>
   {% if findings %}
+  <p class="muted">Righe {{ first_shown }}–{{ last_shown }} di {{ total }}</p>
   <table>
     <thead><tr><th class="nowrap">Severità</th><th>Regola</th><th>Posizione</th><th>CWE</th><th>Messaggio</th></tr></thead>
     <tbody>
@@ -48,6 +49,28 @@
     {% endfor %}
     </tbody>
   </table>
+  <div class="pager">
+    <form method="get" action="/analyses/{{ job_id }}" class="pagesize">
+      {% if severity %}<input type="hidden" name="severity" value="{{ severity }}">{% endif %}
+      <label>Righe per pagina
+        <select name="per_page">
+          {% for n in page_sizes %}<option value="{{ n }}"{{ ' selected' if n == per_page }}>{{ n }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit">Applica</button>
+    </form>
+    {% if pages > 1 %}
+    <nav class="pages" aria-label="Pagine">
+      {% if prev_url %}<a href="{{ prev_url }}" rel="prev">&larr; Precedente</a>{% endif %}
+      {% for label, url in page_links %}
+        {% if url is none %}<span class="muted">{{ label }}</span>
+        {% elif label == page|string %}<strong aria-current="page">{{ label }}</strong>
+        {% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+      {% endfor %}
+      {% if next_url %}<a href="{{ next_url }}" rel="next">Successiva &rarr;</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
   {% else %}
   <p class="muted">Nessun problema trovato con questo filtro.</p>
   {% endif %}
