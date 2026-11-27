@@ -85,6 +85,14 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _same_state(a: str, b: str) -> bool:
+    """Constant-time comparison. It works on bytes because compare_digest raises TypeError for
+    str values with non-ASCII characters, and both values come from the client (SEC-014)."""
+    left = a.encode("utf-8", "surrogatepass")
+    right = b.encode("utf-8", "surrogatepass")
+    return hmac.compare_digest(left, right)
+
+
 def _state_key(state: str) -> str:
     return f"oauth:{sha256_hex(state)}"
 
@@ -147,7 +155,7 @@ def github_callback(
         log.warning("github returned an error: %s", re.sub(r"[^A-Za-z0-9_]", "?", error))
         return _login_page(request, "Sign-in cancelled.", 400)
     cookie_state = request.cookies.get(oauth_cookie_name())
-    if not code or not state or not cookie_state or not hmac.compare_digest(cookie_state, state):
+    if not code or not state or not cookie_state or not _same_state(cookie_state, state):
         log.warning("sign-in rejected: state does not match this browser")
         return _login_page(request, "Invalid sign-in. Try again.", 400)
     verifier = _take_verifier(r, state)
