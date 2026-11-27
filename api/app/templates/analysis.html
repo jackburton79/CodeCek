@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
-{% block title %}Analysis · CodeCheck{% endblock %}
+{% block title %}Scan · CodeCheck{% endblock %}
 {% block content %}
 <p><a href="/">&larr; All analyses</a></p>
 <h1>{{ data.repo_url }}</h1>
@@ -17,14 +17,14 @@
       {% if progress.last_signal %}&middot; last signal {{ progress.last_signal }} ago{% endif %}
     </div>
     {% if progress.stalled %}
-    <p class="error" role="alert">No signal for {{ progress.last_signal }}: the service may be stuck or restarting. If this does not change, the analysis will not finish.</p>
+    <p class="error" role="alert">No signal for {{ progress.last_signal }}: the service may be stuck or restarting. If this does not change, the scan will not finish.</p>
     {% endif %}
   </div>
 </div>
 {% endif %}
 
 {% if data.status == "failed" %}
-  <p class="error">Analysis failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
+  <p class="error">Scan failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
 {% elif data.status == "completed" %}
   {% if data.files_supported is defined %}
     <p class="muted">
@@ -95,7 +95,7 @@
 {% if data.status in ("completed", "failed") %}
 <form method="post" action="/analyses/{{ job_id }}/delete">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button class="link" type="submit">Delete this analysis</button>
+  <button class="link" type="submit">Delete this scan</button>
 </form>
 {% endif %}
 {% endblock %}

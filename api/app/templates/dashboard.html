@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Analyses · CodeCheck{% endblock %}
+{% block title %}Scans · CodeCheck{% endblock %}
 {% block content %}
-<h1>New analysis</h1>
+<h1>New scan</h1>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <form class="inline" method="post" action="/analyses">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
   <input type="text" name="repo_url" required maxlength="500" placeholder="https://github.com/owner/repo" aria-label="Repository URL">
-  <button type="submit">Analyze</button>
+  <button type="submit">Scan</button>
 </form>
 <p class="muted">Public repositories on github.com, gitlab.com and codeberg.org are supported.</p>
 
-<h2>Your analyses</h2>
+<h2>Your scans</h2>
 {% if items %}
 <table>
   <thead><tr><th>Repository</th><th>Status</th><th>Issues</th><th></th></tr></thead>
@@ -40,9 +40,9 @@
 </table>
 <form method="post" action="/clear-finished">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button class="link" type="submit">Delete all finished analyses</button>
+  <button class="link" type="submit">Delete all finished scans</button>
 </form>
 {% else %}
-<p class="muted">No analyses yet. Results are kept for 24 hours.</p>
+<p class="muted">No scans yet. Results are kept for 24 hours.</p>
 {% endif %}
 {% endblock %}

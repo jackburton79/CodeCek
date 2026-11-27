@@ -118,12 +118,12 @@ def submit_analysis(r: redis.Redis, uid: str, repo_url: str) -> tuple[str | None
     # exceeded by a few jobs, which is harmless for a limit meant to bound the queue.
     if _active_jobs(r, uid) >= MAX_ACTIVE_PER_USER:
         return None, Refusal(
-            f"You already have {MAX_ACTIVE_PER_USER} analyses running: please wait.", 429, 60
+            f"You already have {MAX_ACTIVE_PER_USER} scans running: please wait.", 429, 60
         )
     if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
         return None, Refusal("The service is busy: try again in a few minutes.", 503, 120)
     if not allow(r, f"rl:submit:{uid}", 10, 3600):
-        return None, Refusal("Limit of 10 analyses per hour reached.", 429)
+        return None, Refusal("Limit of 10 scans per hour reached.", 429)
     job_id = str(uuid.uuid4())
     key = f"analysis:{job_id}"
     r.hset(
@@ -347,7 +347,7 @@ def delete_analysis(
             request,
             r,
             sess,
-            error="You cannot delete an analysis that is still running.",
+            error="You cannot delete a scan that is still running.",
             status_code=409,
         )
     _delete_analysis(r, sess["uid"], str(job_id))

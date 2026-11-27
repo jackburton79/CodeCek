@@ -2,7 +2,7 @@
 {% block title %}Projects · CodeCheck{% endblock %}
 {% block content %}
 <h1>Projects</h1>
-<p class="muted">A project is a repository you have analyzed. Results are kept for 24 hours, so only recent scans appear.</p>
+<p class="muted">A project is a repository you have scanned. Results are kept for 24 hours, so only recent scans appear.</p>
 {% if projects %}
 <table>
   <thead><tr><th>Repository</th><th>Scans</th><th>Last scan</th><th>Issues (last completed scan)</th><th>Change</th></tr></thead>
@@ -29,6 +29,6 @@
   </tbody>
 </table>
 {% else %}
-<p class="muted">No projects yet. <a href="/">Start an analysis.</a></p>
+<p class="muted">No projects yet. <a href="/">Start a scan.</a></p>
 {% endif %}
 {% endblock %}
