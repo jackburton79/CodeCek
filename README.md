@@ -18,7 +18,7 @@ Stato attuale: pipeline end-to-end con Semgrep e poche regole di base (Python, J
 ## Avvio
 
 ```bash
-cp .env.example .env        # imposta REDIS_PASSWORD (openssl rand -base64 32)
+cp .env.example .env        # imposta le tre password Redis, diverse tra loro (openssl rand -base64 32 | tr -d '=+/')
 docker compose up --build -d
 # non c'è registrazione pubblica: crea l'utente da riga di comando
 docker compose run --rm api python -m app.manage create-user tu@example.com

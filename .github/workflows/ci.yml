@@ -38,6 +38,51 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Regression test for SEC-001: each service has its own Redis user with minimal permissions.
+  # Redis runs with the same constraints as in docker-compose.yml (non-root, read-only root
+  # filesystem, no capabilities), so this also proves the ACL entrypoint works under them.
+  redis-acl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - name: Generate throwaway passwords
+        run: |
+          set -eu
+          for u in API FETCHER WORKER; do
+            value=$(openssl rand -hex 16)
+            echo "::add-mask::$value"
+            echo "REDIS_${u}_PASSWORD=$value" >> "$GITHUB_ENV"
+          done
+      - name: Start Redis with the production constraints
+        run: |
+          set -eu
+          docker run -d --name redis-acl -p 127.0.0.1:6379:6379 \
+            --user 999:1000 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            -e REDIS_API_PASSWORD -e REDIS_FETCHER_PASSWORD -e REDIS_WORKER_PASSWORD \
+            -v "$PWD/infra/redis:/acl:ro" \
+            --entrypoint sh redis:7.4-alpine /acl/entrypoint.sh
+          for _ in $(seq 1 30); do
+            if docker exec redis-acl redis-cli --user api --pass "$REDIS_API_PASSWORD" \
+              --no-auth-warning ping 2>/dev/null | grep -q PONG; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs redis-acl
+          exit 1
+      - name: Check permissions with redis-cli
+        run: >-
+          docker exec -e REDIS_API_PASSWORD -e REDIS_FETCHER_PASSWORD -e REDIS_WORKER_PASSWORD
+          redis-acl sh /acl/test_acl.sh
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - name: Check permissions with the real client (redis-py)
+        run: |
+          pip install -r fetcher/requirements.txt
+          python infra/redis/test_client.py
+
   images:
     runs-on: ubuntu-latest
     strategy:
