@@ -6,9 +6,11 @@ needs to know about projects goes through this module. The scans themselves are 
 """
 
 import hashlib
+import re
 import time
 from collections import Counter
 from typing import Any
+from urllib.parse import quote, urlparse
 
 import redis
 
@@ -26,6 +28,39 @@ def normalize_repo_url(url: str) -> str:
 
 def project_id(repo_url: str) -> str:
     return hashlib.sha256(normalize_repo_url(repo_url).encode()).hexdigest()[:16]
+
+
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# How each supported host addresses a file at a commit: (repository URL, sha, path, line).
+_SOURCE_LINKS = {
+    "github.com": "{repo}/blob/{sha}/{path}#L{line}",
+    "gitlab.com": "{repo}/-/blob/{sha}/{path}#L{line}",
+    "codeberg.org": "{repo}/src/commit/{sha}/{path}#L{line}",
+}
+
+
+def source_url(scan: dict[str, str], finding: dict[str, Any]) -> str | None:
+    """Link to the finding's line at the exact commit the scan saw, or None.
+
+    Built only from values the application produced (a validated repository URL, a commit id
+    read by the fetcher, a path relative to the checkout) and checked again here, because the
+    link ends up in an href.
+    """
+    sha = scan.get("commit", "")
+    repo = normalize_repo_url(scan.get("repo_url", ""))
+    parsed = urlparse(repo)
+    template = _SOURCE_LINKS.get(parsed.hostname or "")
+    if not _SHA.fullmatch(sha) or template is None or parsed.scheme != "https":
+        return None
+    parts = str(finding.get("file", "")).split("/")
+    if not parts or any(p in ("", ".", "..") for p in parts):
+        return None
+    try:
+        line = max(1, int(finding.get("line") or 1))
+    except (TypeError, ValueError):
+        line = 1
+    path = "/".join(quote(p, safe="") for p in parts)
+    return template.format(repo=repo, sha=sha, path=path, line=line)
 
 
 def user_analyses(r: redis.Redis, uid: str, limit: int | None = None) -> list[dict[str, str]]:

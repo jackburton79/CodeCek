@@ -51,11 +51,11 @@
 </svg>
 {%- endmacro %}
 
-{% macro finding_row(f, extra_class="") -%}
+{% macro finding_row(f, extra_class="", link=none) -%}
 <div class="row finding {{ extra_class }}">
   <span class="badge {{ f.severity }}">{{ f.severity }}</span>
   <div>
-    <div class="loc">{{ f.file }}:{{ f.line }}</div>
+    <div class="loc">{% if link %}<a href="{{ link }}" rel="noopener noreferrer" target="_blank">{{ f.file }}:{{ f.line }}</a>{% else %}{{ f.file }}:{{ f.line }}{% endif %}</div>
     <div class="msg">{{ f.message }}</div>
     <div class="tags"><span class="mono">{{ f.rule }}</span>{% if f.cwe %}<span class="tagbox">{{ f.cwe }}</span>{% endif %}{% if f.category %}<span>{{ f.category }}</span>{% endif %}</div>
   </div>

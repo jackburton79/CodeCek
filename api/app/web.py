@@ -45,6 +45,7 @@ templates.env.globals["app_version"] = app_version
 templates.env.globals["tool_groups"] = catalog.groups
 templates.env.globals["tool_labels"] = catalog.labels
 templates.env.globals["tools_skipped"] = catalog.skipped
+templates.env.globals["source_url"] = store.source_url
 router = APIRouter()
 
 

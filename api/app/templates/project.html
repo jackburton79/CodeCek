@@ -91,7 +91,7 @@
         <h3>{{ title }}</h3>
         <span class="muted small">{{ items | length }}</span>
       </div>
-      {% for f in items[:diff.limit] %}{{ finding_row(f, "resolved" if kind == "resolved" else "") }}{% else %}<div class="empty small">None.</div>{% endfor %}
+      {% for f in items[:diff.limit] %}{{ finding_row(f, "resolved" if kind == "resolved" else "", link=source_url(diff.older if kind == "resolved" else diff.newer, f)) }}{% else %}<div class="empty small">None.</div>{% endfor %}
       {% if items | length > diff.limit %}
       <p class="muted small row">Showing the first {{ diff.limit }} of {{ items | length }}. Open the scan for the full list.</p>
       {% endif %}

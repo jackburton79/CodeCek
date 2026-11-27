@@ -206,3 +206,29 @@ def test_scans_from_the_redis_only_version_are_imported_once(client, env):
     assert history.get_scan(env, uid, job_id)["status"] == "completed"
     assert len(history.load_findings(env, job_id)) == 1
     assert history.get_scan(env, uid, foreign) is None
+
+
+def test_findings_link_to_the_line_at_the_scanned_commit(client, env):
+    _login(client)
+    job_id = _create(client, env)
+    finding = {**_finding(), "file": "src/a b.py", "line": 7}
+    _complete(env, job_id, [finding], commit="d" * 40)
+    page = client.get(f"/analyses/{job_id}").text
+    assert f'href="{REPO}/blob/{"d" * 40}/src/a%20b.py#L7"' in page
+
+
+def test_source_links_are_built_only_from_safe_values():
+    sha = "e" * 40
+    ok = {"repo_url": "https://codeberg.org/o/r.git", "commit": sha}
+    assert store.source_url(ok, {"file": "x.py", "line": 2}) == (
+        f"https://codeberg.org/o/r/src/commit/{sha}/x.py#L2"
+    )
+    gitlab = {"repo_url": "https://gitlab.com/o/r", "commit": sha}
+    assert store.source_url(gitlab, {"file": "x.py", "line": 0}).endswith(f"/-/blob/{sha}/x.py#L1")
+    assert store.source_url({"repo_url": REPO}, {"file": "x.py"}) is None  # no commit recorded
+    assert store.source_url({**ok, "commit": "HEAD"}, {"file": "x.py"}) is None
+    assert store.source_url({**ok, "repo_url": "https://evil.example/o/r"}, {"file": "x"}) is None
+    for bad in ("../x.py", "/etc/passwd", "a//b", "./a"):
+        assert store.source_url(ok, {"file": bad, "line": 1}) is None
+    quoted = store.source_url(ok, {"file": 'a"><script>.py', "line": 1})
+    assert '"' not in quoted and "<" not in quoted

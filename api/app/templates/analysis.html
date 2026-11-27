@@ -98,7 +98,7 @@
     </div>
     {% if findings %}
     <div class="card">
-      {% for f in findings %}{{ finding_row(f) }}{% endfor %}
+      {% for f in findings %}{{ finding_row(f, link=source_url(data, f)) }}{% endfor %}
     </div>
     <div class="pager">
       <form method="get" action="/analyses/{{ job_id }}" class="pagesize">
