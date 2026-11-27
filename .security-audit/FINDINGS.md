@@ -4,8 +4,8 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 4 | 2 |
-| Fixed, awaiting verify | 0 | 1 | 3 | 2 | 0 |
+| Open | 0 | 0 | 0 | 3 | 2 |
+| Fixed, awaiting verify | 0 | 1 | 3 | 3 | 0 |
 
 ## Open
 
@@ -35,15 +35,6 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **What's wrong:** Tutte le action (checkout, setup-python, gitleaks-action, trivy-action) usano un tag mutabile. Mitigazioni presenti: permissions: contents: read a livello di workflow, persist-credentials: false, trigger pull_request (non pull_request_target) e Dependabot per github-actions.
 - **Impact:** Se un tag venisse spostato su codice malevolo, la CI eseguirebbe quel codice con accesso al contenuto del repository e a GITHUB_TOKEN.
 - **How to fix:** Usare lo SHA completo del commit seguito dal tag in commento; Dependabot lo aggiorna già.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
-
-### SEC-009 · Low · Lo stesso container worker serve tutti gli utenti, con /tmp persistente tra un job e l'altro
-- **Where:** worker/worker_app/main.py:80 (main), docker-compose.yml:52 (services.worker.tmpfs)
-- **Category:** A06:2025 · CWE-653 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** Il worker è un processo unico a lunga durata che esegue i job in sequenza; HOME=/tmp (scanner.py) e il tmpfs vengono conservati finché il container resta attivo. Un analizzatore compromesso durante un job potrebbe lasciare file (per esempio configurazione in $HOME/.semgrep) che influenzano i job di altri utenti.
-- **Impact:** Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.
-- **How to fix:** Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-011 · Info · Il .dockerignore nella radice non si applica ai contesti di build ./api, ./worker, ./fetcher
@@ -121,6 +112,17 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **How to fix:** Limitare l'uscita del fetcher ai soli host consentiti: regole nella catena DOCKER-USER, oppure un proxy di uscita con allowlist (github.com, gitlab.com, codeberg.org), e bloccare gli intervalli privati e 169.254.0.0/16.
 - **Fix:** Il fetcher ora sta solo su reti interne: git passa da un nuovo servizio egress-proxy (solo libreria standard, immagine propria) che accetta CONNECT unicamente verso github.com, gitlab.com e codeberg.org sulla porta 443, risolve il nome da sé, rifiuta se anche un solo indirizzo non è pubblico (loopback, privati, link-local/metadata, riservati, IPv4 mappati in IPv6) e si collega all'indirizzo controllato. Limiti su header, tempi, tunnel e connessioni. 52 test in egress-proxy/tests (passati in locale; con tre mutazioni del codice i test falliscono) e uno smoke test in CI con i vincoli di produzione. Immagine aggiunta a release, deploy, Dependabot e Trivy. Limiti residui: un fetcher compromesso può ancora parlare in TLS con i tre host consentiti; la modifica a deploy.sh va reinstallata a mano sulla VM per includere il proxy nel controllo di salute. Non verificato: un clone reale attraverso il proxy dentro i container (nessuna rete né Docker in questo ambiente); provalo in staging.
 - **Fix commit:** ef143fb (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+
+### SEC-009 · Low · Lo stesso container worker serve tutti gli utenti, con /tmp persistente tra un job e l'altro
+- **Where:** worker/worker_app/main.py:80 (main), docker-compose.yml:52 (services.worker.tmpfs)
+- **Category:** A06:2025 · CWE-653 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** Il worker è un processo unico a lunga durata che esegue i job in sequenza; HOME=/tmp (scanner.py) e il tmpfs vengono conservati finché il container resta attivo. Un analizzatore compromesso durante un job potrebbe lasciare file (per esempio configurazione in $HOME/.semgrep) che influenzano i job di altri utenti.
+- **Impact:** Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.
+- **How to fix:** Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.
+- **Fix:** Dopo ogni job il worker uccide con SIGKILL tutti gli altri processi del suo utente (anche quelli usciti dalla sessione) e svuota /tmp senza seguire i symlink, comprese le directory create senza permessi; se non ci riesce esce e il container riparte con un tmpfs vuoto, invece di scansionare il job successivo. Il container ha un init come PID 1 che raccoglie i processi uccisi. La pulizia è attiva solo nell'immagine (WORKER_ISOLATED=1): avviato a mano il worker non uccide i processi dello sviluppatore. 18 test in worker/tests/test_scratch.py, passati sia come root sia come utente non privilegiato; quattro mutazioni del codice fanno fallire i test. Limiti residui: non è l'isolamento di un container per job (la memoria del processo worker e ciò che gli analizzatori possono raggiungere fuori da /tmp e dai loro processi non vengono azzerati); non provato in un container reale con `init: true`, read-only e senza capability: provalo in staging con due scansioni di fila.
+- **Fix commit:** 63aae6d (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-010 · Low · Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda

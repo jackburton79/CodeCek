@@ -567,8 +567,8 @@
       "impact": "Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.",
       "fix": "Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -579,8 +579,8 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "Dopo ogni job il worker uccide con SIGKILL tutti gli altri processi del suo utente (anche quelli usciti dalla sessione) e svuota /tmp senza seguire i symlink, comprese le directory create senza permessi; se non ci riesce esce e il container riparte con un tmpfs vuoto, invece di scansionare il job successivo. Il container ha un init come PID 1 che raccoglie i processi uccisi. La pulizia è attiva solo nell'immagine (WORKER_ISOLATED=1): avviato a mano il worker non uccide i processi dello sviluppatore. 18 test in worker/tests/test_scratch.py, passati sia come root sia come utente non privilegiato; quattro mutazioni del codice fanno fallire i test. Limiti residui: non è l'isolamento di un container per job (la memoria del processo worker e ciò che gli analizzatori possono raggiungere fuori da /tmp e dai loro processi non vengono azzerati); non provato in un container reale con `init: true`, read-only e senza capability: provalo in staging con due scansioni di fila.",
+      "fixCommit": "63aae6d",
       "verification": null,
       "secret": null,
       "falsePositive": null,
