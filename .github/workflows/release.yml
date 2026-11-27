@@ -12,8 +12,10 @@ permissions: {}
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    # A called workflow cannot get more than its caller grants: keep in step with ci.yml.
     permissions:
       contents: read
+      pull-requests: read
 
   build:
     needs: ci
