@@ -47,8 +47,8 @@ COMMON='-@all +ping'
   # Nobody can use the default user.
   echo "user default off"
 
-  # api: sessions, rate limits, per-user lists, enqueueing and reading results.
-  echo "user api on #$(hash "$REDIS_API_PASSWORD") ~session:* ~rl:* ~user:* ~analysis:* $COMMON" \
+  # api: sessions, sign-in state, rate limits, per-user lists, enqueueing and reading results.
+  echo "user api on #$(hash "$REDIS_API_PASSWORD") ~session:* ~rl:* ~user:* ~oauth:* ~analysis:* $COMMON" \
     "+hset +hget +hgetall +expire +incrby +multi +exec +del +zadd +zrange +zrevrange +zrem +zremrangebyrank +get +rpush +llen"
 
   # fetcher: pops jobs and cleanup requests, updates the job status, queues scans.

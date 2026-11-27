@@ -15,11 +15,12 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
 from app import db
+from app.auth_routes import clear_cookie
+from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
-from app.security import dummy_hash, sha256_hex, verify_password
-from app.sessions import create_session, destroy_session, load_session
-from app.settings import SESSION_TTL_SECONDS, cookie_name, cookie_secure
+from app.sessions import destroy_session, load_session
+from app.settings import cookie_name
 
 QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
@@ -30,9 +31,6 @@ SEVERITIES = ("high", "medium", "low")
 PAGE_SIZES = (10, 25, 50, 100)
 DEFAULT_PAGE_SIZE = 25
 MAX_LISTED = 50
-LOGIN_IP_LIMIT = 20  # failed logins per client address in the window
-LOGIN_EMAIL_LIMIT = 5  # failed logins per account in the window
-LOGIN_WINDOW_SECONDS = 900
 # Capacity limits (SEC-010): one worker processes jobs in sequence, so a few accepted jobs
 # per owner and a short global queue keep one user from starving the others.
 MAX_ACTIVE_PER_USER = 2  # analyses queued or running at the same time
@@ -53,6 +51,9 @@ def current_session(request: Request, r: redis.Redis = Depends(get_redis)) -> di
     sess = load_session(r, token) if token else None
     if sess is None:
         raise NotAuthenticatedError
+    if db.is_blocked(int(sess["gid"])):  # blocked after signing in: the session ends here
+        destroy_session(r, token)
+        raise NotAuthenticatedError
     sess["token"] = token
     return sess
 
@@ -60,19 +61,6 @@ def current_session(request: Request, r: redis.Redis = Depends(get_redis)) -> di
 def _check_csrf(sess: dict[str, str], token: str) -> None:
     if not hmac.compare_digest(sess["csrf"], token):
         raise HTTPException(status_code=403, detail="invalid CSRF token")
-
-
-def _hit(r: redis.Redis, key: str, window_seconds: int, delta: int = 1) -> int:
-    """Count one event. INCR and EXPIRE run in one transaction and the expiry is set only on
-    the first hit, so a counter can never be left without a TTL (a permanent lockout)."""
-    pipe = r.pipeline()
-    pipe.incrby(key, delta)
-    pipe.expire(key, window_seconds, nx=True)
-    return int(pipe.execute()[0])
-
-
-def _allow(r: redis.Redis, key: str, limit: int, window_seconds: int) -> bool:
-    return _hit(r, key, window_seconds) <= limit
 
 
 def _load_owned(r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str]) -> dict[str, str]:
@@ -138,54 +126,6 @@ def _dashboard(
     return response
 
 
-@router.get("/login")
-def login_form(request: Request) -> Response:
-    return templates.TemplateResponse(request, "login.html", {"error": None})
-
-
-@router.post("/login")
-def login(
-    request: Request,
-    email: str = Form(max_length=254),
-    password: str = Form(max_length=1024),
-    r: redis.Redis = Depends(get_redis),
-) -> Response:
-    email = email.strip().lower()
-    ip = request.client.host if request.client else "unknown"
-    ip_key = f"rl:login:ip:{ip}"
-    email_key = f"rl:login:email:{sha256_hex(email)}"
-    if not (
-        _allow(r, ip_key, LOGIN_IP_LIMIT, LOGIN_WINDOW_SECONDS)
-        and _allow(r, email_key, LOGIN_EMAIL_LIMIT, LOGIN_WINDOW_SECONDS)
-    ):
-        return templates.TemplateResponse(
-            request, "login.html", {"error": "Troppi tentativi. Riprova tra qualche minuto."}, 429
-        )
-    user = db.get_user_by_email(email)
-    # Always run one scrypt verification so timing does not reveal valid emails.
-    valid = verify_password(password, user["password_hash"] if user else dummy_hash())
-    if user is None or not valid:
-        return templates.TemplateResponse(
-            request, "login.html", {"error": "Credenziali non valide."}, 401
-        )
-    # Only failed attempts use up the budget: give back this one so that many legitimate users
-    # behind the same address do not lock each other out.
-    _hit(r, ip_key, LOGIN_WINDOW_SECONDS, delta=-1)
-    r.delete(email_key)
-    token = create_session(r, user["id"], user["email"])
-    response = RedirectResponse("/", status_code=303)
-    response.set_cookie(
-        cookie_name(),
-        token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        secure=cookie_secure(),
-        samesite="lax",
-        path="/",
-    )
-    return response
-
-
 @router.post("/logout")
 def logout(
     csrf_token: str = Form(max_length=200),
@@ -195,7 +135,7 @@ def logout(
     _check_csrf(sess, csrf_token)
     destroy_session(r, sess["token"])
     response = RedirectResponse("/login", status_code=303)
-    response.delete_cookie(cookie_name(), path="/")
+    clear_cookie(response, cookie_name())
     return response
 
 
@@ -243,7 +183,7 @@ def create_analysis(
             status_code=503,
             retry_after=120,
         )
-    if not _allow(r, f"rl:submit:{sess['uid']}", 10, 3600):
+    if not allow(r, f"rl:submit:{sess['uid']}", 10, 3600):
         return _dashboard(
             request, r, sess, error="Limite di 10 analisi all'ora raggiunto.", status_code=429
         )

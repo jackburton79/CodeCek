@@ -14,8 +14,9 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 
 from app import db
+from app.auth_routes import router as auth_router
 from app.limits import BodySizeLimitMiddleware
-from app.settings import cookie_secure
+from app.settings import cookie_secure, validate_auth_settings
 from app.web import NotAuthenticatedError, router
 
 _CSP = (
@@ -27,12 +28,14 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    validate_auth_settings()  # refuses to start with a login that is open or half configured
     db.init_db()
     yield
 
 
 app = FastAPI(title="CodeCheck", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+app.include_router(auth_router)
 app.include_router(router)
 # Oversized bodies are refused before any route or form parsing (SEC-004).
 app.add_middleware(BodySizeLimitMiddleware)

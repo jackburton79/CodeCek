@@ -26,12 +26,25 @@ REDIS_API_PASSWORD=<random>
 REDIS_FETCHER_PASSWORD=<random>
 REDIS_WORKER_PASSWORD=<random>
 WORKER_CPUS=1.0          # number of CPUs of the VM (check with `nproc`), at most
+PUBLIC_URL=https://<your-host>   # exact public origin, no trailing slash
+GITHUB_CLIENT_ID=<oauth app client id>
+GITHUB_CLIENT_SECRET=<oauth app client secret>
 COOKIE_SECURE=false      # only while serving plain HTTP; set true (or remove) once behind TLS
 EOF
 sudo chmod 600 /opt/codecheck/.env
 ```
 
-Generate the passwords with `openssl rand -base64 32 | tr -d '/+='`. Create the first user with the `manage` command described in the README.
+Generate the passwords with `openssl rand -base64 32 | tr -d '/+='`. Sign-in is GitHub only. Create an OAuth App (GitHub → Settings → Developers settings → OAuth Apps) with callback URL `<PUBLIC_URL>/auth/github/callback`, and put its client id and secret in `.env`. Anyone with a GitHub account can sign in; the app asks for no scopes (public identity only). Block an account with `manage block <login>`. After upgrading from the password version run `manage drop-legacy-users` once to delete the old `users` table.
+
+The upgrade adds the `egress-proxy-auth` service: reinstall `deploy/deploy.sh` on the VM (step 2) so it is included in the update.
+
+The API reaches GitHub only through `egress-proxy-auth` (allowlist `github.com`, `api.github.com`), but the `edge` network that publishes the port is a normal bridge, so the API container is not otherwise blocked from the internet. Add a host rule to close that (adapt the subnet if you changed it):
+
+```bash
+sudo iptables -I DOCKER-USER -s 172.30.0.0/24 -m conntrack --ctstate NEW -j DROP
+```
+
+Verify it on the VM (`docker compose exec api python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"` must fail) before relying on it; the repository cannot enforce it.
 
 SSH key (generate it on your machine, not on the VM):
 

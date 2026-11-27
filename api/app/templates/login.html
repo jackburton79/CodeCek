@@ -3,9 +3,14 @@
 {% block content %}
 <h1>Accedi</h1>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<form class="stack" method="post" action="/login">
-  <label>Email<br><input type="email" name="email" required maxlength="254" autocomplete="username" autofocus></label>
-  <label>Password<br><input type="password" name="password" required maxlength="1024" autocomplete="current-password"></label>
-  <button type="submit">Accedi</button>
+{% if mode == "github" %}
+<p>L'accesso avviene con il tuo account GitHub. CodeCheck legge solo il nome utente pubblico e non chiede permessi sui tuoi repository.</p>
+<p><a class="button" href="/auth/github/login">Accedi con GitHub</a></p>
+{% else %}
+<p class="muted">Modalità sviluppo: nessuna password e nessun GitHub. Non usare in produzione.</p>
+<form class="stack" method="post" action="/auth/dev/login">
+  <label>Utente di prova<br><input type="text" name="login" value="dev-user" required maxlength="30" pattern="dev-[a-z0-9]{1,20}"></label>
+  <button type="submit">Entra come utente di prova</button>
 </form>
+{% endif %}
 {% endblock %}

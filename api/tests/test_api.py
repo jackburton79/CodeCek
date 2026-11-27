@@ -1,54 +1,24 @@
 import json
 import time
 
-import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, web
+from app import web
 from app.main import app
 from app.redis_client import get_redis
-from app.security import hash_password, verify_password
 
-PASSWORD = "correct horse battery"
 ORIGIN = {"Origin": "http://testserver"}
 
 
-@pytest.fixture
-def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "test.db"))
-    monkeypatch.setenv("COOKIE_SECURE", "false")
-    db.init_db()
-    fake = fakeredis.FakeRedis(decode_responses=True)
-    app.dependency_overrides[get_redis] = lambda: fake
-    yield fake
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def client(env):
-    return TestClient(app, follow_redirects=False)
-
-
-def _add_user(email="a@example.com"):
-    return db.create_user(email, hash_password(PASSWORD))
-
-
-def _login(client, email="a@example.com", password=PASSWORD):
-    return client.post("/login", data={"email": email, "password": password}, headers=ORIGIN)
+def _login(client, name="dev-a"):
+    return client.post("/auth/dev/login", data={"login": name}, headers=ORIGIN)
 
 
 def _csrf(env):
     keys = env.keys("session:*")
     assert len(keys) == 1
     return env.hget(keys[0], "csrf")
-
-
-def test_password_hashing():
-    stored = hash_password("s3cret-passphrase")
-    assert verify_password("s3cret-passphrase", stored)
-    assert not verify_password("wrong", stored)
-    assert not verify_password("x", "garbage")
 
 
 def test_health(client):
@@ -73,46 +43,7 @@ def test_api_requires_login_with_401(client):
     assert res.status_code == 401
 
 
-def test_login_success_and_logout(client, env):
-    _add_user()
-    res = _login(client)
-    assert res.status_code == 303
-    assert "httponly" in res.headers["set-cookie"].lower()
-    assert client.get("/").status_code == 200
-    out = client.post("/logout", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
-    assert out.status_code == 303
-    assert client.get("/").status_code == 303
-
-
-def test_login_wrong_password_and_unknown_user(client):
-    _add_user()
-    assert _login(client, password="nope nope nope").status_code == 401
-    assert _login(client, email="ghost@example.com").status_code == 401
-
-
-def test_login_is_rate_limited(client):
-    _add_user()
-    codes = [_login(client, password="bad bad bad bad").status_code for _ in range(6)]
-    assert codes[:5] == [401] * 5
-    assert codes[5] == 429
-
-
-def test_cross_origin_post_is_rejected(client):
-    _add_user()
-    res = client.post(
-        "/login",
-        data={"email": "a@example.com", "password": PASSWORD},
-        headers={"Origin": "https://evil.example"},
-    )
-    assert res.status_code == 403
-
-
-def test_post_without_origin_is_rejected(client):
-    assert client.post("/login", data={"email": "a", "password": "b"}).status_code == 403
-
-
 def test_create_analysis_enqueues_job(client, env):
-    _add_user()
     _login(client)
     res = client.post(
         "/analyses",
@@ -127,7 +58,6 @@ def test_create_analysis_enqueues_job(client, env):
 
 
 def test_create_analysis_needs_valid_csrf(client, env):
-    _add_user()
     _login(client)
     res = client.post(
         "/analyses",
@@ -152,7 +82,6 @@ def test_create_analysis_needs_valid_csrf(client, env):
     ],
 )
 def test_rejects_unsafe_urls(client, env, url):
-    _add_user()
     _login(client)
     res = client.post("/analyses", data={"repo_url": url, "csrf_token": _csrf(env)}, headers=ORIGIN)
     assert res.status_code == 422
@@ -160,9 +89,7 @@ def test_rejects_unsafe_urls(client, env, url):
 
 
 def test_users_cannot_see_each_others_analyses(client, env):
-    _add_user("a@example.com")
-    _add_user("b@example.com")
-    _login(client, "a@example.com")
+    _login(client, "dev-a")
     res = client.post(
         "/analyses",
         data={"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf(env)},
@@ -170,13 +97,12 @@ def test_users_cannot_see_each_others_analyses(client, env):
     )
     path = res.headers["location"]
     other = TestClient(app, follow_redirects=False)
-    assert _login(other, "b@example.com").status_code == 303
+    assert _login(other, "dev-b").status_code == 303
     assert other.get(path).status_code == 404
     assert other.get("/api" + path).status_code == 404
 
 
 def test_findings_are_shown_and_filterable(client, env):
-    _add_user()
     _login(client)
     res = client.post(
         "/analyses",
@@ -209,7 +135,6 @@ def test_findings_are_shown_and_filterable(client, env):
 
 
 def _completed_with(client, env, count):
-    _add_user()
     _login(client)
     res = client.post(
         "/analyses",
@@ -266,7 +191,6 @@ def _create(client, env):
 
 
 def test_delete_finished_analysis(client, env):
-    _add_user()
     _login(client)
     job_id = _create(client, env)
     env.hset(f"analysis:{job_id}", "status", "completed")
@@ -278,7 +202,6 @@ def test_delete_finished_analysis(client, env):
 
 
 def test_cannot_delete_running_analysis(client, env):
-    _add_user()
     _login(client)
     job_id = _create(client, env)
     res = client.post(f"/analyses/{job_id}/delete", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
@@ -287,16 +210,14 @@ def test_cannot_delete_running_analysis(client, env):
 
 
 def test_delete_requires_csrf_and_ownership(client, env):
-    _add_user("a@example.com")
-    _add_user("b@example.com")
-    _login(client, "a@example.com")
+    _login(client, "dev-a")
     job_id = _create(client, env)
     env.hset(f"analysis:{job_id}", "status", "completed")
     bad = client.post(f"/analyses/{job_id}/delete", data={"csrf_token": "wrong"}, headers=ORIGIN)
     assert bad.status_code == 403
     other = TestClient(app, follow_redirects=False)
-    _login(other, "b@example.com")
-    sess_keys = [k for k in env.keys("session:*") if env.hget(k, "email") == "b@example.com"]
+    _login(other, "dev-b")
+    sess_keys = [k for k in env.keys("session:*") if env.hget(k, "login") == "dev-b"]
     token = env.hget(sess_keys[0], "csrf")
     res = other.post(f"/analyses/{job_id}/delete", data={"csrf_token": token}, headers=ORIGIN)
     assert res.status_code == 404
@@ -304,7 +225,6 @@ def test_delete_requires_csrf_and_ownership(client, env):
 
 
 def test_clear_finished_keeps_active(client, env):
-    _add_user()
     _login(client)
     done, active = _create(client, env), _create(client, env)
     env.hset(f"analysis:{done}", "status", "failed")
@@ -315,7 +235,6 @@ def test_clear_finished_keeps_active(client, env):
 
 
 def test_codeberg_urls_are_accepted(client, env):
-    _add_user()
     _login(client)
     res = client.post(
         "/analyses",
@@ -340,32 +259,6 @@ def test_redis_client_uses_the_service_credentials(monkeypatch):
         get_redis.cache_clear()
 
 
-def test_successful_logins_do_not_use_up_the_ip_budget(client, monkeypatch):
-    # Many legitimate users can share one address (SEC-003): only failures count.
-    monkeypatch.setattr(web, "LOGIN_IP_LIMIT", 3)
-    _add_user()
-    assert [_login(client).status_code for _ in range(6)] == [303] * 6
-
-
-def test_failed_logins_from_one_address_are_limited(client, monkeypatch):
-    monkeypatch.setattr(web, "LOGIN_IP_LIMIT", 3)
-    monkeypatch.setattr(web, "LOGIN_EMAIL_LIMIT", 100)
-    _add_user()
-    codes = [
-        _login(client, email=f"user{i}@example.com", password="bad bad bad bad").status_code
-        for i in range(5)
-    ]
-    assert codes == [401, 401, 401, 429, 429]
-
-
-def test_rate_limit_counters_always_expire(client, env):
-    _add_user()
-    _login(client, password="bad bad bad bad")
-    keys = env.keys("rl:login:*")
-    assert len(keys) == 2
-    assert all(0 < env.ttl(key) <= web.LOGIN_WINDOW_SECONDS for key in keys)
-
-
 # --- SEC-010: capacity limits --------------------------------------------------------------------
 
 
@@ -378,7 +271,6 @@ def _post_analysis(client, env):
 
 
 def test_user_cannot_have_more_than_two_active_analyses(client, env):
-    _add_user()
     _login(client)
     assert _post_analysis(client, env).status_code == 303
     assert _post_analysis(client, env).status_code == 303
@@ -391,7 +283,6 @@ def test_user_cannot_have_more_than_two_active_analyses(client, env):
 
 
 def test_finished_analysis_frees_a_slot(client, env):
-    _add_user()
     _login(client)
     first = _create(client, env)
     _create(client, env)
@@ -401,7 +292,6 @@ def test_finished_analysis_frees_a_slot(client, env):
 
 
 def test_stuck_jobs_do_not_block_the_user_forever(client, env):
-    _add_user()
     _login(client)
     ids = [_create(client, env), _create(client, env)]
     assert _post_analysis(client, env).status_code == 429
@@ -413,7 +303,6 @@ def test_stuck_jobs_do_not_block_the_user_forever(client, env):
 
 def test_global_queue_limit(client, env, monkeypatch):
     monkeypatch.setattr(web, "MAX_QUEUED_TOTAL", 3)
-    _add_user()
     _login(client)
     env.rpush("analysis:jobs", "{}")  # someone else's jobs
     env.rpush("analysis:scan", "{}")
@@ -422,3 +311,44 @@ def test_global_queue_limit(client, env, monkeypatch):
     assert res.status_code == 503
     assert res.headers["retry-after"] == "120"
     assert env.llen("analysis:jobs") == 2  # nothing was added by the refused request
+
+
+# --- sign-in with the fake development login ------------------------------------------------------
+
+
+def test_login_and_logout(client, env):
+    res = _login(client)
+    assert res.status_code == 303
+    assert "httponly" in res.headers["set-cookie"].lower()
+    assert client.get("/").status_code == 200
+    out = client.post("/logout", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
+    assert out.status_code == 303
+    assert client.get("/").status_code == 303
+
+
+def test_cross_origin_post_is_rejected(client):
+    res = client.post(
+        "/auth/dev/login", data={"login": "dev-a"}, headers={"Origin": "https://evil.example"}
+    )
+    assert res.status_code == 403
+
+
+def test_post_without_origin_is_rejected(client):
+    assert client.post("/auth/dev/login", data={"login": "dev-a"}).status_code == 403
+
+
+@pytest.mark.parametrize("name", ["admin", "dev-", "dev-UPPER!", "dev-" + "x" * 30, "octocat", ""])
+def test_dev_login_accepts_only_dev_names(client, env, name):
+    res = _login(client, name)
+    assert res.status_code in (422, 400)
+    assert not env.keys("session:*")
+
+
+def test_dev_users_are_separate_accounts(client, env):
+    _login(client, "dev-a")
+    other = TestClient(app, follow_redirects=False)
+    _login(other, "dev-b")
+    logins = sorted(env.hget(k, "login") for k in env.keys("session:*"))
+    assert logins == ["dev-a", "dev-b"]
+    assert len({env.hget(k, "uid") for k in env.keys("session:*")}) == 2
+    assert all(int(env.hget(k, "gid")) < 0 for k in env.keys("session:*"))  # never a GitHub id

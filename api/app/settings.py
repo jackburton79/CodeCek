@@ -1,6 +1,16 @@
 """Runtime settings, read from the environment at call time."""
 
 import os
+from urllib.parse import urlparse
+
+from app.github_oauth import GitHubConfig
+
+AUTH_MODES = ("github", "dev")
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class SettingsError(RuntimeError):
+    """The configuration is unsafe or incomplete: the app must not start."""
 
 
 def cookie_secure() -> bool:
@@ -13,4 +23,58 @@ def cookie_name() -> str:
     return "__Host-session" if cookie_secure() else "session"
 
 
+def oauth_cookie_name() -> str:
+    return "__Host-oauth-state" if cookie_secure() else "oauth-state"
+
+
+def auth_mode() -> str:
+    """ "github" (the default, and the only mode used in production) or "dev".
+
+    "dev" signs anyone in as a fake user with no password: it exists for local work only and is
+    enabled by docker-compose.dev.yml, which the production deployment does not include.
+    """
+    mode = os.environ.get("AUTH_MODE", "github").lower()
+    if mode not in AUTH_MODES:
+        raise SettingsError(f"AUTH_MODE must be one of {AUTH_MODES}")
+    return mode
+
+
+def public_url() -> str:
+    return os.environ.get("PUBLIC_URL", "").rstrip("/")
+
+
+def _is_local(url: str) -> bool:
+    return (urlparse(url).hostname or "") in _LOCAL_HOSTS
+
+
+def github_config() -> GitHubConfig:
+    client_id = os.environ.get("GITHUB_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("GITHUB_CLIENT_SECRET", "").strip()
+    return GitHubConfig(client_id, client_secret, f"{public_url()}/auth/github/callback")
+
+
+def egress_proxy() -> str | None:
+    return os.environ.get("EGRESS_PROXY") or None
+
+
+def validate_auth_settings() -> None:
+    """Refuse to start with a configuration that would leave the login open or broken."""
+    mode = auth_mode()
+    url = public_url()
+    if mode == "dev":
+        # A fake login must never be reachable from a real address.
+        if url and not _is_local(url):
+            raise SettingsError("AUTH_MODE=dev is only allowed with a local PUBLIC_URL")
+        return
+    config = github_config()
+    if not config.client_id or not config.client_secret or not url:
+        raise SettingsError("GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and PUBLIC_URL are required")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and _is_local(url)):
+        raise SettingsError("PUBLIC_URL must be https (http is allowed only for localhost)")
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username:
+        raise SettingsError("PUBLIC_URL must be a bare origin such as https://codecheck.example")
+
+
 SESSION_TTL_SECONDS = 8 * 3600
+OAUTH_STATE_TTL_SECONDS = 600

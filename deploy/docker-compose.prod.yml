@@ -11,3 +11,5 @@ services:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-worker:${TAG:?}
   egress-proxy:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-egress-proxy:${TAG:?}
+  egress-proxy-auth:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-egress-proxy:${TAG:?}

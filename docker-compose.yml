@@ -19,15 +19,23 @@ services:
       REDIS_PASSWORD: ${REDIS_API_PASSWORD:?set REDIS_API_PASSWORD in .env}
       DB_PATH: /data/codecheck.db
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # Sign in with GitHub. Fixed here on purpose: the fake development login is switched on only
+      # by docker-compose.dev.yml, never by a value in .env.
+      AUTH_MODE: github
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      # GitHub is reached only through this allowlisting proxy (github.com, api.github.com).
+      EGRESS_PROXY: http://egress-proxy-auth:3128
       # Only this address (the reverse proxy, as the container sees it) may set X-Forwarded-For.
       # It is the gateway of the fixed `edge` subnet below, which is what a proxy on the host
       # looks like to the container. Never set it to "*".
       FORWARDED_ALLOW_IPS: ${TRUSTED_PROXY_IPS:-172.30.0.1}
     volumes:
-      - appdata:/data # user accounts (SQLite)
+      - appdata:/data # GitHub accounts that signed in (SQLite)
     ports:
       - "127.0.0.1:8000:8000" # bound to localhost only; put a TLS reverse proxy in front
-    networks: [edge, backend]
+    networks: [edge, backend, auth]
     depends_on:
       redis: {condition: service_healthy}
     mem_limit: 512m
@@ -63,6 +71,21 @@ services:
       timeout: 3s
       retries: 5
     networks: [fetch, egress]
+    mem_limit: 128m
+
+  # The same image, for the API: GitHub sign-in needs github.com (token) and api.github.com (user).
+  # A separate instance keeps the fetcher, which handles untrusted code, from getting these hosts.
+  egress-proxy-auth:
+    <<: *hardened
+    build: ./egress-proxy
+    environment:
+      EGRESS_ALLOWED_HOSTS: github.com,api.github.com
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [auth, egress]
     mem_limit: 128m
 
   # Runs Semgrep on untrusted code: no internet, workspace mounted read-only.
@@ -120,5 +143,7 @@ networks:
   egress: {}
   fetch:
     internal: true # fetcher <-> egress-proxy only: no route to the internet
+  auth:
+    internal: true # api <-> egress-proxy-auth only
   backend:
     internal: true # containers here cannot reach the internet
