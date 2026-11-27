@@ -32,6 +32,16 @@ def test_security_headers(client):
     assert res.headers["cache-control"] == "no-store"
 
 
+def test_version_is_shown_next_to_the_app_name(client, monkeypatch):
+    monkeypatch.setenv("APP_VERSION", "v1.2.3")
+    assert "v1.2.3" in client.get("/login").text
+    monkeypatch.setenv("APP_VERSION", "<b>x</b>")  # not a plausible version: ignored
+    page = client.get("/login").text
+    assert "<b>x</b>" not in page and "dev" in page
+    monkeypatch.delenv("APP_VERSION")
+    assert "dev" in client.get("/login").text
+
+
 def test_dashboard_requires_login(client):
     res = client.get("/")
     assert res.status_code == 303

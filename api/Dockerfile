@@ -15,6 +15,9 @@ COPY --from=builder /venv /venv
 RUN /usr/local/bin/python -m pip uninstall -y pip setuptools wheel
 WORKDIR /srv
 COPY app ./app
+# Shown in the web UI; the release workflow passes the tag (for example v1.2.3).
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \

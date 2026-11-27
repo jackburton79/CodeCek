@@ -21,6 +21,7 @@ from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
 from app.sessions import destroy_session, load_session
 from app.settings import cookie_name
+from app.version import app_version
 
 QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
@@ -39,6 +40,7 @@ MAX_QUEUED_TOTAL = 20  # jobs waiting for the fetcher or the worker, all users t
 ACTIVE_MAX_AGE_SECONDS = 3600
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+templates.env.globals["app_version"] = app_version
 router = APIRouter()
 
 
