@@ -127,8 +127,11 @@ def test_non_ascii_state_is_a_400_not_a_crash(client, github, env, bad):
     _, query = _start(client)
     res = client.get("/auth/github/callback", params={"code": "c", "state": bad})
     assert res.status_code == 400
-    attacker = TestClient(app, follow_redirects=False, cookies={"oauth-state": bad})
-    res = attacker.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    # httpx cannot put a non-ASCII value in its cookie jar, so the Cookie header goes out as bytes.
+    cookie = {"Cookie": f"oauth-state={bad}".encode()}
+    res = client.get(
+        "/auth/github/callback", params={"code": "c", "state": query["state"]}, headers=cookie
+    )
     assert res.status_code == 400
     assert not _sessions(env) and not github.requests
 
