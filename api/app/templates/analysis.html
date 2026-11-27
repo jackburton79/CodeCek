@@ -1,101 +1,127 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, status_pill, donut, finding_row %}
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block title %}Scan · CodeCheck{% endblock %}
 {% block content %}
-<p><a href="/">&larr; All analyses</a></p>
-<h1>{{ data.repo_url }}</h1>
-<p><a href="/projects/{{ project_id(data.repo_url) }}">All scans of this repository</a></p>
-<p>Status: <strong>{{ data.status }}</strong>{% if refresh %} <span class="muted">(this page refreshes by itself)</span>{% endif %}</p>
+{% set pid = project_id(data.repo_url) %}
+<div class="page-head">
+  <div>
+    <a class="back" href="/">&larr; All scans</a>
+    <h1 class="repo">{{ data.repo_url | replace("https://", "") }}</h1>
+    <div class="meta">
+      {{ status_pill(data.status) }}
+      <span>started {{ data.created | utc }}</span>
+      {% if data.files_supported is defined and data.status == "completed" %}<span>{{ data.files_supported }} of {{ data.files_total }} files covered by the rules</span>{% endif %}
+      {% if refresh %}<span>this page refreshes by itself</span>{% endif %}
+    </div>
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="/projects/{{ pid }}">All scans of this repository</a>
+    {% if data.status in ("completed", "failed") %}
+    <form method="post" action="/projects/{{ pid }}/rescan">
+      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+      <button type="submit">{{ icon("rescan", 16) }} Rescan</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
 {% if progress %}
-<div class="progress" role="status">
+<div class="card progress" role="status">
   <span class="spinner{{ '' if progress.alive or progress.waiting else ' stopped' }}" aria-hidden="true"></span>
   <div>
     <strong>{{ progress.label }}</strong>{% if progress.step %} <span class="muted">({{ progress.step }})</span>{% endif %}
-    <div class="muted">
+    <div class="muted small">
       {% if progress.detail %}{{ progress.detail }} &middot; {% endif %}
       this step {{ progress.stage_elapsed }} &middot; total {{ progress.total_elapsed }}
       {% if progress.last_signal %}&middot; last signal {{ progress.last_signal }} ago{% endif %}
     </div>
     {% if progress.stalled %}
-    <p class="error" role="alert">No signal for {{ progress.last_signal }}: the service may be stuck or restarting. If this does not change, the scan will not finish.</p>
+    <p class="alert error" role="alert">No signal for {{ progress.last_signal }}: the service may be stuck or restarting. If this does not change, the scan will not finish.</p>
     {% endif %}
   </div>
 </div>
 {% endif %}
 
 {% if data.status == "failed" %}
-  <p class="error">Scan failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
+  <p class="alert error" role="alert">Scan failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
 {% elif data.status == "completed" %}
-  {% if data.files_supported is defined %}
-    <p class="muted">
-      Files covered by the rules: {{ data.files_supported }} of {{ data.files_total }}
-      {%- if languages %} ({% for n, c in languages %}{{ n }}: {{ c }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}.
-      {% if unsupported %}Extensions not analyzed: {% for n, c in unsupported %}{{ n }} ({{ c }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
-    </p>
-    {% if data.warnings %}
-    <p class="error" role="alert">Some analyzers did not complete: {{ data.warnings }}. The results are partial.</p>
-    {% endif %}
-    {% if data.files_supported == "0" %}
-    <p class="error" role="alert">No file is in a language covered by the current rules (Python, JavaScript/TypeScript, C/C++, private keys). Zero issues here does not mean the code is safe.</p>
-    {% endif %}
+  {% if data.warnings %}
+  <p class="alert warn" role="alert">Some analyzers did not complete: {{ data.warnings }}. The results are partial.</p>
   {% endif %}
-  <div class="summary">
-    <span><span class="badge high">High</span> {{ data.findings_high }}</span>
-    <span><span class="badge medium">Medium</span> {{ data.findings_medium }}</span>
-    <span><span class="badge low">Low</span> {{ data.findings_low }}</span>
-  </div>
-  <p class="filters">
-    <a href="{{ filter_urls[None] }}" class="{{ 'active' if not severity }}">All</a>
-    <a href="{{ filter_urls['high'] }}" class="{{ 'active' if severity == 'high' }}">High</a>
-    <a href="{{ filter_urls['medium'] }}" class="{{ 'active' if severity == 'medium' }}">Medium</a>
-    <a href="{{ filter_urls['low'] }}" class="{{ 'active' if severity == 'low' }}">Low</a>
-  </p>
-  {% if findings %}
-  <p class="muted">Rows {{ first_shown }}–{{ last_shown }} of {{ total }}</p>
-  <table>
-    <thead><tr><th class="nowrap">Severity</th><th>Rule</th><th>Location</th><th>CWE</th><th>Message</th></tr></thead>
-    <tbody>
-    {% for f in findings %}
-      <tr>
-        <td class="nowrap"><span class="badge {{ f.severity }}">{{ f.severity }}</span></td>
-        <td>{{ f.rule }}</td>
-        <td>{{ f.file }}:{{ f.line }}</td>
-        <td class="nowrap">{{ f.cwe or "" }}</td>
-        <td>{{ f.message }}</td>
-      </tr>
+  {% if data.files_supported == "0" %}
+  <p class="alert error" role="alert">No file is in a language covered by the current rules (Python, JavaScript/TypeScript, C/C++, private keys). Zero issues here does not mean the code is safe.</p>
+  {% endif %}
+
+  <section class="grid" aria-label="Issues by severity">
+    <div class="card stat donut">
+      {{ donut(data.findings_high, data.findings_medium, data.findings_low) }}
+      <div><div class="label">Total issues</div><div class="hint">select a severity to filter</div></div>
+    </div>
+    {% for sev, hint in (("high", "fix before release"), ("medium", "review"), ("low", "hygiene")) %}
+    <a class="card stat sev{{ ' current' if severity == sev }}" href="{{ filter_urls[sev] }}"{% if severity == sev %} aria-current="true"{% endif %}>
+      <div class="tag t-{{ sev }}">{{ sev }}</div>
+      <div class="value">{{ data["findings_" ~ sev] }}</div>
+      <div class="hint">{{ hint }}</div>
+    </a>
     {% endfor %}
-    </tbody>
-  </table>
-  <div class="pager">
-    <form method="get" action="/analyses/{{ job_id }}" class="pagesize">
-      {% if severity %}<input type="hidden" name="severity" value="{{ severity }}">{% endif %}
-      <label>Rows per page
-        <select name="per_page">
-          {% for n in page_sizes %}<option value="{{ n }}"{{ ' selected' if n == per_page }}>{{ n }}</option>{% endfor %}
-        </select>
-      </label>
-      <button type="submit">Apply</button>
-    </form>
-    {% if pages > 1 %}
-    <nav class="pages" aria-label="Pages">
-      {% if prev_url %}<a href="{{ prev_url }}" rel="prev">&larr; Previous</a>{% endif %}
-      {% for label, url in page_links %}
-        {% if url is none %}<span class="muted">{{ label }}</span>
-        {% elif label == page|string %}<strong aria-current="page">{{ label }}</strong>
-        {% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}
-      {% endfor %}
-      {% if next_url %}<a href="{{ next_url }}" rel="next">Next &rarr;</a>{% endif %}
-    </nav>
-    {% endif %}
-  </div>
-  {% else %}
-  <p class="muted">No issues found with this filter.</p>
+  </section>
+
+  {% if languages or unsupported %}
+  <section class="card pad coverage">
+    <div class="section-head small"><span class="muted">Files by language covered by the rules</span>
+      {% if unsupported %}<span class="muted">Not analyzed: {% for n, c in unsupported %}{{ n }} ({{ c }}){% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+    </div>
+    {% if languages %}<div class="chips">{% for n, c in languages %}<span class="chip">{{ n }} <b>{{ c }}</b></span>{% endfor %}</div>{% endif %}
+  </section>
   {% endif %}
+
+  <section class="stack">
+    <div class="section-head">
+      <nav class="segmented" aria-label="Filter by severity">
+        <a href="{{ filter_urls[None] }}" class="{{ 'active' if not severity }}">All</a>
+        <a href="{{ filter_urls['high'] }}" class="{{ 'active' if severity == 'high' }}">High</a>
+        <a href="{{ filter_urls['medium'] }}" class="{{ 'active' if severity == 'medium' }}">Medium</a>
+        <a href="{{ filter_urls['low'] }}" class="{{ 'active' if severity == 'low' }}">Low</a>
+      </nav>
+      {% if findings %}<span class="muted small">Rows {{ first_shown }}–{{ last_shown }} of {{ total }}</span>{% endif %}
+    </div>
+    {% if findings %}
+    <div class="card">
+      {% for f in findings %}{{ finding_row(f) }}{% endfor %}
+    </div>
+    <div class="pager">
+      <form method="get" action="/analyses/{{ job_id }}" class="pagesize">
+        {% if severity %}<input type="hidden" name="severity" value="{{ severity }}">{% endif %}
+        <label>Rows per page
+          <select name="per_page">
+            {% for n in page_sizes %}<option value="{{ n }}"{{ ' selected' if n == per_page }}>{{ n }}</option>{% endfor %}
+          </select>
+        </label>
+        <button class="secondary" type="submit">Apply</button>
+      </form>
+      {% if pages > 1 %}
+      <nav class="pages" aria-label="Pages">
+        {% if prev_url %}<a href="{{ prev_url }}" rel="prev">&larr; Previous</a>{% endif %}
+        {% for label, url in page_links %}
+          {% if url is none %}<span class="muted">{{ label }}</span>
+          {% elif label == page|string %}<strong aria-current="page">{{ label }}</strong>
+          {% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}
+        {% endfor %}
+        {% if next_url %}<a href="{{ next_url }}" rel="next">Next &rarr;</a>{% endif %}
+      </nav>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="card empty">No issues found with this filter.</div>
+    {% endif %}
+  </section>
 {% endif %}
+
 {% if data.status in ("completed", "failed") %}
 <form method="post" action="/analyses/{{ job_id }}/delete">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button class="link" type="submit">Delete this scan</button>
+  <button class="link danger" type="submit">Delete this scan</button>
 </form>
 {% endif %}
 {% endblock %}

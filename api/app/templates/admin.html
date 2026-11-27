@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Administration · CodeCheck{% endblock %}
 {% block content %}
-<h1>Administration</h1>
-{% if notice %}<p class="{{ 'error' if notice_kind == 'error' else 'ok' }}" role="status">{{ notice }}</p>{% endif %}
+<div class="page-head"><div><h1>Administration</h1><p class="muted">Invitations and accounts.</p></div></div>
+{% if notice %}<p class="alert {{ 'error' if notice_kind == 'error' else 'ok' }}" role="status">{{ notice }}</p>{% endif %}
 
+<section class="card pad stack">
 <h2>Invite someone</h2>
 <form class="inline" method="post" action="/admin/invite">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
@@ -11,10 +12,12 @@
   <button type="submit">Invite</button>
 </form>
 <p class="muted">The invitation is used up by the first sign-in. A numeric GitHub id is safer than a login, which can be renamed or given to someone else.</p>
+</section>
 
+<section class="stack">
 <h2>Waiting invitations</h2>
 {% if invites %}
-<table>
+<div class="card rows"><table>
   <thead><tr><th>Invited</th><th>Since</th><th></th></tr></thead>
   <tbody>
   {% for i in invites %}
@@ -31,19 +34,21 @@
     </tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% else %}
-<p class="muted">None.</p>
+<div class="card empty">None.</div>
 {% endif %}
+</section>
 
+<section class="stack">
 <h2>Accounts</h2>
 {% if accounts %}
-<table>
+<div class="card rows"><table>
   <thead><tr><th>GitHub login</th><th>Id</th><th>Last sign-in</th><th>Access</th><th></th></tr></thead>
   <tbody>
   {% for a in accounts %}
     <tr>
-      <td>{{ a.login }}{% if a.admin %} <span class="badge low">admin</span>{% endif %}{% if a.me %} <span class="muted">(you)</span>{% endif %}</td>
+      <td>{{ a.login }}{% if a.admin %} <span class="badge admin">admin</span>{% endif %}{% if a.me %} <span class="muted">(you)</span>{% endif %}</td>
       <td>{{ a.id }}</td>
       <td class="nowrap">{{ a.last_login }}</td>
       <td>{{ a.state }}</td>
@@ -68,9 +73,10 @@
     </tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 {% else %}
-<p class="muted">Nobody has signed in yet.</p>
+<div class="card empty">Nobody has signed in yet.</div>
 {% endif %}
+</section>
 <p class="muted">Administrators are the logins or ids in <code>ADMIN_LOGINS</code> on the server. They cannot be changed from this page.</p>
 {% endblock %}
