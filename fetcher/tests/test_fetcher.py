@@ -1,6 +1,12 @@
+import os
+import time
+import uuid
+
 import pytest
 
+from fetcher_app import git_ops
 from fetcher_app.git_ops import FetchError, sanitize_tree, validate_repo_url
+from fetcher_app.workspaces import has_capacity, sweep_orphans, tree_usage
 
 
 def test_valid_url():
@@ -46,3 +52,98 @@ def test_sanitize_enforces_limits(tmp_path, monkeypatch):
         (tmp_path / f"f{i}").write_text("x")
     with pytest.raises(FetchError):
         sanitize_tree(tmp_path)
+
+
+# --- SEC-002: limits while git runs, orphan cleanup ---------------------------------------------
+
+
+def _fake_git(tmp_path, body: str):
+    script = tmp_path / "fake-git"
+    script.write_text('#!/bin/sh\nfor last; do :; done\nmkdir -p "$last"\n' + body + "\n")
+    script.chmod(0o755)
+    return str(script)
+
+
+def test_clone_is_stopped_when_it_writes_too_much(tmp_path, monkeypatch):
+    # Writes 20 MB then keeps running: only the size check can stop it.
+    monkeypatch.setattr(
+        git_ops,
+        "GIT_BIN",
+        _fake_git(tmp_path, 'dd if=/dev/zero of="$last/big" bs=1M count=20 2>/dev/null\nsleep 60'),
+    )
+    monkeypatch.setattr(git_ops, "MAX_CLONE_BYTES", 5 * 1024 * 1024)
+    monkeypatch.setattr(git_ops, "CLONE_POLL_SECONDS", 0.1)
+    dest = tmp_path / "src"
+    started = time.monotonic()
+    with pytest.raises(FetchError, match="too large"):
+        git_ops.clone("https://github.com/o/r", dest)
+    assert time.monotonic() - started < 10
+    assert not dest.exists()
+
+
+def test_clone_timeout_stops_git_and_its_children(tmp_path, monkeypatch):
+    marker = tmp_path / "child-alive"
+    # A child that would create a marker after 2 s: it must die with its parent.
+    body = f'(sleep 2; touch "{marker}") &\nsleep 60'
+    monkeypatch.setattr(git_ops, "GIT_BIN", _fake_git(tmp_path, body))
+    monkeypatch.setattr(git_ops, "CLONE_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr(git_ops, "CLONE_POLL_SECONDS", 0.1)
+    with pytest.raises(FetchError, match="timed out"):
+        git_ops.clone("https://github.com/o/r", tmp_path / "src")
+    time.sleep(2.5)
+    assert not marker.exists()
+
+
+def test_failed_clone_reports_a_generic_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(git_ops, "GIT_BIN", _fake_git(tmp_path, "echo secret-detail >&2\nexit 128"))
+    with pytest.raises(FetchError, match="^clone failed$"):
+        git_ops.clone("https://github.com/o/r", tmp_path / "src")
+    assert not (tmp_path / "src").exists()
+
+
+def test_successful_clone_is_sanitized(tmp_path, monkeypatch):
+    body = 'mkdir "$last/.git"; echo x > "$last/.git/config"; echo "print(1)" > "$last/a.py"'
+    monkeypatch.setattr(git_ops, "GIT_BIN", _fake_git(tmp_path, body))
+    git_ops.clone("https://github.com/o/r", tmp_path / "src")
+    assert (tmp_path / "src" / "a.py").exists()
+    assert not (tmp_path / "src" / ".git").exists()
+
+
+def test_tree_usage_counts_files_and_stops_early(tmp_path):
+    for i in range(5):
+        (tmp_path / f"f{i}").write_bytes(b"x" * 10_000)
+    (tmp_path / "link").symlink_to("/etc")
+    used, files = tree_usage(tmp_path)
+    assert files == 5 and used >= 5 * 10_000
+    _, partial = tree_usage(tmp_path, max_files=2)
+    assert partial == 3  # stopped as soon as the limit was exceeded
+
+
+def test_sweep_removes_only_old_job_directories(tmp_path):
+    old, fresh = str(uuid.uuid4()), str(uuid.uuid4())
+    for name in (old, fresh, "not-a-job", old.upper()):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "src").mkdir()
+    outside = tmp_path.parent / f"outside-{uuid.uuid4()}"
+    outside.mkdir()
+    (tmp_path / str(uuid.uuid4())).symlink_to(outside)
+    long_ago = time.time() - 3 * 3600
+    for name in (old, "not-a-job", old.upper()):
+        os.utime(tmp_path / name, (long_ago, long_ago))
+    assert sweep_orphans(tmp_path, max_age_seconds=3600) == 1
+    assert not (tmp_path / old).exists()
+    assert (tmp_path / fresh).exists()
+    assert (tmp_path / "not-a-job").exists()  # not a UUID: left alone
+    assert outside.exists()  # symlinks are never followed
+
+
+def test_has_capacity_respects_quota_and_free_space(tmp_path, monkeypatch):
+    from fetcher_app import workspaces
+
+    assert has_capacity(tmp_path)
+    (tmp_path / "f").write_bytes(b"x" * 100_000)
+    monkeypatch.setattr(workspaces, "MAX_WORKSPACES_BYTES", 50_000)
+    assert not has_capacity(tmp_path)
+    monkeypatch.setattr(workspaces, "MAX_WORKSPACES_BYTES", 10**9)
+    monkeypatch.setattr(workspaces, "MIN_FREE_BYTES", 10**18)
+    assert not has_capacity(tmp_path)

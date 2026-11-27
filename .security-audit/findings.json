@@ -154,8 +154,8 @@
       "impact": "Un utente autenticato (fino a 10 analisi/ora) può riempire il disco dell'host con repository enormi, bloccando anche API e database utenti, che usano lo stesso disco. Le directory orfane si accumulano e conservano codice di terzi oltre il tempo previsto.",
       "fix": "Montare workspaces su un volume con quota (driver tmpfs con size=, o filesystem con project quota). Controllare la dimensione mentre git gira (Popen + polling della directory, kill oltre il limite) e usare --filter=blob:limit. Aggiungere una pulizia periodica nel fetcher che elimina le directory più vecchie di N minuti.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -166,8 +166,8 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "Il fetcher esegue git in un gruppo di processi proprio e lo termina (con i figli) se il clone supera 400 MB o 100.000 file mentre scrive o i 120 s; prima di ogni job rifiuta se il volume workspaces supera 2 GiB o il disco ha meno di 1 GiB liberi; ogni 60 s elimina le directory di job (solo nomi UUID, senza seguire symlink) più vecchie di 2 ore, anche all'avvio. Test in fetcher/tests/test_fetcher.py, 18 passati in locale con un git finto, tra cui: clone fermato durante la scrittura, figli terminati al timeout, sweep che non tocca symlink e nomi non UUID. Limite residuo: non c'è una quota del filesystem, solo controlli applicativi (un utente autenticato può ancora occupare fino a 2 GiB per volta); per un tetto rigido serve un filesystem dedicato con quota. Non verificato end-to-end con git reale e container (la CI non lo fa).",
+      "fixCommit": "b927c76",
       "verification": null,
       "secret": null,
       "falsePositive": null,

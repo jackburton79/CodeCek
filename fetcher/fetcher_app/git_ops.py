@@ -8,15 +8,25 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess  # nosec B404 - fixed argv, no shell
+import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlparse
+
+from fetcher_app.workspaces import tree_usage
 
 ALLOWED_HOSTS = {"github.com", "gitlab.com", "codeberg.org"}
 _REPO_PATH = re.compile(r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?(\.git)?$")
 CLONE_TIMEOUT_SECONDS = 120
 MAX_TOTAL_BYTES = 200 * 1024 * 1024
 MAX_FILES = 50_000
+# While git runs the tree holds both the pack in .git and the checked-out files,
+# so the ceiling during the clone is higher than the one on the final checkout.
+MAX_CLONE_BYTES = 2 * MAX_TOTAL_BYTES
+MAX_CLONE_FILES = 2 * MAX_FILES
+CLONE_POLL_SECONDS = 0.5
 GIT_BIN = "/usr/bin/git"
 
 log = logging.getLogger("fetcher.git")
@@ -82,21 +92,50 @@ def clone(url: str, dest: Path) -> None:
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
     }
-    try:
-        proc = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, url validated
-            cmd,
-            capture_output=True,
-            timeout=CLONE_TIMEOUT_SECONDS,
-            env=env,
-            check=False,
+    with tempfile.TemporaryFile() as stderr:
+        # Own session so a limit breach or timeout can stop git and the helpers it spawned.
+        proc = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argv, url validated
+            cmd, stdout=subprocess.DEVNULL, stderr=stderr, env=env, start_new_session=True
         )
-    except subprocess.TimeoutExpired as exc:
-        shutil.rmtree(dest, ignore_errors=True)
-        raise FetchError("clone timed out") from exc
-    if proc.returncode != 0:
-        shutil.rmtree(dest, ignore_errors=True)
-        # Details go to the container log only; users just see a generic error.
-        detail = proc.stderr.decode(errors="replace").strip()[-500:]
-        log.warning("git clone exited with %s: %s", proc.returncode, detail)
-        raise FetchError("clone failed")
+        try:
+            _wait_for_clone(proc, dest)
+        except FetchError:
+            _kill_group(proc)
+            shutil.rmtree(dest, ignore_errors=True)
+            raise
+        if proc.returncode != 0:
+            shutil.rmtree(dest, ignore_errors=True)
+            # Details go to the container log only; users just see a generic error.
+            stderr.seek(0, os.SEEK_END)
+            stderr.seek(max(0, stderr.tell() - 500))
+            log.warning(
+                "git clone exited with %s: %s",
+                proc.returncode,
+                stderr.read().decode(errors="replace").strip(),
+            )
+            raise FetchError("clone failed")
     sanitize_tree(dest)
+
+
+def _wait_for_clone(proc: subprocess.Popen, dest: Path) -> None:
+    """Wait for git, stopping it if it runs too long or writes too much (SEC-002)."""
+    deadline = time.monotonic() + CLONE_TIMEOUT_SECONDS
+    while True:
+        try:
+            proc.wait(timeout=CLONE_POLL_SECONDS)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        if time.monotonic() > deadline:
+            raise FetchError("clone timed out")
+        used, files = tree_usage(dest, max_bytes=MAX_CLONE_BYTES, max_files=MAX_CLONE_FILES)
+        if used > MAX_CLONE_BYTES or files > MAX_CLONE_FILES:
+            raise FetchError("repository too large")
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
