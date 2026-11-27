@@ -119,7 +119,7 @@ def login_form(request: Request) -> Response:
 def github_login(request: Request, r: redis.Redis = Depends(get_redis)) -> Response:
     _require_mode("github")
     if not allow(r, f"rl:oauth:ip:{_client_ip(request)}", OAUTH_IP_LIMIT, OAUTH_WINDOW_SECONDS):
-        return _login_page(request, "Troppi tentativi. Riprova tra qualche minuto.", 429)
+        return _login_page(request, "Too many attempts. Try again in a few minutes.", 429)
     state = secrets.token_urlsafe(32)
     verifier, challenge = new_pkce()
     key = _state_key(state)
@@ -142,26 +142,26 @@ def github_callback(
 ) -> Response:
     _require_mode("github")
     if not allow(r, f"rl:oauth:ip:{_client_ip(request)}", OAUTH_IP_LIMIT, OAUTH_WINDOW_SECONDS):
-        return _login_page(request, "Troppi tentativi. Riprova tra qualche minuto.", 429)
+        return _login_page(request, "Too many attempts. Try again in a few minutes.", 429)
     if error:  # the user refused, or GitHub rejected the request
         log.warning("github returned an error: %s", re.sub(r"[^A-Za-z0-9_]", "?", error))
-        return _login_page(request, "Accesso annullato.", 400)
+        return _login_page(request, "Sign-in cancelled.", 400)
     cookie_state = request.cookies.get(oauth_cookie_name())
     if not code or not state or not cookie_state or not hmac.compare_digest(cookie_state, state):
         log.warning("sign-in rejected: state does not match this browser")
-        return _login_page(request, "Accesso non valido. Riprova.", 400)
+        return _login_page(request, "Invalid sign-in. Try again.", 400)
     verifier = _take_verifier(r, state)
     if verifier is None:
         log.warning("sign-in rejected: unknown or expired state")
-        return _login_page(request, "Accesso scaduto. Riprova.", 400)
+        return _login_page(request, "Sign-in expired. Try again.", 400)
     try:
         user = authenticate(http, github_config(), code, verifier)
     except GitHubAuthError as exc:
         log.warning("sign-in failed: %s", exc)
-        return _login_page(request, "GitHub non ha confermato l'accesso. Riprova.", 502)
+        return _login_page(request, "GitHub did not confirm the sign-in. Try again.", 502)
     if not db.record_login(user.id, user.login):
         log.warning("blocked account tried to sign in: %s", user.id)
-        return _login_page(request, "Questo account non è abilitato.", 403)
+        return _login_page(request, "This account is not enabled.", 403)
     return start_session(request, r, user.id, user.login)
 
 
@@ -175,7 +175,7 @@ def dev_login(
     _require_mode("dev")
     login = login.strip().lower()
     if not _DEV_LOGIN.match(login):
-        return _login_page(request, "Nome non valido: usa dev-<lettere o cifre>.", 422)
+        return _login_page(request, "Invalid name: use dev-<letters or digits>.", 422)
     # Negative ids can never collide with a real GitHub id.
     github_id = -(int(hashlib.sha256(login.encode()).hexdigest()[:12], 16) + 1)
     db.record_login(github_id, login)

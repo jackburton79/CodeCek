@@ -22,7 +22,7 @@ def _block(who: str, blocked: bool) -> int:
     else:
         matched = db.set_blocked_by_login(who, blocked)
     if not matched:
-        print(f"Nessun account con login {who}: usa l'id numerico di GitHub", file=sys.stderr)
+        print(f"No account with login {who}: use the numeric GitHub id", file=sys.stderr)
         return 1
     print(f"{who}: {'bloccato' if blocked else 'sbloccato'}")
     return 0
@@ -48,7 +48,7 @@ def main() -> int:
     sub.add_parser("accounts", help="elenca gli account che hanno fatto accesso")
     for name in ("block", "unblock"):
         sub.add_parser(name, help=f"{name} un account").add_argument("who")
-    sub.add_parser("drop-legacy-users", help="elimina la vecchia tabella delle password")
+    sub.add_parser("drop-legacy-users", help="drop the old password table")
     args = parser.parse_args()
     if args.command == "accounts":
         return _accounts()

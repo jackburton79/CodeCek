@@ -171,10 +171,10 @@ def test_results_are_paginated(client, env):
     path = _completed_with(client, env, 60)
     first = client.get(path).text  # default: 25 per page
     assert "rule000" in first and "rule024" in first and "rule025" not in first
-    assert "Righe 1–25 di 60" in first
+    assert "Rows 1–25 of 60" in first
     second = client.get(path + "?page=3").text
     assert "rule050" in second and "rule059" in second and "rule049" not in second
-    assert "Righe 51–60 di 60" in second
+    assert "Rows 51–60 of 60" in second
     ten = client.get(path + "?per_page=10&page=2").text
     assert "rule010" in ten and "rule019" in ten and "rule009" not in ten
     assert "per_page=10" in ten  # the page size is kept in the links
@@ -186,9 +186,9 @@ def test_pagination_ignores_invalid_values(client, env):
     for query in bad:
         res = client.get(path + query)
         assert res.status_code == 200, query
-    assert "Righe 1–25 di 60" in client.get(path + "?per_page=7").text
-    assert "Righe 51–60 di 60" in client.get(path + "?page=999").text
-    assert "Righe 1–60 di 60" in client.get(path + "?per_page=100").text
+    assert "Rows 1–25 of 60" in client.get(path + "?per_page=7").text
+    assert "Rows 51–60 of 60" in client.get(path + "?page=999").text
+    assert "Rows 1–60 of 60" in client.get(path + "?per_page=100").text
 
 
 def _create(client, env):

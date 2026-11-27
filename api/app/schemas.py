@@ -17,14 +17,14 @@ class AnalysisRequest(BaseModel):
         # that could point to internal hosts (SSRF) or carry credentials.
         value = value.strip()
         if len(value) > 200:
-            raise ValueError("URL troppo lungo")
+            raise ValueError("URL too long")
         parsed = urlparse(value)
         if parsed.scheme != "https":
-            raise ValueError("sono ammessi solo URL https")
+            raise ValueError("only https URLs are allowed")
         if parsed.hostname not in ALLOWED_HOSTS:
-            raise ValueError("host non consentito (ammessi: github.com, gitlab.com, codeberg.org)")
+            raise ValueError("host not allowed (allowed: github.com, gitlab.com, codeberg.org)")
         if parsed.username or parsed.password or parsed.port:
-            raise ValueError("credenziali e porte non sono ammesse")
+            raise ValueError("credentials and ports are not allowed")
         if parsed.query or parsed.fragment or not _REPO_PATH.match(parsed.path):
-            raise ValueError("formato atteso: https://<host>/<owner>/<repo>")
+            raise ValueError("expected format: https://<host>/<owner>/<repo>")
         return value

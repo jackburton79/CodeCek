@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,7 +14,7 @@
     <form method="post" action="/logout">
       <span class="muted">{{ sess.login }}</span>
       <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-      <button class="link" type="submit">Esci</button>
+      <button class="link" type="submit">Sign out</button>
     </form>
     {% endif %}
   </header>

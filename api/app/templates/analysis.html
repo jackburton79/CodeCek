@@ -1,42 +1,42 @@
 {% extends "base.html" %}
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
-{% block title %}Analisi · CodeCheck{% endblock %}
+{% block title %}Analysis · CodeCheck{% endblock %}
 {% block content %}
-<p><a href="/">&larr; Tutte le analisi</a></p>
+<p><a href="/">&larr; All analyses</a></p>
 <h1>{{ data.repo_url }}</h1>
-<p>Stato: <strong>{{ data.status }}</strong>{% if refresh %} <span class="muted">(la pagina si aggiorna da sola)</span>{% endif %}</p>
+<p>Status: <strong>{{ data.status }}</strong>{% if refresh %} <span class="muted">(this page refreshes by itself)</span>{% endif %}</p>
 
 {% if data.status == "failed" %}
-  <p class="error">Analisi non riuscita{% if data.error %}: {{ data.error }}{% endif %}.</p>
+  <p class="error">Analysis failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
 {% elif data.status == "completed" %}
   {% if data.files_supported is defined %}
     <p class="muted">
-      File coperti dalle regole: {{ data.files_supported }} su {{ data.files_total }}
+      Files covered by the rules: {{ data.files_supported }} of {{ data.files_total }}
       {%- if languages %} ({% for n, c in languages %}{{ n }}: {{ c }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}.
-      {% if unsupported %}Estensioni non analizzate: {% for n, c in unsupported %}{{ n }} ({{ c }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+      {% if unsupported %}Extensions not analyzed: {% for n, c in unsupported %}{{ n }} ({{ c }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
     </p>
     {% if data.warnings %}
-    <p class="error" role="alert">Alcuni analizzatori non hanno completato: {{ data.warnings }}. I risultati sono parziali.</p>
+    <p class="error" role="alert">Some analyzers did not complete: {{ data.warnings }}. The results are partial.</p>
     {% endif %}
     {% if data.files_supported == "0" %}
-    <p class="error" role="alert">Nessun file è in un linguaggio coperto dalle regole attuali (Python, JavaScript/TypeScript, C/C++, chiavi private). Zero problemi qui non significa che il codice sia sicuro.</p>
+    <p class="error" role="alert">No file is in a language covered by the current rules (Python, JavaScript/TypeScript, C/C++, private keys). Zero issues here does not mean the code is safe.</p>
     {% endif %}
   {% endif %}
   <div class="summary">
-    <span><span class="badge high">Alta</span> {{ data.findings_high }}</span>
-    <span><span class="badge medium">Media</span> {{ data.findings_medium }}</span>
-    <span><span class="badge low">Bassa</span> {{ data.findings_low }}</span>
+    <span><span class="badge high">High</span> {{ data.findings_high }}</span>
+    <span><span class="badge medium">Medium</span> {{ data.findings_medium }}</span>
+    <span><span class="badge low">Low</span> {{ data.findings_low }}</span>
   </div>
   <p class="filters">
-    <a href="{{ filter_urls[None] }}" class="{{ 'active' if not severity }}">Tutte</a>
-    <a href="{{ filter_urls['high'] }}" class="{{ 'active' if severity == 'high' }}">Alta</a>
-    <a href="{{ filter_urls['medium'] }}" class="{{ 'active' if severity == 'medium' }}">Media</a>
-    <a href="{{ filter_urls['low'] }}" class="{{ 'active' if severity == 'low' }}">Bassa</a>
+    <a href="{{ filter_urls[None] }}" class="{{ 'active' if not severity }}">All</a>
+    <a href="{{ filter_urls['high'] }}" class="{{ 'active' if severity == 'high' }}">High</a>
+    <a href="{{ filter_urls['medium'] }}" class="{{ 'active' if severity == 'medium' }}">Medium</a>
+    <a href="{{ filter_urls['low'] }}" class="{{ 'active' if severity == 'low' }}">Low</a>
   </p>
   {% if findings %}
-  <p class="muted">Righe {{ first_shown }}–{{ last_shown }} di {{ total }}</p>
+  <p class="muted">Rows {{ first_shown }}–{{ last_shown }} of {{ total }}</p>
   <table>
-    <thead><tr><th class="nowrap">Severità</th><th>Regola</th><th>Posizione</th><th>CWE</th><th>Messaggio</th></tr></thead>
+    <thead><tr><th class="nowrap">Severity</th><th>Rule</th><th>Location</th><th>CWE</th><th>Message</th></tr></thead>
     <tbody>
     {% for f in findings %}
       <tr>
@@ -52,33 +52,33 @@
   <div class="pager">
     <form method="get" action="/analyses/{{ job_id }}" class="pagesize">
       {% if severity %}<input type="hidden" name="severity" value="{{ severity }}">{% endif %}
-      <label>Righe per pagina
+      <label>Rows per page
         <select name="per_page">
           {% for n in page_sizes %}<option value="{{ n }}"{{ ' selected' if n == per_page }}>{{ n }}</option>{% endfor %}
         </select>
       </label>
-      <button type="submit">Applica</button>
+      <button type="submit">Apply</button>
     </form>
     {% if pages > 1 %}
-    <nav class="pages" aria-label="Pagine">
-      {% if prev_url %}<a href="{{ prev_url }}" rel="prev">&larr; Precedente</a>{% endif %}
+    <nav class="pages" aria-label="Pages">
+      {% if prev_url %}<a href="{{ prev_url }}" rel="prev">&larr; Previous</a>{% endif %}
       {% for label, url in page_links %}
         {% if url is none %}<span class="muted">{{ label }}</span>
         {% elif label == page|string %}<strong aria-current="page">{{ label }}</strong>
         {% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}
       {% endfor %}
-      {% if next_url %}<a href="{{ next_url }}" rel="next">Successiva &rarr;</a>{% endif %}
+      {% if next_url %}<a href="{{ next_url }}" rel="next">Next &rarr;</a>{% endif %}
     </nav>
     {% endif %}
   </div>
   {% else %}
-  <p class="muted">Nessun problema trovato con questo filtro.</p>
+  <p class="muted">No issues found with this filter.</p>
   {% endif %}
 {% endif %}
 {% if data.status in ("completed", "failed") %}
 <form method="post" action="/analyses/{{ job_id }}/delete">
   <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-  <button class="link" type="submit">Elimina questa analisi</button>
+  <button class="link" type="submit">Delete this analysis</button>
 </form>
 {% endif %}
 {% endblock %}
