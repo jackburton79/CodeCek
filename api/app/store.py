@@ -65,7 +65,12 @@ def summarize(analyses: list[dict[str, str]]) -> dict[str, Any]:
     delta = None
     if last is not None and len(finished) > 1:
         before = finished[1]
-        delta = {s: _count(last, s) - _count(before, s) for s in SEVERITY_ORDER}
+        known = common_tools(last, before)
+        same = known is None or (known == tools_of(last) == tools_of(before))
+        # Counts of scans that used different tools cannot be subtracted.
+        delta = (
+            None if not same else {s: _count(last, s) - _count(before, s) for s in SEVERITY_ORDER}
+        )
     return {
         "pid": project_id(latest.get("repo_url", "")),
         "repo_url": latest.get("repo_url", ""),
@@ -83,6 +88,23 @@ def list_projects(r: redis.Redis, uid: str) -> list[dict[str, Any]]:
         groups.setdefault(project_id(a.get("repo_url", "")), []).append(a)
     # Dicts keep insertion order, so the project with the newest scan comes first.
     return [summarize(g) for g in groups.values()]
+
+
+def tools_of(analysis: dict[str, str]) -> set[str] | None:
+    """The tools that completed in a scan, or None for a scan that did not record them."""
+    raw = analysis.get("tools_run")
+    return {t for t in raw.split(",") if t} if raw else None
+
+
+def common_tools(a: dict[str, str], b: dict[str, str]) -> set[str] | None:
+    """The tools both scans ran, or None when either scan did not record its tools."""
+    first, second = tools_of(a), tools_of(b)
+    return None if first is None or second is None else first & second
+
+
+def restrict(findings: list[dict[str, Any]], tools: set[str]) -> list[dict[str, Any]]:
+    """Findings produced by these tools (findings without a recorded tool are kept)."""
+    return [f for f in findings if f.get("tool") is None or f["tool"] in tools]
 
 
 def _key(finding: dict[str, Any]) -> tuple[str, str, str]:

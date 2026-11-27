@@ -1,0 +1,25 @@
+{
+  "tools": [
+    {
+      "id": "semgrep",
+      "name": "Semgrep",
+      "summary": "Dangerous patterns and likely vulnerabilities, matched with CodeCheck's own rules.",
+      "cost": "medium",
+      "packs": [
+        {"id": "python", "name": "Python", "languages": "Python", "applies_to": ["Python"], "default": true, "file": "python.yml", "rule_prefix": "codecheck.python."},
+        {"id": "javascript", "name": "JavaScript / TypeScript", "languages": "JavaScript, TypeScript", "applies_to": ["JavaScript", "TypeScript"], "default": true, "file": "javascript.yml", "rule_prefix": "codecheck.js."},
+        {"id": "cpp", "name": "C / C++", "languages": "C, C++", "applies_to": ["C", "C++", "C/C++"], "default": true, "file": "cpp.yml", "rule_prefix": "codecheck.c."},
+        {"id": "secrets", "name": "Private keys", "languages": "any file", "applies_to": ["any"], "default": true, "file": "secrets.yml", "rule_prefix": "codecheck.generic."}
+      ]
+    },
+    {
+      "id": "cppcheck",
+      "name": "cppcheck",
+      "summary": "Bugs, undefined behavior and memory errors.",
+      "cost": "high",
+      "packs": [
+        {"id": "c-cpp", "name": "C / C++", "languages": "C, C++", "applies_to": ["C", "C++", "C/C++"], "default": true}
+      ]
+    }
+  ]
+}

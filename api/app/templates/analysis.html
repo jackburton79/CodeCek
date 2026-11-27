@@ -67,6 +67,15 @@
     {% endfor %}
   </section>
 
+  {% if data.tools_run %}
+  <section class="card pad coverage">
+    <div class="section-head small"><span class="muted">Tools used</span>
+      {% set not_run = tools_skipped(data.tools_skipped) %}{% if not_run %}<span class="muted">Not run: {% for n, why in not_run %}{{ n }} ({{ why }}){% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+    </div>
+    <div class="chips">{% for n in tool_labels(data.tools_run) %}<span class="chip">{{ n }}</span>{% endfor %}</div>
+  </section>
+  {% endif %}
+
   {% if languages or unsupported %}
   <section class="card pad coverage">
     <div class="section-head small"><span class="muted">Files by language covered by the rules</span>

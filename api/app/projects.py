@@ -7,7 +7,7 @@ import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from app import store
+from app import catalog, store
 from app.redis_client import get_redis
 from app.web import (
     ACTIVE_STATUSES,
@@ -65,10 +65,21 @@ def _project_page(
     diff = None
     if len(finished) > 1:
         newer, older = finished[0], finished[1]
-        diff = store.compare(
-            store.load_findings(r, older["id"]), store.load_findings(r, newer["id"])
+        before, after = store.load_findings(r, older["id"]), store.load_findings(r, newer["id"])
+        # Scans that used different tools can only be compared on the tools they share,
+        # otherwise a tool that was switched off would show up as "resolved" findings.
+        common = store.common_tools(older, newer)
+        if common is not None:
+            before, after = store.restrict(before, common), store.restrict(after, common)
+        diff = store.compare(before, after)
+        diff.update(
+            newer=newer,
+            older=older,
+            limit=LIST_LIMIT,
+            not_compared=sorted(store.tools_of(older) ^ store.tools_of(newer))
+            if common is not None
+            else [],
         )
-        diff.update(newer=newer, older=older, limit=LIST_LIMIT)
     response = templates.TemplateResponse(
         request,
         "project.html",
@@ -111,7 +122,13 @@ def rescan(
     analyses = store.project_analyses(r, sess["uid"], pid) if PID.fullmatch(pid) else []
     if not analyses:
         raise HTTPException(status_code=404, detail="not found")
-    job_id, refusal = submit_analysis(r, sess["uid"], analyses[0]["repo_url"], sess["login"])
+    job_id, refusal = submit_analysis(
+        r,
+        sess["uid"],
+        analyses[0]["repo_url"],
+        sess["login"],
+        catalog.from_stored(analyses[0].get("tools")),
+    )
     if refusal:
         return _project_page(
             request,

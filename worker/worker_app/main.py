@@ -72,7 +72,7 @@ def process(r: redis.Redis, job: dict) -> None:
                     files_total=cov["files_total"],
                 )
 
-            result = scan(src, on_stage)
+            result = scan(src, on_stage, job.get("tools"))
     except ScanError as exc:
         r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
         log.warning("job %s failed: %s", job_id, exc)
@@ -85,6 +85,8 @@ def process(r: redis.Redis, job: dict) -> None:
                 "status": "completed",
                 **result.coverage,
                 "warnings": "; ".join(result.warnings)[:300],
+                "tools_run": ",".join(result.tools_run),
+                "tools_skipped": ",".join(f"{k}={v}" for k, v in result.tools_skipped.items()),
                 "findings_total": len(result.findings),
                 **{f"findings_{k}": v for k, v in counts.items()},
             },

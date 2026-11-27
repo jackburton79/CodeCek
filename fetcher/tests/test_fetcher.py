@@ -167,3 +167,52 @@ def test_git_runs_without_proxy_setting_in_development(tmp_path, monkeypatch):
     monkeypatch.delenv("EGRESS_PROXY", raising=False)
     git_ops.clone("https://github.com/o/r", tmp_path / "src")
     assert not any(a.startswith("http.proxy") for a in args_file.read_text().splitlines())
+
+
+def test_tool_selection_is_passed_on_only_when_well_formed():
+    from fetcher_app.main import _tools
+
+    assert _tools({}) is None
+    assert _tools({"tools": ["semgrep:python", "cppcheck:c-cpp"]}) == [
+        "semgrep:python",
+        "cppcheck:c-cpp",
+    ]
+    for bad in ("semgrep:python", ["Semgrep:Python"], ["a b:c"], [1], ["x:y"] * 51, ["../x:y"]):
+        with pytest.raises(FetchError):
+            _tools({"tools": bad})
+
+
+class _Queue:
+    def __init__(self):
+        self.pushed = []
+
+    def hset(self, key, mapping=None, **kw):
+        pass
+
+    def rpush(self, queue, payload):
+        self.pushed.append((queue, payload))
+
+
+def _fetch(monkeypatch, tmp_path, job):
+    from fetcher_app import main
+
+    monkeypatch.setattr(main, "WORKSPACES", tmp_path)
+    monkeypatch.setattr(main, "has_capacity", lambda _: True)
+    monkeypatch.setattr(main, "clone", lambda url, dest: dest.mkdir())
+    r = _Queue()
+    main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/r", **job})
+    return r.pushed
+
+
+def test_the_worker_job_carries_the_tool_selection(monkeypatch, tmp_path):
+    import json
+
+    pushed = _fetch(monkeypatch, tmp_path, {"tools": ["semgrep:python"]})
+    assert json.loads(pushed[0][1])["tools"] == ["semgrep:python"]
+    pushed = _fetch(monkeypatch, tmp_path, {})
+    assert "tools" not in json.loads(pushed[0][1])
+
+
+def test_a_malformed_selection_fails_the_job_before_cloning(monkeypatch, tmp_path):
+    pushed = _fetch(monkeypatch, tmp_path, {"tools": ["not valid"]})
+    assert pushed == []
