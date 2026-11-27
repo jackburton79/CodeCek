@@ -20,7 +20,7 @@ from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
 from app.sessions import destroy_session, load_session
-from app.settings import cookie_name
+from app.settings import auth_mode, cookie_name
 from app.version import app_version
 
 QUEUE = "analysis:jobs"
@@ -58,6 +58,9 @@ def current_session(request: Request, r: redis.Redis = Depends(get_redis)) -> di
         destroy_session(r, token)
         raise NotAuthenticatedError
     sess["token"] = token
+    # The fake development login is for local work only (see settings.validate_auth_settings).
+    admin = auth_mode() == "dev" or db.is_admin(int(sess["gid"]), sess["login"])
+    sess["is_admin"] = "1" if admin else ""
     return sess
 
 
