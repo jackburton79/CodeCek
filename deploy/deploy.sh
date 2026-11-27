@@ -59,6 +59,11 @@ tar xzf "$work/bundle.tgz" -C "$work/app" --no-same-owner --no-same-permissions
 for f in "${BUNDLE_FILES[@]}"; do
   [[ -f "$work/app/$f" && ! -L "$work/app/$f" ]] || fail "bundle member is not a regular file: $f" 2
 done
+# umask 027 above leaves these files unreadable for "others", but they are bind-mounted into
+# containers that run as unprivileged users (redis uid 999, caddy): make them world-readable.
+# The bundle holds no secrets (those live in $BASE/.env, which keeps its own mode).
+find "$work/app" -type d -exec chmod 755 {} +
+find "$work/app" -type f -exec chmod 644 {} +
 printf '%s\n' "$tag" >"$work/app/VERSION"
 
 # --- pull the images before touching anything ------------------------------------------------

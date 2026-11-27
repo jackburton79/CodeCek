@@ -72,6 +72,7 @@ check "nothing deployed after rejections" "$([[ ! -e "$CODECHECK_BASE/app" ]] &&
 rc="$(run_deploy v1.0.0 "$tmp/good.tgz")"
 check "first deploy succeeds" "$([[ "$rc" == 0 ]] && echo 0 || echo 1)"
 check "VERSION is v1.0.0" "$([[ "$(<"$CODECHECK_BASE/app/VERSION")" == v1.0.0 ]] && echo 0 || echo 1)"
+check "bundle files are readable by containers (644)" "$([[ "$(stat -c %a "$CODECHECK_BASE/app/infra/redis/entrypoint.sh")" == 644 ]] && echo 0 || echo 1)"
 check "compose up used tag v1.0.0" "$(grep -q 'up tag=v1.0.0 dir=app' "$STUB_LOG" && echo 0 || echo 1)"
 check "registry logout happened" "$(grep -q 'docker logout' "$STUB_LOG" && echo 0 || echo 1)"
 stage_left=0
