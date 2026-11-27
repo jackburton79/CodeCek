@@ -4,19 +4,10 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 1 | 6 | 2 |
-| Fixed, awaiting verify | 0 | 1 | 2 | 0 | 0 |
+| Open | 0 | 0 | 0 | 6 | 2 |
+| Fixed, awaiting verify | 0 | 1 | 3 | 0 | 0 |
 
 ## Open
-
-### SEC-002 · Medium · Nessun limite effettivo sul disco dei clone; workspace orfani se un servizio si ferma a metà job
-- **Where:** fetcher/fetcher_app/git_ops.py:102 (clone), fetcher/fetcher_app/git_ops.py:18, worker/worker_app/main.py:60 (process), docker-compose.yml:76 (volumes.workspaces)
-- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** I limiti di dimensione (200 MB, 50.000 file) sono controllati da sanitize_tree() dopo che il clone è finito (git_ops.py:102 e :63): durante i 120 secondi del clone non c'è nessun tetto sui byte scritti sul volume workspaces. La pulizia è richiesta dal worker nel blocco finally (main.py:60) e fatta dal fetcher: se il worker o il fetcher vengono terminati (OOM, riavvio) a metà job, la directory resta. SECURITY.md riconosce entrambe le lacune.
-- **Impact:** Un utente autenticato (fino a 10 analisi/ora) può riempire il disco dell'host con repository enormi, bloccando anche API e database utenti, che usano lo stesso disco. Le directory orfane si accumulano e conservano codice di terzi oltre il tempo previsto.
-- **How to fix:** Montare workspaces su un volume con quota (driver tmpfs con size=, o filesystem con project quota). Controllare la dimensione mentre git gira (Popen + polling della directory, kill oltre il limite) e usare --filter=blob:limit. Aggiungere una pulizia periodica nel fetcher che elimina le directory più vecchie di N minuti.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-005 · Low · Nessun log di sicurezza applicativo (login falliti, blocchi per rate limit, rifiuti CSRF)
 - **Where:** api/app/web.py:124 (login), api/app/main.py:58 (security_middleware)
@@ -105,6 +96,17 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **Fix commit:** 555162e (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 - **Compliance:** Dati personali (GDPR, se in UE) (da verificare con il responsabile)
+
+### SEC-002 · Medium · Nessun limite effettivo sul disco dei clone; workspace orfani se un servizio si ferma a metà job
+- **Where:** fetcher/fetcher_app/git_ops.py:102 (clone), fetcher/fetcher_app/git_ops.py:18, worker/worker_app/main.py:60 (process), docker-compose.yml:76 (volumes.workspaces)
+- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** I limiti di dimensione (200 MB, 50.000 file) sono controllati da sanitize_tree() dopo che il clone è finito (git_ops.py:102 e :63): durante i 120 secondi del clone non c'è nessun tetto sui byte scritti sul volume workspaces. La pulizia è richiesta dal worker nel blocco finally (main.py:60) e fatta dal fetcher: se il worker o il fetcher vengono terminati (OOM, riavvio) a metà job, la directory resta. SECURITY.md riconosce entrambe le lacune.
+- **Impact:** Un utente autenticato (fino a 10 analisi/ora) può riempire il disco dell'host con repository enormi, bloccando anche API e database utenti, che usano lo stesso disco. Le directory orfane si accumulano e conservano codice di terzi oltre il tempo previsto.
+- **How to fix:** Montare workspaces su un volume con quota (driver tmpfs con size=, o filesystem con project quota). Controllare la dimensione mentre git gira (Popen + polling della directory, kill oltre il limite) e usare --filter=blob:limit. Aggiungere una pulizia periodica nel fetcher che elimina le directory più vecchie di N minuti.
+- **Fix:** Il fetcher esegue git in un gruppo di processi proprio e lo termina (con i figli) se il clone supera 400 MB o 100.000 file mentre scrive o i 120 s; prima di ogni job rifiuta se il volume workspaces supera 2 GiB o il disco ha meno di 1 GiB liberi; ogni 60 s elimina le directory di job (solo nomi UUID, senza seguire symlink) più vecchie di 2 ore, anche all'avvio. Test in fetcher/tests/test_fetcher.py, 18 passati in locale con un git finto, tra cui: clone fermato durante la scrittura, figli terminati al timeout, sweep che non tocca symlink e nomi non UUID. Limite residuo: non c'è una quota del filesystem, solo controlli applicativi (un utente autenticato può ancora occupare fino a 2 GiB per volta); per un tetto rigido serve un filesystem dedicato con quota. Non verificato end-to-end con git reale e container (la CI non lo fa).
+- **Fix commit:** b927c76 (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-003 · Medium · Il limite di tentativi di login per IP usa l'IP del reverse proxy: 20 richieste bloccano il login a tutti
 - **Where:** api/app/web.py:120 (login), api/app/web.py:52 (_allow), api/Dockerfile:22 (CMD.uvicorn)
