@@ -74,7 +74,9 @@ check "first deploy succeeds" "$([[ "$rc" == 0 ]] && echo 0 || echo 1)"
 check "VERSION is v1.0.0" "$([[ "$(<"$CODECHECK_BASE/app/VERSION")" == v1.0.0 ]] && echo 0 || echo 1)"
 check "compose up used tag v1.0.0" "$(grep -q 'up tag=v1.0.0 dir=app' "$STUB_LOG" && echo 0 || echo 1)"
 check "registry logout happened" "$(grep -q 'docker logout' "$STUB_LOG" && echo 0 || echo 1)"
-check "no stage directories left" "$([[ -z "$(ls -A "$CODECHECK_BASE" | grep '^\.stage' || true)" ]] && echo 0 || echo 1)"
+stage_left=0
+for d in "$CODECHECK_BASE"/.stage.*; do [[ -e "$d" ]] && stage_left=1; done
+check "no stage directories left" "$stage_left"
 
 # 3. second deploy keeps the previous release
 rc="$(run_deploy v1.1.0 "$tmp/good.tgz")"
@@ -113,4 +115,9 @@ check "rejects oversized bundle" "$([[ "$rc" == 2 ]] && echo 0 || echo 1)"
 
 check "release still v1.1.0 after all rejections" "$([[ "$(<"$CODECHECK_BASE/app/VERSION")" == v1.1.0 ]] && echo 0 || echo 1)"
 
-((fails == 0)) && echo "all deploy tests passed" || { echo "$fails deploy test(s) failed"; exit 1; }
+if ((fails == 0)); then
+  echo "all deploy tests passed"
+else
+  echo "$fails deploy test(s) failed"
+  exit 1
+fi

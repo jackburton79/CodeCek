@@ -33,6 +33,7 @@ exec 9>"$BASE/.deploy.lock"
 flock -n 9 || fail "another deploy is running" 3
 
 work="$(mktemp -d "$BASE/.stage.XXXXXX")"
+# shellcheck disable=SC2329  # invoked through the EXIT trap
 cleanup() {
   rm -rf "$work"
   docker logout ghcr.io >/dev/null 2>&1 || true
