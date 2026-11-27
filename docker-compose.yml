@@ -78,7 +78,7 @@ services:
     # Semgrep may use up to 1500 MB (--max-memory) and tmpfs counts against mem_limit, so the
     # scratch space is kept small enough for both to fit under 2g.
     tmpfs: ["/tmp:size=256m,mode=1777"]
-    cpus: 2.0
+    cpus: ${WORKER_CPUS:-2.0} # Docker refuses a limit above the host's CPU count
     networks: [backend] # internal network: no internet access
     depends_on:
       redis: {condition: service_healthy}

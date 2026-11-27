@@ -25,6 +25,7 @@ IMAGE_PREFIX=ghcr.io/<github-owner-lowercase>
 REDIS_API_PASSWORD=<random>
 REDIS_FETCHER_PASSWORD=<random>
 REDIS_WORKER_PASSWORD=<random>
+WORKER_CPUS=1.0          # number of CPUs of the VM (check with `nproc`), at most
 COOKIE_SECURE=false      # only while serving plain HTTP; set true (or remove) once behind TLS
 EOF
 sudo chmod 600 /opt/codecheck/.env
