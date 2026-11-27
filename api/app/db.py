@@ -1,9 +1,14 @@
 """Minimal SQLite store: one row per GitHub account that has signed in.
 
 The numeric GitHub id is the identity. The login name is only for display and can change.
+
+Access is by invitation only. An account may sign in if it is marked `allowed`, if its login is
+in ADMIN_LOGINS, or if an invitation for its login or id is waiting (consumed on first sign-in).
+Accounts that were never invited leave no trace in the database.
 """
 
 import os
+import re
 import sqlite3
 from contextlib import closing
 
@@ -18,6 +23,25 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+_LOGIN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38})")
+
+
+def admin_logins() -> set[str]:
+    """GitHub logins that may always sign in (ADMIN_LOGINS, comma separated)."""
+    raw = os.environ.get("ADMIN_LOGINS", "")
+    return {part.strip().lower().removeprefix("@") for part in raw.split(",") if part.strip()}
+
+
+def invite_key(who: str) -> str:
+    """Normalize a GitHub login or numeric id to the key used in the invitations table."""
+    value = who.strip().lower().removeprefix("@")
+    if value.isascii() and value.isdecimal():
+        return f"id:{int(value)}"
+    if not _LOGIN.fullmatch(value):
+        raise ValueError(f"not a GitHub login or numeric id: {who!r}")
+    return value
+
+
 def init_db() -> None:
     with closing(connect()) as conn:
         conn.execute(
@@ -25,26 +49,62 @@ def init_db() -> None:
             " github_id INTEGER PRIMARY KEY,"
             " login TEXT NOT NULL,"
             " blocked INTEGER NOT NULL DEFAULT 0,"
+            " allowed INTEGER NOT NULL DEFAULT 0,"
             " created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
             " last_login_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
         )
-        conn.commit()
-
-
-def record_login(github_id: int, login: str) -> bool:
-    """Create or update the account. Returns False if it has been blocked."""
-    with closing(connect()) as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(accounts)")}
+        if "allowed" not in columns:
+            # Databases from the open-registration version: nobody is allowed until invited.
+            conn.execute("ALTER TABLE accounts ADD COLUMN allowed INTEGER NOT NULL DEFAULT 0")
         conn.execute(
-            "INSERT INTO accounts (github_id, login) VALUES (?, ?)"
-            " ON CONFLICT(github_id) DO UPDATE SET"
-            " login = excluded.login, last_login_at = CURRENT_TIMESTAMP",
-            (github_id, login),
+            "CREATE TABLE IF NOT EXISTS invites ("
+            " key TEXT PRIMARY KEY,"
+            " created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
         )
-        row = conn.execute(
-            "SELECT blocked FROM accounts WHERE github_id = ?", (github_id,)
-        ).fetchone()
         conn.commit()
-        return not row["blocked"]
+
+
+def record_login(github_id: int, login: str, *, trusted: bool = False) -> bool:
+    """Create or update the account of someone who signed in. False: not allowed in.
+
+    trusted=True skips the invitation check (the fake development login only).
+    """
+    with closing(connect()) as conn:
+        row = conn.execute(
+            "SELECT blocked, allowed FROM accounts WHERE github_id = ?", (github_id,)
+        ).fetchone()
+        if row and row["blocked"]:
+            return False
+        grant = trusted or bool(row and row["allowed"])
+        if not grant:
+            # An invitation is consumed by the first sign-in, whether it names the login or the id.
+            keys = (login.lower(), f"id:{github_id}")
+            consumed = conn.execute("DELETE FROM invites WHERE key IN (?, ?)", keys).rowcount
+            grant = consumed > 0
+        if not grant and login.lower() not in admin_logins():
+            conn.commit()
+            return False  # not invited: nothing is written
+        conn.execute(
+            "INSERT INTO accounts (github_id, login, allowed) VALUES (?, ?, ?)"
+            " ON CONFLICT(github_id) DO UPDATE SET"
+            " login = excluded.login, last_login_at = CURRENT_TIMESTAMP,"
+            " allowed = MAX(accounts.allowed, excluded.allowed)",
+            (github_id, login, int(grant)),
+        )
+        conn.commit()
+        return True
+
+
+def access_allowed(github_id: int, login: str) -> bool:
+    """May this account use the application now? Checked on every request of a session."""
+    with closing(connect()) as conn:
+        row = conn.execute(
+            "SELECT blocked, allowed FROM accounts WHERE github_id = ?", (github_id,)
+        ).fetchone()
+    if row and row["blocked"]:
+        return False
+    return login.lower() in admin_logins() or bool(row and row["allowed"])
 
 
 def is_blocked(github_id: int) -> bool:
@@ -53,6 +113,52 @@ def is_blocked(github_id: int) -> bool:
             "SELECT blocked FROM accounts WHERE github_id = ?", (github_id,)
         ).fetchone()
         return bool(row and row["blocked"])
+
+
+def invite(who: str) -> bool:
+    """Allow a GitHub login or numeric id to sign in. True: an existing account was enabled.
+
+    False: nobody has signed in with it yet, so an invitation waits for the first sign-in.
+    """
+    key = invite_key(who)
+    with closing(connect()) as conn:
+        if key.startswith("id:"):
+            cur = conn.execute(
+                "UPDATE accounts SET allowed = 1 WHERE github_id = ?", (int(key[3:]),)
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE accounts SET allowed = 1 WHERE login = ? COLLATE NOCASE", (key,)
+            )
+        if cur.rowcount == 0:
+            conn.execute("INSERT OR IGNORE INTO invites (key) VALUES (?)", (key,))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def revoke(who: str) -> int:
+    """Take the permission back (also from an open session) and cancel a waiting invitation.
+
+    Returns how many accounts and invitations were changed.
+    """
+    key = invite_key(who)
+    with closing(connect()) as conn:
+        if key.startswith("id:"):
+            cur = conn.execute(
+                "UPDATE accounts SET allowed = 0 WHERE github_id = ?", (int(key[3:]),)
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE accounts SET allowed = 0 WHERE login = ? COLLATE NOCASE", (key,)
+            )
+        gone = conn.execute("DELETE FROM invites WHERE key = ?", (key,)).rowcount
+        conn.commit()
+        return cur.rowcount + gone
+
+
+def list_invites() -> list[sqlite3.Row]:
+    with closing(connect()) as conn:
+        return conn.execute("SELECT key, created_at FROM invites ORDER BY created_at").fetchall()
 
 
 def set_blocked_by_id(github_id: int, blocked: bool) -> None:
@@ -79,7 +185,7 @@ def set_blocked_by_login(login: str, blocked: bool) -> int:
 def list_accounts() -> list[sqlite3.Row]:
     with closing(connect()) as conn:
         return conn.execute(
-            "SELECT github_id, login, blocked, created_at, last_login_at FROM accounts"
+            "SELECT github_id, login, blocked, allowed, created_at, last_login_at FROM accounts"
             " ORDER BY last_login_at DESC"
         ).fetchall()
 

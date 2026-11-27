@@ -168,8 +168,10 @@ def github_callback(
         log.warning("sign-in failed: %s", exc)
         return _login_page(request, "GitHub did not confirm the sign-in. Try again.", 502)
     if not db.record_login(user.id, user.login):
-        log.warning("blocked account tried to sign in: %s", user.id)
-        return _login_page(request, "This account is not enabled.", 403)
+        log.warning("sign-in refused (not invited or blocked): %s", user.id)
+        return _login_page(
+            request, "This account is not allowed to sign in. Access is by invitation only.", 403
+        )
     return start_session(request, r, user.id, user.login)
 
 
@@ -186,5 +188,5 @@ def dev_login(
         return _login_page(request, "Invalid name: use dev-<letters or digits>.", 422)
     # Negative ids can never collide with a real GitHub id.
     github_id = -(int(hashlib.sha256(login.encode()).hexdigest()[:12], 16) + 1)
-    db.record_login(github_id, login)
+    db.record_login(github_id, login, trusted=True)
     return start_session(request, r, github_id, login)

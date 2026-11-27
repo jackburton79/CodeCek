@@ -53,7 +53,8 @@ def current_session(request: Request, r: redis.Redis = Depends(get_redis)) -> di
     sess = load_session(r, token) if token else None
     if sess is None:
         raise NotAuthenticatedError
-    if db.is_blocked(int(sess["gid"])):  # blocked after signing in: the session ends here
+    # Blocked, revoked or removed from ADMIN_LOGINS after signing in: the session ends here.
+    if not db.access_allowed(int(sess["gid"]), sess["login"]):
         destroy_session(r, token)
         raise NotAuthenticatedError
     sess["token"] = token
