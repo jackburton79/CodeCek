@@ -77,6 +77,7 @@
   <h2>Changes since the previous scan</h2>
   {% if diff %}
   <p class="muted small">{{ diff.older.created | utc }} &rarr; {{ diff.newer.created | utc }}. Findings are matched by rule, file and message, so moving code does not count as a change.</p>
+  {% if diff.not_compared %}<p class="alert warn small">Compared only on the tools both scans ran. Not compared: {{ tool_labels(diff.not_compared | join(",")) | join(", ") }}.</p>{% endif %}
   <div class="summary">
     <span><strong>{{ diff.new | length }}</strong> new</span>
     <span><strong>{{ diff.resolved | length }}</strong> resolved</span>

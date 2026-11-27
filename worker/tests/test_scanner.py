@@ -116,8 +116,8 @@ def test_scan_reports_each_stage(tmp_path, monkeypatch):
         yield scratch
 
     monkeypatch.setattr(scanner, "job_scratch", fake_scratch)
-    monkeypatch.setattr(scanner, "run_semgrep", lambda root, scratch: [])
-    monkeypatch.setattr(scanner, "run_cppcheck", lambda root, scratch: [])
+    monkeypatch.setattr(scanner, "run_semgrep", lambda root, scratch, packs=None: [])
+    monkeypatch.setattr(scanner, "run_cppcheck", lambda root, scratch, packs=None: [])
     seen = []
     scanner.scan(tmp_path, lambda name, number, total, cov: seen.append((name, number, total)))
     assert seen == [("semgrep", 1, 2), ("cppcheck", 2, 2)]

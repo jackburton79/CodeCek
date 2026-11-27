@@ -225,3 +225,116 @@ def test_rescan_obeys_the_same_limits_as_a_new_analysis(client, env):
     from app import events
 
     assert events.recent(kind="scan.refused")[0][0]["level"] == "warning"
+
+
+def _queued_job(env):
+    return json.loads(env.lpop("analysis:jobs"))
+
+
+def _scan_form(client, env, **fields):
+    data = {"repo_url": "https://github.com/owner/repo", "csrf_token": _csrf_of(env, _uid(env))}
+    return client.post("/analyses", data={**data, **fields}, headers=ORIGIN)
+
+
+def test_the_form_offers_every_tool_with_its_languages_and_purpose(client, env):
+    _login(client)
+    page = client.get("/").text
+    for item in ("semgrep:python", "semgrep:secrets", "cppcheck:c-cpp"):
+        assert f'value="{item}"' in page
+    assert "C, C++" in page and "Bugs, undefined behavior" in page
+
+
+def test_a_scan_uses_the_tools_chosen_in_the_form(client, env):
+    _login(client)
+    res = _scan_form(client, env, tools_form="1", tools=["semgrep:python", "cppcheck:c-cpp"])
+    assert res.status_code == 303
+    job = _queued_job(env)
+    assert job["tools"] == ["semgrep:python", "cppcheck:c-cpp"]
+    assert env.hget(f"analysis:{job['id']}", "tools") == "semgrep:python,cppcheck:c-cpp"
+
+
+def test_a_form_without_the_tools_field_gets_the_defaults(client, env):
+    _login(client)
+    assert _scan_form(client, env).status_code == 303
+    assert set(_queued_job(env)["tools"]) == {
+        "semgrep:python", "semgrep:javascript", "semgrep:cpp", "semgrep:secrets", "cppcheck:c-cpp"
+    }  # fmt: skip
+
+
+def test_an_empty_or_unknown_selection_is_refused_and_nothing_is_queued(client, env):
+    _login(client)
+    res = _scan_form(client, env, tools_form="1")
+    assert res.status_code == 422 and "Select at least one tool." in res.text
+    res = _scan_form(client, env, tools_form="1", tools=["semgrep:python", "../etc"])
+    assert res.status_code == 422 and "Unknown tool selected." in res.text
+    assert env.llen("analysis:jobs") == 0
+
+
+def test_rescan_repeats_the_tools_of_the_last_scan(client, env):
+    _login(client)
+    uid = _uid(env)
+    job_id = _seed(env, uid, "https://github.com/owner/repo", 1000, [_finding("r1")])
+    env.hset(f"analysis:{job_id}", "tools", "semgrep:python")
+    pid = store.project_id("https://github.com/owner/repo")
+    assert _rescan(client, env, uid, pid).status_code == 303
+    assert _queued_job(env)["tools"] == ["semgrep:python"]
+
+
+def _tooled(rule, tool, file="a.py"):
+    return {**_finding(rule, file=file), "tool": tool}
+
+
+def test_scans_with_different_tools_are_compared_only_on_the_tools_they_share(client, env):
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    old = _seed(env, uid, repo, 1000, [_tooled("py-rule", "semgrep:python"),
+                                       _tooled("cpp-rule", "cppcheck:c-cpp", "b.c")])  # fmt: skip
+    new = _seed(env, uid, repo, 2000, [_tooled("py-rule", "semgrep:python")])
+    env.hset(f"analysis:{old}", "tools_run", "semgrep:python,cppcheck:c-cpp")
+    env.hset(f"analysis:{new}", "tools_run", "semgrep:python")
+    page = client.get(f"/projects/{store.project_id(repo)}").text
+    assert "0</strong> resolved" in page and "cpp-rule" not in page
+    assert "Not compared" in page and "cppcheck · C / C++" in page
+
+
+def test_scans_with_the_same_tools_are_compared_as_before(client, env):
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    old = _seed(env, uid, repo, 1000, [_tooled("gone", "semgrep:python")])
+    new = _seed(env, uid, repo, 2000, [])
+    for job in (old, new):
+        env.hset(f"analysis:{job}", "tools_run", "semgrep:python")
+    page = client.get(f"/projects/{store.project_id(repo)}").text
+    assert "1</strong> resolved" in page and "Not compared" not in page
+
+
+def test_the_change_in_counts_is_not_shown_when_the_tools_differ(env):
+    uid = "u1"
+    repo = "https://github.com/owner/repo"
+    a = _seed(env, uid, repo, 1000, [_finding("r", severity="high")])
+    b = _seed(env, uid, repo, 2000, [])
+    env.hset(f"analysis:{a}", "tools_run", "semgrep:python,cppcheck:c-cpp")
+    env.hset(f"analysis:{b}", "tools_run", "semgrep:python")
+    assert store.list_projects(env, uid)[0]["delta"] is None
+    env.hset(f"analysis:{b}", "tools_run", "semgrep:python,cppcheck:c-cpp")
+    assert store.list_projects(env, uid)[0]["delta"]["high"] == -1
+
+
+def test_the_result_page_lists_the_tools_that_ran_and_the_ones_that_did_not(client, env):
+    _login(client)
+    uid = _uid(env)
+    job = _seed(env, uid, "https://github.com/owner/repo", 1000, [_finding("r1")])
+    env.hset(
+        f"analysis:{job}",
+        mapping={
+            "tools_run": "semgrep:python",
+            "tools_skipped": "cppcheck:c-cpp=no matching files",
+            "files_total": "1",
+            "files_supported": "1",
+            "languages": "Python:1",
+        },
+    )
+    page = client.get(f"/analyses/{job}").text
+    assert "Semgrep · Python" in page and "cppcheck · C / C++ (no matching files)" in page

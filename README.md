@@ -58,6 +58,8 @@ Production signs in with GitHub only: set `PUBLIC_URL`, `GITHUB_CLIENT_ID` and `
 
 Access is **by invitation only**: logins in `ADMIN_LOGINS` can always sign in, everyone else must be invited first. Manage access with `docker compose exec api python -m app.manage invite <login|id> | revoke <login|id> | invites | accounts | block <login|id> | unblock <login|id>`, or from the **Admin** page in the web app (visible only to `ADMIN_LOGINS`; entries can be logins or numeric GitHub ids, ids survive renames).
 
+Before each scan you can choose which tools run (Semgrep rule packs per language, cppcheck), with the languages and purpose of each shown next to it; tools that do not apply to the repository are skipped with a note. The comparison in a project only considers the tools both scans used. How to add a tool: [docs/adding-tools.md](docs/adding-tools.md).
+
 The **Admin → Event log** page shows what happened in the application (sign-ins and refused sign-ins, admin actions, scans created or refused, rejected CSRF tokens, server errors), newest first. Events are stored in the same SQLite database, kept for 30 days and at most 10,000; they contain GitHub logins and short reasons, never tokens, IP addresses or scanned code. Logs of the other containers are still read with `docker logs`.
 
 Then open <http://localhost:8000>, sign in, paste a repository URL such as `https://github.com/owner/repo` and start the scan.

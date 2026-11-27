@@ -5,11 +5,12 @@
 <section class="card hero">
   <div>
     <h1>Scan a repository</h1>
-    <p class="muted">Paste the URL of a public Git repository. The code is analyzed with Semgrep and cppcheck in an isolated worker.</p>
+    <p class="muted">Paste the URL of a public Git repository. The code is analyzed in an isolated worker, with the tools you choose below.</p>
   </div>
   {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
-  <form class="inline" method="post" action="/analyses">
+  <form class="inline" id="scanform" method="post" action="/analyses">
     <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    <input type="hidden" name="tools_form" value="1">
     <label class="urlfield">
       {{ icon("repo") }}
       <span class="sr-only">Repository URL</span>
@@ -17,6 +18,19 @@
     </label>
     <button class="big" type="submit">{{ icon("search", 16) }} Start scan</button>
   </form>
+  <details class="tools"{% if selected is not none %} open{% endif %}>
+    <summary>Tools <span class="muted">choose what to run</span></summary>
+    {% for g in tool_groups(selected) %}
+    <fieldset>
+      <legend>{{ g.name }} <span class="chip">{{ g.cost }} cost</span></legend>
+      <p class="muted small">{{ g.summary }}</p>
+      {% for it in g.packs %}
+      <label class="check"><input type="checkbox" name="tools" value="{{ it.id }}" form="scanform"{% if it.checked %} checked{% endif %}> {{ it.name }} <span class="muted">{{ it.languages }}</span></label>
+      {% endfor %}
+    </fieldset>
+    {% endfor %}
+    <p class="muted small">A tool is skipped, with a note in the result, when the repository has no files it can analyze.</p>
+  </details>
   <div class="chips">
     Supported hosts <span class="chip">github.com</span><span class="chip">gitlab.com</span><span class="chip">codeberg.org</span>
     <span class="push">Results are kept for 24 hours</span>

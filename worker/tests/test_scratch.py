@@ -257,7 +257,7 @@ def test_scan_removes_its_private_directory(tmp_path, monkeypatch):
     base.mkdir()
     created = []
 
-    def fake_semgrep(root, scratch):
+    def fake_semgrep(root, scratch, packs=None):
         created.append(scratch)
         assert scratch.is_dir() and scratch.parent == base
         (scratch / "left-behind").write_text("x")

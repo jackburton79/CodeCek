@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from worker_app import catalog
 from worker_app.scratch import job_scratch, run_in_own_group
 
 RULES_DIR = Path(os.environ.get("RULES_DIR", "/srv/rules"))
@@ -63,9 +64,11 @@ def parse_findings(semgrep_json: dict, root: Path) -> list[dict]:
         extra = res.get("extra", {})
         meta = extra.get("metadata") or {}
         cwe = meta.get("cwe")
+        rule = _short_rule_id(str(res.get("check_id", "")))
         findings.append(
             {
-                "rule": _short_rule_id(str(res.get("check_id", ""))),
+                "rule": rule,
+                "tool": catalog.semgrep_pack_for_rule(rule) or "semgrep",
                 "severity": _SEVERITY_MAP.get(str(extra.get("severity", "")).upper(), "low"),
                 "category": str(meta.get("category", "other"))[:50],
                 "cwe": cwe if isinstance(cwe, str) else None,
@@ -86,12 +89,21 @@ def summarize(findings: list[dict]) -> dict[str, int]:
     return counts
 
 
-def run_semgrep(root: Path, scratch: Path) -> list[dict]:
+def _semgrep_configs(packs: list[str] | None) -> list[str]:
+    """--config arguments: the whole rules directory, or only the files of the chosen packs."""
+    if packs is None:
+        return ["--config", str(RULES_DIR)]
+    args: list[str] = []
+    for item_id in packs:
+        args += ["--config", str(RULES_DIR / catalog.items()[item_id]["file"])]
+    return args
+
+
+def run_semgrep(root: Path, scratch: Path, packs: list[str] | None = None) -> list[dict]:
     cmd = [
         SEMGREP_BIN,
         "scan",
-        "--config",
-        str(RULES_DIR),
+        *_semgrep_configs(packs),
         "--json",
         "--quiet",
         "--metrics=off",
@@ -177,6 +189,7 @@ def parse_cppcheck(output: str, root: Path) -> list[dict]:
         findings.append(
             {
                 "rule": f"cppcheck.{check_id}"[:200],
+                "tool": "cppcheck:c-cpp",
                 "severity": mapped[0],
                 "category": mapped[1],
                 "cwe": f"CWE-{cwe}" if cwe.isdigit() and cwe != "0" else None,
@@ -215,33 +228,55 @@ class ScanResult:
     findings: list[dict]
     warnings: list[str]
     coverage: dict[str, str]
+    tools_run: list[str]
+    tools_skipped: dict[str, str]
 
 
 StageCallback = Callable[[str, int, int, dict[str, str]], None]
 
 
-def scan(root: Path, on_stage: StageCallback | None = None) -> ScanResult:
-    """Run every applicable analyzer. One failing analyzer does not discard the others.
+def scan(root: Path, on_stage: StageCallback | None = None, selection: object = None) -> ScanResult:
+    """Run the requested analyzers that apply to this tree. One failing analyzer does not
+    discard the others.
 
+    selection is a list of catalog ids ("semgrep:python"), or None for the defaults.
     on_stage(name, number, total, coverage) is called before each analyzer starts.
     """
     cov = coverage(root)
     languages = {item.rpartition(":")[0] for item in cov["languages"].split(",") if item}
-    runners = [("semgrep", run_semgrep)]
-    if languages & _C_FAMILY:
-        runners.append(("cppcheck", run_cppcheck))
+    try:
+        chosen = catalog.plan(selection, languages)
+    except catalog.SelectionError as exc:
+        raise ScanError(str(exc)) from exc
+    runners: list[tuple[str, list[str], Callable[[Path, Path], list[dict]]]] = []
+    if chosen.semgrep:
+        runners.append(
+            (
+                "semgrep",
+                chosen.semgrep,
+                lambda root, scratch: run_semgrep(root, scratch, chosen.semgrep),
+            )
+        )
+    if chosen.cppcheck:
+        runners.append(("cppcheck", chosen.cppcheck, run_cppcheck))
+    if not runners:
+        raise ScanError("none of the selected tools applies to the files in this repository")
     findings: list[dict] = []
     warnings: list[str] = []
+    tools_run: list[str] = []
+    skipped = dict(chosen.skipped)
     # One private directory for the whole scan, gone when it ends (SEC-009).
     with job_scratch() as scratch:
-        for number, (name, runner) in enumerate(runners, start=1):
+        for number, (name, item_ids, runner) in enumerate(runners, start=1):
             if on_stage is not None:
                 on_stage(name, number, len(runners), cov)
             try:
                 findings.extend(runner(root, scratch))
+                tools_run += item_ids
             except ScanError as exc:
                 warnings.append(f"{name}: {exc}")
+                skipped.update({i: "failed" for i in item_ids})
     if len(warnings) == len(runners):
         raise ScanError("; ".join(warnings))
     findings.sort(key=lambda f: (_SEVERITY_ORDER[f["severity"]], f["file"], f["line"]))
-    return ScanResult(findings[:MAX_FINDINGS], warnings, cov)
+    return ScanResult(findings[:MAX_FINDINGS], warnings, cov, tools_run, skipped)

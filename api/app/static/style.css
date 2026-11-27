@@ -233,3 +233,9 @@ td.num { font-variant-numeric: tabular-nums; }
   .row.head.scan-row { display: none; }
   .stat .value { font-size: 1.6rem; }
 }
+
+details.tools { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .9rem; }
+details.tools summary { cursor: pointer; font-weight: 600; }
+details.tools fieldset { border: 0; margin: .8rem 0 0; padding: 0; }
+details.tools legend { font-weight: 600; padding: 0; }
+.check { display: flex; gap: .5rem; align-items: center; margin: .25rem 0; }

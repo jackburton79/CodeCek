@@ -7,6 +7,7 @@ It never executes code from the repositories.
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import time
@@ -37,12 +38,34 @@ def _stop(*_):
     _running = False
 
 
+_TOOL_ID = re.compile(r"[a-z0-9-]{1,30}:[a-z0-9-]{1,30}")
+MAX_TOOLS = 50
+
+
+def _tools(job: dict) -> list[str] | None:
+    """The tool selection to hand on to the worker: only well-formed ids, nothing else.
+
+    The fetcher does not know the catalog; the worker checks the ids against it.
+    """
+    tools = job.get("tools")
+    if tools is None:
+        return None
+    if (
+        not isinstance(tools, list)
+        or len(tools) > MAX_TOOLS
+        or not all(isinstance(t, str) and _TOOL_ID.fullmatch(t) for t in tools)
+    ):
+        raise FetchError("invalid tool selection")
+    return tools
+
+
 def fetch(r: redis.Redis, job: dict) -> None:
     job_id = str(uuid.UUID(job["id"]))
     key = f"analysis:{job_id}"
     workdir = WORKSPACES / job_id
     r.hset(key, mapping={"status": "fetching"})
     try:
+        tools = _tools(job)
         if not has_capacity(WORKSPACES):
             raise FetchError("service busy, try again later")
         workdir.mkdir(mode=0o755)
@@ -62,7 +85,7 @@ def fetch(r: redis.Redis, job: dict) -> None:
         log.warning("job %s fetch failed: %s", job_id, exc)
         return
     r.hset(key, mapping={"status": "fetched"})
-    r.rpush(SCAN_QUEUE, json.dumps({"id": job_id}))
+    r.rpush(SCAN_QUEUE, json.dumps({"id": job_id, **({"tools": tools} if tools else {})}))
 
 
 def cleanup(job: dict) -> None:

@@ -6,7 +6,7 @@ import math
 import time
 import uuid
 from pathlib import Path
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 from urllib.parse import urlencode
 
 import redis
@@ -15,7 +15,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app import db, events, store
+from app import catalog, db, events, store
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
 from app.redis_client import get_redis
@@ -42,6 +42,9 @@ ACTIVE_MAX_AGE_SECONDS = 3600
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["app_version"] = app_version
+templates.env.globals["tool_groups"] = catalog.groups
+templates.env.globals["tool_labels"] = catalog.labels
+templates.env.globals["tools_skipped"] = catalog.skipped
 router = APIRouter()
 
 
@@ -113,10 +116,11 @@ class Refusal(NamedTuple):
 
 
 def submit_analysis(
-    r: redis.Redis, uid: str, repo_url: str, actor: str = ""
+    r: redis.Redis, uid: str, repo_url: str, actor: str = "", tools: list[str] | None = None
 ) -> tuple[str | None, Refusal | None]:
     """Queue a new analysis of an already validated URL: (job id, None) or (None, why not)."""
-    job_id, refusal = _enqueue(r, uid, repo_url)
+    tools = tools or catalog.default_ids()
+    job_id, refusal = _enqueue(r, uid, repo_url, tools)
     if refusal:
         events.record("warning", "scan.refused", refusal.message, actor=actor)
     else:
@@ -124,7 +128,9 @@ def submit_analysis(
     return job_id, refusal
 
 
-def _enqueue(r: redis.Redis, uid: str, repo_url: str) -> tuple[str | None, Refusal | None]:
+def _enqueue(
+    r: redis.Redis, uid: str, repo_url: str, tools: list[str]
+) -> tuple[str | None, Refusal | None]:
     # Capacity checks come before the hourly budget so a refused request does not use it up.
     # They are checked, then acted on, without a lock: under a burst the limits can be
     # exceeded by a few jobs, which is harmless for a limit meant to bound the queue.
@@ -143,6 +149,7 @@ def _enqueue(r: redis.Redis, uid: str, repo_url: str) -> tuple[str | None, Refus
         mapping={
             "status": "queued",
             "repo_url": repo_url,
+            "tools": ",".join(tools),
             "owner": uid,
             "created": str(int(time.time())),
         },
@@ -152,7 +159,7 @@ def _enqueue(r: redis.Redis, uid: str, repo_url: str) -> tuple[str | None, Refus
     r.zadd(list_key, {job_id: time.time()})
     r.zremrangebyrank(list_key, 0, -(MAX_LISTED + 1))
     r.expire(list_key, 7 * 24 * 3600)
-    r.rpush(QUEUE, json.dumps({"id": job_id, "repo_url": repo_url}))
+    r.rpush(QUEUE, json.dumps({"id": job_id, "repo_url": repo_url, "tools": tools}))
     return job_id, None
 
 
@@ -164,6 +171,7 @@ def _dashboard(
     error: str | None = None,
     status_code: int = 200,
     retry_after: int | None = None,
+    selected: list[str] | None = None,
 ) -> Response:
     list_key = f"user:{sess['uid']}:analyses"
     items = []
@@ -176,7 +184,7 @@ def _dashboard(
     response = templates.TemplateResponse(
         request,
         "dashboard.html",
-        {"sess": sess, "items": items, "error": error},
+        {"sess": sess, "items": items, "error": error, "selected": selected},
         status_code=status_code,
     )
     if retry_after is not None:
@@ -211,6 +219,8 @@ def create_analysis(
     request: Request,
     repo_url: str = Form(max_length=500),
     csrf_token: str = Form(max_length=200),
+    tools: Annotated[list[str] | None, Form()] = None,
+    tools_form: str = Form(default="", max_length=5),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
@@ -220,7 +230,13 @@ def create_analysis(
     except ValidationError as exc:
         message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
         return _dashboard(request, r, sess, error=message, status_code=422)
-    job_id, refusal = submit_analysis(r, sess["uid"], req.repo_url, sess["login"])
+    # Without the marker field (scripts, old pages) the default tools are used; with it, an
+    # empty selection is a mistake the user should hear about.
+    try:
+        selection = catalog.parse(tools or []) if tools_form else catalog.default_ids()
+    except ValueError as exc:
+        return _dashboard(request, r, sess, error=str(exc), status_code=422, selected=tools or [])
+    job_id, refusal = submit_analysis(r, sess["uid"], req.repo_url, sess["login"], selection)
     if refusal:
         return _dashboard(
             request,
