@@ -4,19 +4,10 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open       | 0 | 1 | 3 | 6 | 2 |
+| Open | 0 | 0 | 3 | 6 | 2 |
+| Fixed, awaiting verify | 0 | 1 | 0 | 0 | 0 |
 
 ## Open
-
-### SEC-001 · High · Una sola credenziale Redis condivisa da tutti i servizi, compresi quelli che toccano codice non fidato; Redis contiene anche le sessioni
-- **Where:** docker-compose.yml:49 (services.worker.environment.REDIS_PASSWORD), docker-compose.yml:35 (services.fetcher.environment.REDIS_PASSWORD), docker-compose.yml:64 (services.redis.command.requirepass), api/app/sessions.py:18 (create_session)
-- **Category:** A06:2025 · CWE-653 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** worker e fetcher ricevono la stessa REDIS_PASSWORD dell'API (docker-compose.yml, ambiente di ciascun servizio). Redis ha un solo utente (--requirepass, nessuna ACL) e contiene le sessioni (session:<sha256> con uid, email, csrf: sessions.py:18), le code e i risultati di tutti gli utenti. Il worker lancia Semgrep e cppcheck su codice non fidato: l'ambiente passato al sottoprocesso è filtrato (scanner.py:104-109), ma un analizzatore compromesso gira con lo stesso utente del processo padre, quindi può leggere /proc/<padre>/environ o aprire direttamente una connessione alla rete backend, dove Redis è raggiungibile. Il fetcher ha in più accesso a internet. Il rischio dipende da una vulnerabilità negli analizzatori o in git: il codice dell'app non ne contiene una.
-- **Impact:** Chi prende il controllo di un analizzatore può scrivere una sessione valida per qualunque utente (account takeover), leggere e cancellare le analisi di tutti, alterare le code e, dal fetcher, far uscire i dati verso internet.
-- **How to fix:** Dare a ogni servizio un utente Redis con ACL minime (worker: solo BLPOP analysis:scan, RPUSH analysis:cleanup, HSET/SET su analysis:*; fetcher: solo le sue code e HSET analysis:*; API: tutto). Ancora meglio, tenere le sessioni e i contatori di rate limit in un'istanza Redis separata che worker e fetcher non raggiungono. Passare le password come Docker secrets, non come variabili d'ambiente. Far girare Semgrep/cppcheck con un utente diverso dal processo Python che ha le credenziali.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
-- **Compliance:** Dati personali (GDPR, se in UE) (da verificare con il responsabile)
 
 ### SEC-002 · Medium · Nessun limite effettivo sul disco dei clone; workspace orfani se un servizio si ferma a metà job
 - **Where:** fetcher/fetcher_app/git_ops.py:102 (clone), fetcher/fetcher_app/git_ops.py:18, worker/worker_app/main.py:60 (process), docker-compose.yml:76 (volumes.workspaces)
@@ -120,7 +111,18 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 ## Fixed, awaiting verification
 
-Nessuno.
+### SEC-001 · High · Una sola credenziale Redis condivisa da tutti i servizi, compresi quelli che toccano codice non fidato; Redis contiene anche le sessioni
+- **Where:** docker-compose.yml:49 (services.worker.environment.REDIS_PASSWORD), docker-compose.yml:35 (services.fetcher.environment.REDIS_PASSWORD), docker-compose.yml:64 (services.redis.command.requirepass), api/app/sessions.py:18 (create_session)
+- **Category:** A06:2025 · CWE-653 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** worker e fetcher ricevono la stessa REDIS_PASSWORD dell'API (docker-compose.yml, ambiente di ciascun servizio). Redis ha un solo utente (--requirepass, nessuna ACL) e contiene le sessioni (session:<sha256> con uid, email, csrf: sessions.py:18), le code e i risultati di tutti gli utenti. Il worker lancia Semgrep e cppcheck su codice non fidato: l'ambiente passato al sottoprocesso è filtrato (scanner.py:104-109), ma un analizzatore compromesso gira con lo stesso utente del processo padre, quindi può leggere /proc/<padre>/environ o aprire direttamente una connessione alla rete backend, dove Redis è raggiungibile. Il fetcher ha in più accesso a internet. Il rischio dipende da una vulnerabilità negli analizzatori o in git: il codice dell'app non ne contiene una.
+- **Impact:** Chi prende il controllo di un analizzatore può scrivere una sessione valida per qualunque utente (account takeover), leggere e cancellare le analisi di tutti, alterare le code e, dal fetcher, far uscire i dati verso internet.
+- **How to fix:** Dare a ogni servizio un utente Redis con ACL minime (worker: solo BLPOP analysis:scan, RPUSH analysis:cleanup, HSET/SET su analysis:*; fetcher: solo le sue code e HSET analysis:*; API: tutto). Ancora meglio, tenere le sessioni e i contatori di rate limit in un'istanza Redis separata che worker e fetcher non raggiungono. Passare le password come Docker secrets, non come variabili d'ambiente. Far girare Semgrep/cppcheck con un utente diverso dal processo Python che ha le credenziali.
+- **Root cause (dichiarata):** Redis ha un solo utente e una sola password: worker e fetcher, che trattano codice non fidato, hanno gli stessi permessi dell'API e quindi possono scrivere le sessioni (session:*).
+- **Fix:** Redis parte da infra/redis/entrypoint.sh, che genera le ACL (solo hash delle password): utente default disabilitato e tre utenti api, fetcher, worker, ciascuno con password e permessi propri. Worker e fetcher sono in sola scrittura sui dati delle analisi e non vedono sessioni, rate limit ed elenchi utente. Test aggiunti: infra/redis/test_acl.sh (38 controlli, passati in locale su Redis 7.0.15 e verificato che falliscano se al worker si ridà accesso alle sessioni), infra/redis/test_client.py e job CI redis-acl su redis:7.4-alpine con i vincoli di produzione (questi due non ancora eseguiti). Limite residuo: un servizio compromesso può ancora sovrascrivere i risultati di un'analisi, non leggerli; Semgrep resta con lo stesso utente del processo Python del worker.
+- **Fix commit:** 555162e (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+- **Compliance:** Dati personali (GDPR, se in UE) (da verificare con il responsabile)
 
 ## Accepted risks (with expiry dates)
 

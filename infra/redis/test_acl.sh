@@ -1,0 +1,113 @@
+#!/bin/sh
+# Regression test for SEC-001: checks, against a running Redis started with
+# infra/redis/entrypoint.sh, that each service user has only the permissions it needs.
+#
+# Usage: REDIS_API_PASSWORD=... REDIS_FETCHER_PASSWORD=... REDIS_WORKER_PASSWORD=... \
+#        [REDIS_HOST=127.0.0.1] [REDIS_PORT=6379] sh infra/redis/test_acl.sh
+set -u
+
+HOST="${REDIS_HOST:-127.0.0.1}"
+PORT="${REDIS_PORT:-6379}"
+JOB="analysis:11111111-2222-3333-4444-555555555555"
+FAILED=0
+
+# rc <user> <password> <redis command...>: prints the reply (errors included).
+rc() {
+  user="$1"
+  pass="$2"
+  shift 2
+  redis-cli -h "$HOST" -p "$PORT" --user "$user" --pass "$pass" --no-auth-warning "$@" 2>&1
+}
+
+allowed() {
+  name="$1"
+  out="$2"
+  case "$out" in
+    *NOPERM* | *NOAUTH* | *WRONGPASS* | *"(error)"* | *ERR* | *"Could not connect"*)
+      echo "FAIL  $name: expected success, got: $out"
+      FAILED=1
+      ;;
+    *) echo "ok    $name" ;;
+  esac
+}
+
+denied() {
+  name="$1"
+  out="$2"
+  case "$out" in
+    *NOPERM* | *NOAUTH* | *WRONGPASS*) echo "ok    $name" ;;
+    *)
+      echo "FAIL  $name: expected a permission error, got: $out"
+      FAILED=1
+      ;;
+  esac
+}
+
+A="$REDIS_API_PASSWORD"
+F="$REDIS_FETCHER_PASSWORD"
+W="$REDIS_WORKER_PASSWORD"
+
+# Without a working server the checks below would prove nothing: stop early.
+for u in "api $A" "fetcher $F" "worker $W"; do
+  # shellcheck disable=SC2086
+  set -- $u
+  case "$(rc "$1" "$2" ping)" in
+    PONG) ;;
+    *)
+      echo "FAIL  cannot authenticate as $1 on $HOST:$PORT"
+      exit 2
+      ;;
+  esac
+done
+
+echo "== default user"
+denied "no credentials" "$(redis-cli -h "$HOST" -p "$PORT" ping 2>&1)"
+denied "default user is disabled" "$(rc default "$A" ping)"
+denied "wrong password" "$(rc worker "not-the-right-password" ping)"
+
+echo "== api"
+allowed "api creates a session" "$(rc api "$A" hset session:abc uid 1 email a@example.com csrf x)"
+allowed "api reads a session" "$(rc api "$A" hgetall session:abc)"
+allowed "api rate limit" "$(rc api "$A" incr rl:login:ip:1.2.3.4)"
+allowed "api enqueues a job" "$(rc api "$A" rpush analysis:jobs '{}')"
+allowed "api reads a job" "$(rc api "$A" hgetall "$JOB")"
+denied "api cannot flush" "$(rc api "$A" flushall)"
+denied "api cannot read config" "$(rc api "$A" config get '*')"
+denied "api cannot list keys" "$(rc api "$A" keys '*')"
+denied "api cannot run scripts" "$(rc api "$A" eval 'return 1' 0)"
+
+echo "== fetcher"
+allowed "fetcher pops a job" "$(rc fetcher "$F" blpop analysis:jobs 1)"
+allowed "fetcher updates status" "$(rc fetcher "$F" hset "$JOB" status fetching)"
+allowed "fetcher queues a scan" "$(rc fetcher "$F" rpush analysis:scan '{}')"
+denied "fetcher cannot read a job" "$(rc fetcher "$F" hgetall "$JOB")"
+denied "fetcher cannot read findings" "$(rc fetcher "$F" get "$JOB:findings")"
+denied "fetcher cannot write sessions" "$(rc fetcher "$F" hset session:abc uid 2)"
+denied "fetcher cannot read sessions" "$(rc fetcher "$F" hgetall session:abc)"
+denied "fetcher cannot touch rate limits" "$(rc fetcher "$F" incr rl:login:ip:1.2.3.4)"
+denied "fetcher cannot pop the scan queue" "$(rc fetcher "$F" blpop analysis:scan 1)"
+denied "fetcher cannot flush" "$(rc fetcher "$F" flushall)"
+
+echo "== worker"
+allowed "worker pops a scan" "$(rc worker "$W" blpop analysis:scan 1)"
+allowed "worker updates status" "$(rc worker "$W" hset "$JOB" status running)"
+allowed "worker stores findings" "$(rc worker "$W" set "$JOB:findings" '[]' ex 60)"
+allowed "worker asks for cleanup" "$(rc worker "$W" rpush analysis:cleanup '{}')"
+denied "worker cannot read a job" "$(rc worker "$W" hgetall "$JOB")"
+denied "worker cannot read findings" "$(rc worker "$W" get "$JOB:findings")"
+denied "worker cannot write sessions" "$(rc worker "$W" hset session:abc uid 2 email evil@example.com csrf x)"
+denied "worker cannot read sessions" "$(rc worker "$W" hgetall session:abc)"
+denied "worker cannot touch rate limits" "$(rc worker "$W" incr rl:login:ip:1.2.3.4)"
+denied "worker cannot touch user lists" "$(rc worker "$W" zadd user:1:analyses 1 x)"
+denied "worker cannot enqueue jobs" "$(rc worker "$W" rpush analysis:jobs '{}')"
+denied "worker cannot pop jobs" "$(rc worker "$W" blpop analysis:jobs 1)"
+denied "worker cannot flush" "$(rc worker "$W" flushall)"
+denied "worker cannot read config" "$(rc worker "$W" config get '*')"
+denied "worker cannot list keys" "$(rc worker "$W" keys '*')"
+denied "worker cannot run scripts" "$(rc worker "$W" eval 'return 1' 0)"
+
+if [ "$FAILED" -ne 0 ]; then
+  echo "ACL test FAILED"
+  exit 1
+fi
+echo "ACL test passed"

@@ -85,8 +85,8 @@
       "compliance": [
         "Dati personali (GDPR, se in UE)"
       ],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -96,9 +96,9 @@
         "run": "R1",
         "commit": "a2beb85"
       },
-      "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "rootCause": "Redis ha un solo utente e una sola password: worker e fetcher, che trattano codice non fidato, hanno gli stessi permessi dell'API e quindi possono scrivere le sessioni (session:*).",
+      "fixNote": "Redis parte da infra/redis/entrypoint.sh, che genera le ACL (solo hash delle password): utente default disabilitato e tre utenti api, fetcher, worker, ciascuno con password e permessi propri. Worker e fetcher sono in sola scrittura sui dati delle analisi e non vedono sessioni, rate limit ed elenchi utente. Test aggiunti: infra/redis/test_acl.sh (38 controlli, passati in locale su Redis 7.0.15 e verificato che falliscano se al worker si ridà accesso alle sessioni), infra/redis/test_client.py e job CI redis-acl su redis:7.4-alpine con i vincoli di produzione (questi due non ancora eseguiti). Limite residuo: un servizio compromesso può ancora sovrascrivere i risultati di un'analisi, non leggerli; Semgrep resta con lo stesso utente del processo Python del worker.",
+      "fixCommit": "555162e",
       "verification": null,
       "secret": null,
       "falsePositive": null,

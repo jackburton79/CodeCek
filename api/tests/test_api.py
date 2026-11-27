@@ -275,3 +275,17 @@ def test_codeberg_urls_are_accepted(client, env):
     )
     assert res.status_code == 303
     assert env.llen("analysis:jobs") == 1
+
+
+def test_redis_client_uses_the_service_credentials(monkeypatch):
+    # Each service connects to Redis as its own ACL user (SEC-001).
+    secret = "x" * 20
+    monkeypatch.setenv("REDIS_USERNAME", "api")
+    monkeypatch.setenv("REDIS_PASSWORD", secret)
+    get_redis.cache_clear()
+    try:
+        kwargs = get_redis().connection_pool.connection_kwargs
+        assert kwargs["username"] == "api"
+        assert kwargs["password"] == secret
+    finally:
+        get_redis.cache_clear()
