@@ -11,7 +11,7 @@
     "maxAcceptDays": 90,
     "criticalAcceptable": false
   },
-  "nextId": 13,
+  "nextId": 14,
   "runs": [
     {
       "id": "R1",
@@ -227,7 +227,7 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": "uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account.",
+      "fixNote": "uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account. AGGIORNAMENTO (login GitHub): il codice del login con password e il suo rate limit sono stati rimossi; i contatori atomici sono in api/app/ratelimit.py e limitano ora i passaggi /auth/github/* per IP (rl:oauth:ip:*). Il rilevamento dell'IP reale via TRUSTED_PROXY_IPS resta valido.",
       "fixCommit": "ec231ec",
       "verification": null,
       "secret": null,
@@ -567,8 +567,8 @@
       "impact": "Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.",
       "fix": "Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -579,8 +579,8 @@
         "commit": "a2beb85"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "Due livelli. Sempre: ogni scansione ha una directory privata con nome casuale (HOME e TMPDIR degli analizzatori) rimossa alla fine, e ogni analizzatore gira in un proprio gruppo di processi che viene ucciso a fine corsa o al timeout (prima, al timeout restavano vivi i processi figli di Semgrep); toccano solo ciò che hanno creato, quindi sono sicuri anche su un portatile. Solo nell'immagine (WORKER_ISOLATED=1): dopo ogni job il worker uccide tutti gli altri processi del suo utente, anche quelli usciti dal gruppo, e svuota /tmp; se non ci riesce esce e il container riparte pulito. Il container ha un init come PID 1. Test in worker/tests/test_scratch.py, passati sia come root sia come utente non privilegiato. ATTENZIONE: la PR #27 era stata mergiata nel branch del proxy dopo #26, quindi il fix non era in main; riportato in main con la PR #29. Limiti residui: non è l'isolamento di un container per job (la memoria del processo worker e ciò che gli analizzatori raggiungono fuori da /tmp e dai loro processi non vengono azzerati); non provato in un container reale con `init: true`, read-only e senza capability: provalo in staging con due scansioni di fila.",
+      "fixCommit": "8b5f534, ac98d72 (PR #29)",
       "verification": null,
       "secret": null,
       "falsePositive": null,
@@ -726,8 +726,8 @@
       "impact": "Nessun accesso non autorizzato; solo un cookie inutile che resta nel browser.",
       "fix": "Passare secure=True, httponly=True, samesite=\"lax\" a delete_cookie (in produzione).",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R1",
         "commit": "a2beb85",
@@ -736,6 +736,51 @@
       "lastSeen": {
         "run": "R1",
         "commit": "a2beb85"
+      },
+      "rootCause": null,
+      "fixNote": "Corretto di passaggio nella migrazione al login GitHub: il cookie di sessione e quello dello stato OAuth si cancellano con l'helper clear_cookie, con gli stessi attributi usati per crearli (Secure, HttpOnly, SameSite, prefisso __Host-). Test in api/tests/test_auth_routes.py (solo in CI).",
+      "fixCommit": "963fe97",
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-013",
+      "title": "L'API ha uscita non filtrata verso internet attraverso la rete edge",
+      "severity": "Low",
+      "confidence": "Likely",
+      "owasp": "A02:2025",
+      "cwe": "CWE-284",
+      "llm": null,
+      "locations": [
+        {
+          "file": "docker-compose.yml",
+          "line": 38,
+          "symbol": "services.api.networks.edge",
+          "fingerprint": "8bda288618f20ce6",
+          "fpInput": "CWE-284|docker-compose.yml|services.api.networks.edge",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "La rete edge è una bridge normale (serve a pubblicare la porta 8000), quindi il container api può aprire connessioni verso qualunque host, anche se per GitHub usa egress-proxy-auth. Con l'accesso GitHub l'API tratta input di chiunque abbia un account, ma non esegue codice dei repository. Non verificato su un host reale.",
+      "impact": "Un'API compromessa potrebbe portare fuori dati (sessioni, codice) o raggiungere servizi interni e il metadata del cloud.",
+      "fix": "Regola sull'host nella catena DOCKER-USER che scarta le connessioni NEW in uscita dalla subnet edge (172.30.0.0/24), documentata in docs/deployment.md; non applicabile dal repository. Alternativa: mettere il reverse proxy in un container sulla rete edge e rendere internal il resto.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R1",
+        "commit": "963fe97",
+        "date": "2026-11-27"
+      },
+      "lastSeen": {
+        "run": "R1",
+        "commit": "963fe97"
       },
       "rootCause": null,
       "fixNote": null,

@@ -4,8 +4,8 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 4 | 2 |
-| Fixed, awaiting verify | 0 | 1 | 3 | 2 | 0 |
+| Open | 0 | 0 | 0 | 4 | 1 |
+| Fixed, awaiting verify | 0 | 1 | 3 | 3 | 1 |
 
 ## Open
 
@@ -37,15 +37,6 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **How to fix:** Usare lo SHA completo del commit seguito dal tag in commento; Dependabot lo aggiorna già.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
-### SEC-009 · Low · Lo stesso container worker serve tutti gli utenti, con /tmp persistente tra un job e l'altro
-- **Where:** worker/worker_app/main.py:80 (main), docker-compose.yml:52 (services.worker.tmpfs)
-- **Category:** A06:2025 · CWE-653 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** Il worker è un processo unico a lunga durata che esegue i job in sequenza; HOME=/tmp (scanner.py) e il tmpfs vengono conservati finché il container resta attivo. Un analizzatore compromesso durante un job potrebbe lasciare file (per esempio configurazione in $HOME/.semgrep) che influenzano i job di altri utenti.
-- **Impact:** Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.
-- **How to fix:** Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
-
 ### SEC-011 · Info · Il .dockerignore nella radice non si applica ai contesti di build ./api, ./worker, ./fetcher
 - **Where:** .dockerignore:3 (build-context), docker-compose.yml:14 (services.api.build)
 - **Category:** A02:2025 · CWE-538 · Confidence: Confirmed
@@ -55,13 +46,13 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **How to fix:** Aggiungere un .dockerignore in ciascuna cartella di servizio.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
-### SEC-012 · Info · Al logout il cookie __Host-session viene cancellato senza l'attributo Secure
-- **Where:** api/app/web.py:155 (logout)
-- **Category:** A07:2025 · CWE-613 · Confidence: Likely
+### SEC-013 · Low · L'API ha uscita non filtrata verso internet attraverso la rete edge
+- **Where:** docker-compose.yml:38 (services.api.networks.edge)
+- **Category:** A02:2025 · CWE-284 · Confidence: Likely
 - **Found by:** AI review
-- **What's wrong:** I browser rifiutano un Set-Cookie con prefisso __Host- privo di Secure: la cancellazione può non avvenire e il cookie resta nel browser fino alla scadenza. La sessione lato server viene distrutta comunque (destroy_session), quindi il cookie residuo non dà accesso.
-- **Impact:** Nessun accesso non autorizzato; solo un cookie inutile che resta nel browser.
-- **How to fix:** Passare secure=True, httponly=True, samesite="lax" a delete_cookie (in produzione).
+- **What's wrong:** La rete edge è una bridge normale (serve a pubblicare la porta 8000), quindi il container api può aprire connessioni verso qualunque host, anche se per GitHub usa egress-proxy-auth. Con l'accesso GitHub l'API tratta input di chiunque abbia un account, ma non esegue codice dei repository. Non verificato su un host reale.
+- **Impact:** Un'API compromessa potrebbe portare fuori dati (sessioni, codice) o raggiungere servizi interni e il metadata del cloud.
+- **How to fix:** Regola sull'host nella catena DOCKER-USER che scarta le connessioni NEW in uscita dalla subnet edge (172.30.0.0/24), documentata in docs/deployment.md; non applicabile dal repository. Alternativa: mettere il reverse proxy in un container sulla rete edge e rendere internal il resto.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
 ## Fixed, awaiting verification
@@ -97,7 +88,7 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **What's wrong:** login() conta ogni tentativo (riusciti e falliti) su rl:login:ip:<request.client.host>, soglia 20 ogni 15 minuti (web.py:120). Il compose pubblica l'API solo su 127.0.0.1 e chiede un proxy TLS davanti: l'app vede l'IP del proxy o del gateway Docker, non quello del client, e uvicorn si fida di X-Forwarded-For solo da 127.0.0.1 (impostazione predefinita, nessun --forwarded-allow-ips). SECURITY.md lo elenca tra le cose da fare. Inoltre _allow() fa INCR ed EXPIRE in due comandi: se il processo si ferma in mezzo, la chiave resta senza scadenza. Anche il limite per email (5 ogni 15 minuti) permette a chiunque conosca l'email di un utente di bloccargli l'accesso.
 - **Impact:** Chiunque su internet, senza credenziali, può impedire il login a tutti gli utenti con 20 richieste ogni 15 minuti. Il limite per IP non protegge dal password spraying distribuito.
 - **How to fix:** Dietro al proxy: avviare uvicorn con --proxy-headers e --forwarded-allow-ips con l'IP esatto del proxy (o leggere l'header dal proxy con un meccanismo fidato). Separare il contatore per IP dai login riusciti. Rendere atomico INCR+EXPIRE (pipeline o script Lua). Valutare un ritardo progressivo per email al posto del blocco duro.
-- **Fix:** uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account.
+- **Fix:** uvicorn si fida di X-Forwarded-For solo da TRUSTED_PROXY_IPS (FORWARDED_ALLOW_IPS, predefinito: gateway della subnet fissa `edge` 172.30.0.1), quindi il limite per IP vale per il client reale. Contatori atomici (INCRBY + EXPIRE NX in transazione: nessuna chiave senza scadenza) e il login riuscito restituisce il tentativo, così solo i fallimenti consumano il budget per IP. ACL Redis dell'api aggiornate (+incrby +multi +exec). Test aggiunti in api/tests/test_api.py (non eseguiti in locale: mancano fastapi e fakeredis; li esegue la CI) e controlli in infra/redis (eseguiti in locale). Da verificare in staging: che l'IP del proxy visto dal container sia davvero 172.30.0.1; se è diverso, imposta TRUSTED_PROXY_IPS (altrimenti resta il comportamento di prima). Limite residuo: chi conosce l'email di un utente può ancora bloccargli il login per 15 minuti (5 tentativi falliti per account): scelta voluta contro il brute force su un singolo account. AGGIORNAMENTO (login GitHub): il codice del login con password e il suo rate limit sono stati rimossi; i contatori atomici sono in api/app/ratelimit.py e limitano ora i passaggi /auth/github/* per IP (rl:oauth:ip:*). Il rilevamento dell'IP reale via TRUSTED_PROXY_IPS resta valido.
 - **Fix commit:** ec231ec (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
@@ -123,6 +114,17 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **Fix commit:** ef143fb (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
+### SEC-009 · Low · Lo stesso container worker serve tutti gli utenti, con /tmp persistente tra un job e l'altro
+- **Where:** worker/worker_app/main.py:80 (main), docker-compose.yml:52 (services.worker.tmpfs)
+- **Category:** A06:2025 · CWE-653 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** Il worker è un processo unico a lunga durata che esegue i job in sequenza; HOME=/tmp (scanner.py) e il tmpfs vengono conservati finché il container resta attivo. Un analizzatore compromesso durante un job potrebbe lasciare file (per esempio configurazione in $HOME/.semgrep) che influenzano i job di altri utenti.
+- **Impact:** Contaminazione tra utenti diversi se un singolo job riesce a eseguire codice nel worker.
+- **How to fix:** Svuotare /tmp a ogni job, oppure lanciare un container effimero per job (docker run --rm con gli stessi vincoli), con rete none e solo il sorgente montato in sola lettura.
+- **Fix:** Due livelli. Sempre: ogni scansione ha una directory privata con nome casuale (HOME e TMPDIR degli analizzatori) rimossa alla fine, e ogni analizzatore gira in un proprio gruppo di processi che viene ucciso a fine corsa o al timeout (prima, al timeout restavano vivi i processi figli di Semgrep); toccano solo ciò che hanno creato, quindi sono sicuri anche su un portatile. Solo nell'immagine (WORKER_ISOLATED=1): dopo ogni job il worker uccide tutti gli altri processi del suo utente, anche quelli usciti dal gruppo, e svuota /tmp; se non ci riesce esce e il container riparte pulito. Il container ha un init come PID 1. Test in worker/tests/test_scratch.py, passati sia come root sia come utente non privilegiato. ATTENZIONE: la PR #27 era stata mergiata nel branch del proxy dopo #26, quindi il fix non era in main; riportato in main con la PR #29. Limiti residui: non è l'isolamento di un container per job (la memoria del processo worker e ciò che gli analizzatori raggiungono fuori da /tmp e dai loro processi non vengono azzerati); non provato in un container reale con `init: true`, read-only e senza capability: provalo in staging con due scansioni di fila.
+- **Fix commit:** 8b5f534, ac98d72 (PR #29) (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+
 ### SEC-010 · Low · Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda
 - **Where:** api/app/web.py:182 (create_analysis), worker/worker_app/scanner.py:17, docker-compose.yml:56 (services.worker.mem_limit)
 - **Category:** A06:2025 · CWE-770 · Confidence: Likely
@@ -132,6 +134,17 @@ Last run R1 · commit a2beb85 · 2026-11-27 · Gate: FAILED · Coverage: Reduced
 - **How to fix:** Limitare i job attivi per utente e la lunghezza della coda, aggiungere cpus: ai servizi e riportare il tmpfs e --max-memory dentro mem_limit.
 - **Fix:** Ogni utente può avere al massimo 2 analisi in coda o in esecuzione (quelle ferme da oltre un'ora non contano, per non bloccare chi ha un job rimasto a metà); le nuove richieste sono rifiutate con 503 quando 20 job attendono già il fetcher o il worker, e un rifiuto non consuma il budget orario. Aggiunti limiti di CPU ai servizi e tmpfs del worker ridotto a 256m, così Semgrep (1500 MB) e lo spazio temporaneo stanno nei 2g. ACL: api con +llen (test_acl.sh passato in locale). Test in api/tests/test_api.py non eseguiti in locale (mancano fastapi e fakeredis): li esegue la CI. Limiti residui: il controllo non è atomico (sotto raffica può passare qualche job in più); la coda resta FIFO con un solo worker, quindi 20 job pesanti possono ancora far attendere a lungo; i limiti sono per utente, non per IP (serve con l'accesso anonimo); i limiti di CPU e il tmpfs ridotto non sono stati provati con scansioni reali.
 - **Fix commit:** 00991d7 (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
+
+### SEC-012 · Info · Al logout il cookie __Host-session viene cancellato senza l'attributo Secure
+- **Where:** api/app/web.py:155 (logout)
+- **Category:** A07:2025 · CWE-613 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** I browser rifiutano un Set-Cookie con prefisso __Host- privo di Secure: la cancellazione può non avvenire e il cookie resta nel browser fino alla scadenza. La sessione lato server viene distrutta comunque (destroy_session), quindi il cookie residuo non dà accesso.
+- **Impact:** Nessun accesso non autorizzato; solo un cookie inutile che resta nel browser.
+- **How to fix:** Passare secure=True, httponly=True, samesite="lax" a delete_cookie (in produzione).
+- **Fix:** Corretto di passaggio nella migrazione al login GitHub: il cookie di sessione e quello dello stato OAuth si cancellano con l'helper clear_cookie, con gli stessi attributi usati per crearli (Secure, HttpOnly, SameSite, prefisso __Host-). Test in api/tests/test_auth_routes.py (solo in CI).
+- **Fix commit:** 963fe97 (in attesa di verifica con security-verify)
 - **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R1
 
 ## Accepted risks (with expiry dates)
