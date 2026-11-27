@@ -6,11 +6,13 @@ The source tree is untrusted: it is mounted read-only and never executed.
 
 import json
 import os
-import subprocess  # nosec B404 - fixed argv, no shell
+import subprocess  # nosec B404 - only for TimeoutExpired; processes start in scratch.py
 import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+
+from worker_app.scratch import job_scratch, run_in_own_group
 
 RULES_DIR = Path(os.environ.get("RULES_DIR", "/srv/rules"))
 SEMGREP_BIN = str(Path(sys.executable).parent / "semgrep")
@@ -83,7 +85,7 @@ def summarize(findings: list[dict]) -> dict[str, int]:
     return counts
 
 
-def run_semgrep(root: Path) -> list[dict]:
+def run_semgrep(root: Path, scratch: Path) -> list[dict]:
     cmd = [
         SEMGREP_BIN,
         "scan",
@@ -103,25 +105,19 @@ def run_semgrep(root: Path) -> list[dict]:
     ]
     env = {
         "PATH": os.environ.get("PATH", ""),
-        "HOME": "/tmp",  # noqa: S108  # nosec B108 - per-container tmpfs
+        "HOME": str(scratch),
+        "TMPDIR": str(scratch),
         "SEMGREP_SEND_METRICS": "off",
         "SEMGREP_ENABLE_VERSION_CHECK": "0",
     }
     try:
-        proc = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=SCAN_TIMEOUT_SECONDS,
-            env=env,
-            check=False,
-        )
+        returncode, stdout, _ = run_in_own_group(cmd, env, SCAN_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as exc:
         raise ScanError("scan timed out") from exc
-    if proc.returncode != 0:
-        raise ScanError(f"semgrep exited with code {proc.returncode}")
+    if returncode != 0:
+        raise ScanError(f"semgrep exited with code {returncode}")
     try:
-        return parse_findings(json.loads(proc.stdout), root)
+        return parse_findings(json.loads(stdout), root)
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
         raise ScanError("unparseable semgrep output") from exc
 
@@ -192,7 +188,7 @@ def parse_cppcheck(output: str, root: Path) -> list[dict]:
     return findings
 
 
-def run_cppcheck(root: Path) -> list[dict]:
+def run_cppcheck(root: Path, scratch: Path) -> list[dict]:
     cmd = [
         CPPCHECK_BIN,
         "--quiet",
@@ -203,21 +199,14 @@ def run_cppcheck(root: Path) -> list[dict]:
         f"--template={_CPPCHECK_TEMPLATE}",
         str(root),
     ]
-    env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}  # noqa: S108  # nosec B108 - tmpfs
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(scratch), "TMPDIR": str(scratch)}
     try:
-        proc = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=CPPCHECK_TIMEOUT_SECONDS,
-            env=env,
-            check=False,
-        )
+        returncode, _, stderr = run_in_own_group(cmd, env, CPPCHECK_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as exc:
         raise ScanError("scan timed out") from exc
-    if proc.returncode != 0:
-        raise ScanError(f"exited with code {proc.returncode}")
-    return parse_cppcheck(proc.stderr, root)  # cppcheck reports findings on stderr
+    if returncode != 0:
+        raise ScanError(f"exited with code {returncode}")
+    return parse_cppcheck(stderr, root)  # cppcheck reports findings on stderr
 
 
 @dataclass
@@ -236,11 +225,13 @@ def scan(root: Path) -> ScanResult:
         runners.append(("cppcheck", run_cppcheck))
     findings: list[dict] = []
     warnings: list[str] = []
-    for name, runner in runners:
-        try:
-            findings.extend(runner(root))
-        except ScanError as exc:
-            warnings.append(f"{name}: {exc}")
+    # One private directory for the whole scan, gone when it ends (SEC-009).
+    with job_scratch() as scratch:
+        for name, runner in runners:
+            try:
+                findings.extend(runner(root, scratch))
+            except ScanError as exc:
+                warnings.append(f"{name}: {exc}")
     if len(warnings) == len(runners):
         raise ScanError("; ".join(warnings))
     findings.sort(key=lambda f: (_SEVERITY_ORDER[f["severity"]], f["file"], f["line"]))

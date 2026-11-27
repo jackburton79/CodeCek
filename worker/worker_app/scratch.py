@@ -1,21 +1,28 @@
 """Leave no state behind between jobs (SEC-009).
 
-One worker container scans the code of many users, one job after another. The analyzers run as
-the same user as the worker and share /tmp (HOME), so a compromised analyzer could leave files
-(a ~/.semgrep configuration, for example) or a process that keeps running and influences the
-next user's scan. After every job the worker therefore kills every other process of its user
-and empties the scratch directory, and it stops taking jobs if it cannot.
+One worker container scans the code of many users, one job after another, and the analyzers run
+as the worker's own user. Two layers keep one job from influencing the next:
 
-This is not the isolation of a container per job: memory of the worker itself and anything the
-analyzers can reach outside /tmp and their own processes are not reset.
+1. Always: every scan gets its own randomly named directory, used as HOME and TMPDIR and
+   removed afterwards, and each analyzer runs in its own process group that is killed when it
+   ends or times out (job_scratch, run_in_own_group). They touch only what they created, so they
+   are safe anywhere, including a developer machine.
+2. Inside the worker image only (WORKER_ISOLATED=1): after every job all other processes of the
+   user are killed and /tmp is emptied (reset_in_container). This also catches an analyzer that
+   left its process group or wrote outside its directory. If it fails the worker stops.
+
+Neither is the isolation of a container per job: memory of the worker itself, and anything the
+analyzers can reach beyond /tmp and their own processes, is not reset.
 """
 
 import contextlib
 import logging
 import os
 import signal
+import subprocess  # nosec B404 - fixed argv, no shell
+import tempfile
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 SCRATCH = Path("/tmp")  # noqa: S108  # nosec B108 - the container's own tmpfs
@@ -95,6 +102,68 @@ def wipe(root: Path = SCRATCH) -> None:
                     os.unlink(entry.path)
     for directory in reversed(directories[1:]):  # children before parents
         os.rmdir(directory)
+
+
+def remove_tree(path: Path) -> None:
+    """Delete path and everything in it. A symlink is removed, never followed."""
+    if path.is_symlink():
+        path.unlink()
+    elif path.exists():
+        wipe(path)
+        path.rmdir()
+
+
+@contextlib.contextmanager
+def job_scratch(base: Path = SCRATCH) -> Iterator[Path]:
+    """A private, randomly named directory for one scan, removed afterwards (SEC-009).
+
+    The analyzers get it as HOME and TMPDIR, so what they write normally lands here and goes
+    away with it, and the cleanup touches only a directory this function created. It does not
+    stop a compromised analyzer from writing elsewhere in /tmp: that is what reset_scratch()
+    is for, inside the container.
+    """
+    path = Path(tempfile.mkdtemp(prefix="scan-", dir=base))  # random name, mode 0700
+    try:
+        yield path
+    finally:
+        remove_tree(path)
+
+
+def _kill_group(pgid: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signal.SIGKILL)
+
+
+def run_in_own_group(cmd: list[str], env: dict[str, str], timeout: float) -> tuple[int, str, str]:
+    """Run an analyzer in its own process group and kill the whole group when it is over.
+
+    subprocess.run() on a timeout kills only the process it started, so helper processes of the
+    analyzer (Semgrep's own engine, for one) would keep running into the next job. Returns
+    (exit code, stdout, stderr); raises subprocess.TimeoutExpired after killing the group.
+    A process that deliberately leaves the group (setsid) is not reached here; the reset
+    inside the container handles that case.
+    """
+    # Output goes to anonymous temporary files, not pipes: a helper left running would keep a
+    # pipe open and make us wait for it, and a job that finished would look like a timeout.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argv, no shell
+            cmd, stdout=out, stderr=err, env=env, start_new_session=True
+        )
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc.pid)
+            proc.wait()
+            raise
+        finally:
+            _kill_group(proc.pid)
+        out.seek(0)
+        err.seek(0)
+        return (
+            proc.returncode,
+            out.read().decode(errors="replace"),
+            err.read().decode(errors="replace"),
+        )
 
 
 def reset_scratch(root: Path = SCRATCH, uid: int | None = None, proc_root: Path = PROC) -> None:
