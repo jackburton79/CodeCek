@@ -79,6 +79,8 @@ services:
     # scratch space is kept small enough for both to fit under 2g.
     tmpfs: ["/tmp:size=256m,mode=1777"]
     cpus: ${WORKER_CPUS:-2.0} # Docker refuses a limit above the host's CPU count
+    # PID 1 is a tiny init that reaps the zombies of processes killed after each job (SEC-009).
+    init: true
     networks: [backend] # internal network: no internet access
     depends_on:
       redis: {condition: service_healthy}

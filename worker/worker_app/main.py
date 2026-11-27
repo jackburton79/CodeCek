@@ -8,12 +8,14 @@ import json
 import logging
 import os
 import signal
+import sys
 import uuid
 from pathlib import Path
 
 import redis
 
 from worker_app.scanner import ScanError, scan, summarize
+from worker_app.scratch import ScratchError, reset_in_container
 
 SCAN_QUEUE = "analysis:scan"
 CLEANUP_QUEUE = "analysis:cleanup"
@@ -72,6 +74,11 @@ def main() -> None:
         decode_responses=True,
         socket_timeout=10,
     )
+    try:
+        reset_in_container()  # a restarted container already starts clean; this is cheap insurance
+    except ScratchError:
+        log.exception("cannot start with a clean scratch directory")
+        sys.exit(1)
     log.info("worker started")
     while _running:
         item = r.blpop([SCAN_QUEUE], timeout=5)
@@ -81,6 +88,13 @@ def main() -> None:
             process(r, json.loads(item[1]))
         except Exception:  # noqa: BLE001 - one bad job must not kill the worker
             log.exception("job crashed")
+        # Nothing of this job may reach the next one, whatever happened: if the cleanup fails the
+        # worker stops (the container restarts with an empty tmpfs) instead of scanning on.
+        try:
+            reset_in_container()
+        except ScratchError:
+            log.exception("cleanup after the job failed, stopping")
+            sys.exit(1)
 
 
 if __name__ == "__main__":
