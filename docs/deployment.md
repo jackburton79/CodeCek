@@ -103,12 +103,19 @@ For the very first deployment set `ACME_CA` to the staging directory (the browse
 
 ## Backups
 
-The database (`/data/codecheck.db` in the `api` container, volume `appdata`) holds the accounts and the scan history. It runs in WAL mode, so copying the file while the app runs can give a broken copy. Make a consistent one with the app running, then take it off the VM:
+The database (`/data/codecheck.db` in the `api` container, volume `appdata`) holds the accounts and the scan history. It runs in WAL mode, so copying the file while the app runs can give a broken copy. Make a consistent one with the app running, then take it off the VM.
+
+On the VM the stack runs as the compose project `codecheck` from `/opt/codecheck/app`, so a plain `docker compose` in another directory does not find it. Address the container directly (`docker ps` shows its name, `codecheck-api-1` by default):
 
 ```sh
-docker compose exec api python -m app.manage backup /data/backup-$(date +%F).db
-docker compose cp api:/data/backup-$(date +%F).db .
-docker compose exec api rm /data/backup-$(date +%F).db
+f=backup-$(date +%F).db
+docker exec codecheck-api-1 python -m app.manage backup /data/$f
+docker cp codecheck-api-1:/data/$f ./$f && chmod 600 ./$f
+docker exec codecheck-api-1 rm /data/$f
 ```
+
+Locally (from the repository, with the dev compose files) the same steps are `docker compose exec api …` and `docker compose cp api:/data/$f .`.
+
+To restore, stop the app, put the copy in place of `/data/codecheck.db` in the `appdata` volume (remove any `codecheck.db-wal` and `codecheck.db-shm` next to it) and start the app again.
 
 Encrypt the copy before storing it elsewhere (for example `age` or `gpg --symmetric`): it lists who has access and which repositories they scanned, with the findings.
