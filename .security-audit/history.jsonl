@@ -12,3 +12,7 @@
 {"ts": "2026-11-26T23:58:42Z", "id": "SEC-012", "event": "created", "run": "R1", "commit": "a2beb85", "severity": "Info"}
 {"ts": "2026-11-27T00:08:15Z", "id": "SEC-001", "event": "owner", "to": "jackburton79", "by": "jackburton79 (stated)"}
 {"ts": "2026-11-27T00:08:15Z", "id": "SEC-001", "event": "status", "from": "Open", "to": "Fixed", "by": "jackburton79 (stated)", "commit": "555162e", "note": "Root cause: Redis ha un solo utente e una sola password: worker e fetcher, che trattano codice non fidato, hanno gli stessi permessi dell'API e quindi possono scrivere le sessioni (session:*)."}
+{"ts": "2026-11-27T00:14:03Z", "id": "SEC-003", "event": "owner", "to": "jackburton79", "by": "jackburton79 (stated)"}
+{"ts": "2026-11-27T00:14:03Z", "id": "SEC-003", "event": "status", "from": "Open", "to": "Fixed", "by": "jackburton79 (stated)", "commit": "ec231ec", "note": "Causa radice non dichiarata (facoltativa per i Medium)"}
+{"ts": "2026-11-27T00:14:03Z", "id": "SEC-004", "event": "owner", "to": "jackburton79", "by": "jackburton79 (stated)"}
+{"ts": "2026-11-27T00:14:03Z", "id": "SEC-004", "event": "status", "from": "Open", "to": "Fixed", "by": "jackburton79 (stated)", "commit": "ec231ec", "note": "Causa radice non dichiarata (facoltativa per i Medium)"}
