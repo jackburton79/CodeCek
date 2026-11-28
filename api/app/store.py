@@ -26,6 +26,23 @@ def normalize_repo_url(url: str) -> str:
     return value.removesuffix(".git").rstrip("/")
 
 
+def _path_parts(repo_url: str) -> list[str]:
+    path = urlparse(repo_url.strip()).path.strip("/").removesuffix(".git")
+    return [part for part in path.split("/") if part]
+
+
+def repo_name(repo_url: str) -> str:
+    """The short name of a repository for lists: "repo" for https://host/owner/repo."""
+    parts = _path_parts(repo_url)
+    return parts[-1] if parts else repo_url.strip().rstrip("/").removeprefix("https://")
+
+
+def repo_owner_name(repo_url: str) -> str:
+    """ "owner/repo", for telling apart repositories that share a name."""
+    parts = _path_parts(repo_url)
+    return "/".join(parts[-2:]) if parts else repo_url.strip().rstrip("/").removeprefix("https://")
+
+
 def project_id(repo_url: str) -> str:
     return hashlib.sha256(normalize_repo_url(repo_url).encode()).hexdigest()[:16]
 
@@ -128,6 +145,11 @@ def list_projects(r: redis.Redis, uid: str, visible: dict) -> list[dict[str, Any
     rows += [
         summarize([], p.id, p.repo_url, p.role) for p in visible.values() if p.id not in groups
     ]
+    # The list shows the short name; two projects with the same name show owner/repo instead.
+    taken = Counter(repo_name(row["repo_url"]).lower() for row in rows)
+    for row in rows:
+        short = repo_name(row["repo_url"])
+        row["name"] = short if taken[short.lower()] == 1 else repo_owner_name(row["repo_url"])
     return rows
 
 
