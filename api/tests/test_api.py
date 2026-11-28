@@ -138,10 +138,15 @@ def test_findings_are_shown_and_filterable(client, env):
         },
     )
     page = client.get(path).text
-    assert "r1" in page and "r2" in page
+    assert _row("r1") in page and _row("r2") in page
     assert "<b>x.py</b>" not in page  # untrusted file names are escaped
-    assert "r2" not in client.get(path + "?severity=high").text
+    assert _row("r2") not in client.get(path + "?severity=high").text
     assert client.get("/api" + path + "/findings").json()[0]["rule"] == "r1"
+
+
+def _row(rule):
+    """How a finding's rule is written inside a result row (the rule drop-down lists every rule)."""
+    return f'<span class="mono">{rule}</span>'
 
 
 def _completed_with(client, env, count):
@@ -170,13 +175,13 @@ def _completed_with(client, env, count):
 def test_results_are_paginated(client, env):
     path = _completed_with(client, env, 60)
     first = client.get(path).text  # default: 25 per page
-    assert "rule000" in first and "rule024" in first and "rule025" not in first
+    assert _row("rule000") in first and _row("rule024") in first and _row("rule025") not in first
     assert "Rows 1–25 of 60" in first
     second = client.get(path + "?page=3").text
-    assert "rule050" in second and "rule059" in second and "rule049" not in second
+    assert _row("rule050") in second and _row("rule059") in second and _row("rule049") not in second
     assert "Rows 51–60 of 60" in second
     ten = client.get(path + "?per_page=10&page=2").text
-    assert "rule010" in ten and "rule019" in ten and "rule009" not in ten
+    assert _row("rule010") in ten and _row("rule019") in ten and _row("rule009") not in ten
     assert "per_page=10" in ten  # the page size is kept in the links
 
 
@@ -382,10 +387,10 @@ def test_the_scan_page_filters_by_file_tool_and_rule(client, env):
         {"rule": "r-sh", "severity": "low", "file": "deploy/run.sh", "line": 2,
          "tool": "bandit:python"},
     ])  # fmt: skip
-    assert "r-sh" not in client.get(path + "?file=API/").text
-    assert "r-web" not in client.get(path + "?path=deploy/run.sh").text
-    assert "r-web" not in client.get(path + "?tool=bandit:python").text
-    assert "r-sh" not in client.get(path + "?rule=r-web&severity=high").text
+    assert _row("r-sh") not in client.get(path + "?file=API/").text
+    assert _row("r-web") not in client.get(path + "?path=deploy/run.sh").text
+    assert _row("r-web") not in client.get(path + "?tool=bandit:python").text
+    assert _row("r-sh") not in client.get(path + "?rule=r-web&severity=high").text
     assert "No issues found" in client.get(path + "?file=nothing-like-this").text
     assert client.get(path + "?tool=<x>&group=evil&rule=%00").status_code == 200
 
