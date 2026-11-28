@@ -10,7 +10,7 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`:
 
 ## One-time setup on the VM
 
-**Shortcut:** after installing Docker, steps 1–2 and the authorized_keys line below are done by `sudo deploy/setup-vm.sh <deploy_key.pub>` from a checkout of the repository (safe to run again; it never touches `.env`). The manual steps stay documented for reference.
+**Shortcut:** after installing Docker, steps 1–2 and the authorized_keys line below are done by `sudo deploy/setup-vm.sh <deploy_key.pub>` from a checkout of the repository (safe to run again; it never touches `.env`). To update a VM that is already prepared (new units, new `deploy.sh`, the backup timer) run it with no arguments after a `git pull`: `sudo deploy/setup-vm.sh` keeps the deploy key and the GitHub App key as they are. The manual steps stay documented for reference.
 
 To scan private GitHub repositories, add the GitHub App's private key (see [Private GitHub repositories](#private-github-repositories-optional)): `sudo deploy/setup-vm.sh --github-app-key <app.private-key.pem> <deploy_key.pub>`, or later, on its own, `sudo deploy/setup-vm.sh --github-app-key <app.private-key.pem>`.
 

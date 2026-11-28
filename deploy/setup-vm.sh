@@ -5,6 +5,7 @@
 #   sudo deploy/setup-vm.sh /path/to/deploy_key.pub
 #   sudo deploy/setup-vm.sh --github-app-key /path/to/app.private-key.pem /path/to/deploy_key.pub
 #   sudo deploy/setup-vm.sh --github-app-key /path/to/app.private-key.pem   # only the App key
+#   sudo deploy/setup-vm.sh                      # update: VM already set up, keeps its deploy key
 #
 # It creates the `deploy` user, installs deploy.sh as /usr/local/bin/codecheck-deploy (owned by
 # root), binds the given public key to that single command, creates /opt/codecheck, and installs
@@ -35,14 +36,15 @@ CADDY_IP=172.30.0.250
 
 fail() { echo "setup-vm: $*" >&2; exit 1; }
 
-usage="usage: $0 [--github-app-key <private key .pem>] [<deploy public key file>]"
+usage="usage: $0 [--github-app-key <private key .pem>] [<deploy public key file>]
+       (no arguments: update an already prepared VM, keeping its deploy key)"
 app_key_src=""
 if [[ "${1:-}" == --github-app-key ]]; then
   (($# >= 2)) || fail "$usage"
   app_key_src="$2"
   shift 2
 fi
-(($# == 1)) || [[ -n "$app_key_src" && $# == 0 ]] || fail "$usage"
+(($# <= 1)) || fail "$usage"
 ((EUID == 0)) || fail "run as root (sudo)"
 
 # --- GitHub App private key (optional) -----------------------------------------------------
@@ -78,18 +80,28 @@ if [[ -n "$app_key_src" ]]; then
   fi
 fi
 
-[[ -f "$1" ]] || fail "public key file not found: $1"
 [[ -f "$SCRIPT_DIR/deploy.sh" ]] || fail "deploy.sh not found next to this script"
 command -v docker >/dev/null || fail "Docker is not installed (see docs/deployment.md)"
 getent group docker >/dev/null || fail "group 'docker' does not exist"
 
-# Exactly one ed25519 public key on one line: it is pasted into authorized_keys after the
-# forced-command options, so anything else (options, extra lines) must be refused.
-mapfile -t lines <"$1"
-((${#lines[@]} == 1)) || fail "the key file must contain exactly one line"
-key="${lines[0]}"
-[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/]+=*(\ [A-Za-z0-9._@-]+)?$ ]] ||
-  fail "not a plain ssh-ed25519 public key"
+# Update mode (no key given): the VM was prepared before, so the deploy key already in place stays.
+# It is only reused when it is the one this script installs (forced to the deploy command).
+if (($# == 0)); then
+  id "$DEPLOY_USER" >/dev/null 2>&1 ||
+    fail "user $DEPLOY_USER does not exist: this VM was not prepared yet, pass the public key ($usage)"
+  existing_home="$(getent passwd "$DEPLOY_USER" | cut -d: -f6)"
+  grep -qF "command=\"$TARGET\"," "$existing_home/.ssh/authorized_keys" 2>/dev/null ||
+    fail "no deploy key installed by this script for $DEPLOY_USER: pass the public key ($usage)"
+else
+  [[ -f "$1" ]] || fail "public key file not found: $1"
+  # Exactly one ed25519 public key on one line: it is pasted into authorized_keys after the
+  # forced-command options, so anything else (options, extra lines) must be refused.
+  mapfile -t lines <"$1"
+  ((${#lines[@]} == 1)) || fail "the key file must contain exactly one line"
+  key="${lines[0]}"
+  [[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/]+=*(\ [A-Za-z0-9._@-]+)?$ ]] ||
+    fail "not a plain ssh-ed25519 public key"
+fi
 
 if ! id "$DEPLOY_USER" >/dev/null 2>&1; then
   useradd -m -s /bin/bash "$DEPLOY_USER"
@@ -101,14 +113,17 @@ usermod -aG docker "$DEPLOY_USER"
 install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 750 "$BASE"
 install -o root -g root -m 755 "$SCRIPT_DIR/deploy.sh" "$TARGET"
 
-home="$(getent passwd "$DEPLOY_USER" | cut -d: -f6)"
-install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 700 "$home/.ssh"
-opts="command=\"$TARGET\",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,restrict"
-printf '%s %s\n' "$opts" "$key" >"$home/.ssh/authorized_keys"
-chown "$DEPLOY_USER:$DEPLOY_USER" "$home/.ssh/authorized_keys"
-chmod 600 "$home/.ssh/authorized_keys"
-
-echo "installed $TARGET and the deploy key for $DEPLOY_USER"
+if (($# == 1)); then
+  home="$(getent passwd "$DEPLOY_USER" | cut -d: -f6)"
+  install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 700 "$home/.ssh"
+  opts="command=\"$TARGET\",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,restrict"
+  printf '%s %s\n' "$opts" "$key" >"$home/.ssh/authorized_keys"
+  chown "$DEPLOY_USER:$DEPLOY_USER" "$home/.ssh/authorized_keys"
+  chmod 600 "$home/.ssh/authorized_keys"
+  echo "installed $TARGET and the deploy key for $DEPLOY_USER"
+else
+  echo "updated $TARGET (the deploy key of $DEPLOY_USER is unchanged)"
+fi
 
 # --- egress filter -------------------------------------------------------------------------
 # The edge network (Caddy + API) cannot be an "internal" Docker network because Caddy publishes
