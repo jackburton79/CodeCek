@@ -49,7 +49,9 @@ def _archive(files=None):
 @pytest.fixture
 def ci(env, tmp_path, monkeypatch):
     """alice owns a project for REPO (one finished scan) and has created an upload token."""
-    monkeypatch.setenv("UPLOADS_DIR", str(tmp_path))
+    folder = tmp_path / "uploads"  # tmp_path also holds the test database
+    folder.mkdir()
+    monkeypatch.setenv("UPLOADS_DIR", str(folder))
     alice = _client("dev-alice")
     res = _post(alice, env, "/analyses", repo_url=REPO)
     job_id = res.headers["location"].rsplit("/", 1)[1]
@@ -60,7 +62,7 @@ def ci(env, tmp_path, monkeypatch):
     assert page.status_code == 200 and "will not be shown again" in page.text
     token = page.text.split('<code class="token">', 1)[1].split("<", 1)[0]
     assert token.startswith("cct_")
-    return alice, token, tmp_path
+    return alice, token, folder
 
 
 def _upload(token, body=None, pid=PID, **headers):
