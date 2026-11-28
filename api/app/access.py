@@ -65,6 +65,9 @@ def require(r: redis.Redis, sess: dict[str, str], pid: str, need: str = "viewer"
     404 for "no such project", "not a member" and "no longer allowed on GitHub" alike, so that
     nobody learns which projects exist; 403 only for a member whose role is too low.
     """
+    from app import history  # history -> membership -> store -> history: imported late
+
+    history.import_legacy(r, sess["uid"])  # projects of scans made before projects existed
     project = membership.get(sess["uid"], pid)
     if project is None:
         raise HTTPException(status_code=404, detail="not found")

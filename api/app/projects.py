@@ -32,7 +32,7 @@ def _utc(value: str | None) -> str:
 
 templates.env.filters["utc"] = _utc
 templates.env.globals["roles"] = membership.ROLES
-UID = re.compile(r"gh[0-9]{1,16}")
+UID = re.compile(r"gh-?[0-9]{1,20}")  # sessions.user_key(); the dev login uses negative ids
 
 
 @router.get("/projects")

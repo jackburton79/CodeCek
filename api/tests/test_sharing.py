@@ -10,7 +10,7 @@ from app import access, github_app, history, membership, store
 from app.main import app
 
 ORIGIN = {"Origin": "http://testserver"}
-REPO = "https://github.com/owner/repo"
+REPO = "https://github.com/acme/widgets"
 PID = store.project_id(REPO)  # the first project of a repository keeps the URL hash as its id
 
 
@@ -64,7 +64,7 @@ def test_nothing_is_shared_without_an_invitation(env, team):
     assert bob.get(f"/projects/{PID}").status_code == 404
     assert bob.get(f"/analyses/{job_id}").status_code == 404
     assert bob.get(f"/api/analyses/{job_id}/findings").status_code == 404
-    assert "owner/repo" not in bob.get("/").text and "owner/repo" not in bob.get("/projects").text
+    assert "acme/widgets" not in bob.get("/").text and "acme/widgets" not in bob.get("/projects").text
 
 
 def test_viewer_sees_the_history_but_cannot_scan_or_delete(env, team):
