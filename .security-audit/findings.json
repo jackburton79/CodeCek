@@ -138,6 +138,25 @@
       ],
       "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
       "gate": "failed"
+    },
+    {
+      "id": "R7",
+      "date": "2026-11-28",
+      "commit": "c69680a",
+      "type": "quick verify (portato avanti da R6)",
+      "coverage": "Reduced",
+      "tools": [
+        {
+          "name": "CI su main (pytest, ruff, bandit 1.9.4, pip-audit 2.10.1, gitleaks 8.24.3, trivy 0.70 CRITICAL/HIGH)",
+          "version": "letti dai log"
+        },
+        {
+          "name": "docker compose config",
+          "version": "locale"
+        }
+      ],
+      "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
+      "gate": "passed (quick, copertura ridotta: sign-off non eseguito)"
     }
   ],
   "findings": [
@@ -466,7 +485,7 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -601,7 +620,7 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -662,7 +681,7 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -839,7 +858,7 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -934,7 +953,7 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1029,7 +1048,7 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1076,7 +1095,7 @@
       "compliance": [
         "Dati personali o riservati di terzi (codice privato): da verificare con il responsabile"
       ],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R4",
@@ -1084,13 +1103,18 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": "La chiave privata della App era montata nel container API (esposto a internet) e l'API stessa firmava i JWT: chi comprometteva l'API poteva usare la chiave per creare token su qualunque installazione.",
       "fixNote": "Nuovo servizio token-broker (rete internal condivisa solo con l'API, nessuna porta pubblicata, utente 10005) che solo lui monta la chiave e ha GITHUB_APP_ID: emette token di sola lettura per un solo repository, rivalida owner/repo, allowlist opzionale (GITHUB_APP_ALLOWED_OWNERS), 60 token/min, mai chiave o JWT nelle risposte. L'API non ha più chiave, id App, PyJWT né cryptography e fa solo il controllo collaboratore e la revoca. Test: token-broker/tests/test_broker.py (22) e api/tests/test_github_app.py (test_the_api_holds_no_app_key); smoke test del container in CI. Limite residuo: un'API compromessa può chiedere token al broker per i repository con l'App installata finché dura la compromissione; non può più esfiltrare né usare offline la chiave. Non verificato: flusso reale con GitHub e container in esecuzione.",
       "fixCommit": "55d0b8d",
-      "verification": null,
+      "verification": {
+        "run": "R7",
+        "commit": "c69680a",
+        "evidence": "docker compose config (produzione): solo il servizio token-broker monta /run/codecheck-secrets e vede GITHUB_APP_ID; l'API ha solo GITHUB_APP_SLUG e TOKEN_BROKER_URL, senza jwt né cryptography (requirements e import). api/app/github_app.py chiede il token al broker (mint_token) sia per le scansioni sia per access.can_read; broker: owner/repo rivalidati, allowlist, 60 token/min, nessuna chiave nelle risposte.",
+        "test": "test_the_api_holds_no_app_key e i 22 test del broker passati in CI; smoke test del container token-broker riuscito (utente 10005, 503 senza App, 400 su richieste malformate). CI su main c69680a: tutti i job riusciti (pytest 502 passati, bandit, pip-audit, gitleaks, trivy). Limite residuo dichiarato: un'API compromessa può chiedere token al broker per le installazioni esistenti finché dura la compromissione; non può più esfiltrare né usare offline la chiave. Non provato: flusso reale con GitHub."
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -1137,7 +1161,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1182,7 +1206,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1227,7 +1251,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1282,7 +1306,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1319,7 +1343,7 @@
       "impact": "Chi ha un token di upload (qualunque utente invitato può crearne uno: basta scansionare un repository per diventare owner di un progetto) può ripetere l'invio, 20 volte all'ora per token, e tenere il fetcher, unico e condiviso, in crash-loop: le scansioni di tutti gli utenti restano ferme o falliscono. Nessuna lettura di dati altrui.",
       "fix": "Contare i byte decompressi con un lettore che interrompe oltre MAX_TOTAL_BYTES più un margine per gli header, ed eseguire l'estrazione in un processo figlio con RLIMIT_AS (per esempio 256 MiB) e timeout totale, così un MemoryError o un overrun uccide solo il figlio. In alternativa analizzare gli header con un parser proprio che rifiuta i tipi L, K, x, g oltre 64 KiB. Aggiungere un test con l'archivio descritto (dimensione dichiarata grande, archivio piccolo).",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R5",
@@ -1327,13 +1351,18 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": "tarfile legge per intero in memoria gli header GNU longname/PAX e la dimensione che dichiarano non è limitata; il limite di 25 MiB era sul file compresso, quindi un archivio piccolo poteva far allocare gigabyte al fetcher (limite 512 MB).",
       "fixNote": "extract() esegue l'estrazione in un processo figlio (fetcher_app.unpack) con RLIMIT_AS di 320 MiB e limite di tempo di 330 s: l'allocazione fallisce con MemoryError nel figlio, che esce con codice 2 e un motivo breve; il fetcher (29 MiB nella prova) non è toccato. Provato con l'archivio di 600 MiB dichiarati: picco del figlio 290 MiB. Test in fetcher/tests/test_archive.py (archivio ostile, uscita del figlio, motivo del rifiuto). Non provato: il container reale con il suo limite di memoria; il test del fetcher che richiede redis gira solo in CI.",
       "fixCommit": "c5a096a",
-      "verification": null,
+      "verification": {
+        "run": "R7",
+        "commit": "c69680a",
+        "evidence": "fetcher/fetcher_app/archive.py: extract() lancia fetcher_app.unpack come figlio con RLIMIT_AS 320 MiB, timeout 330 s, ambiente minimo, stderr limitato; l'archivio ostile (header GNU longname da 600 MiB in pochi KB) dà FetchError e il fetcher resta a ~29 MiB.",
+        "test": "test_a_huge_declared_header_cannot_exhaust_memory e test_the_child_refuses_instead_of_being_killed passati in CI. CI su main c69680a: tutti i job riusciti (pytest 502 passati, bandit, pip-audit, gitleaks, trivy). Non provato: il container reale con il suo limite di 512 MB."
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -1372,7 +1401,7 @@
       "impact": "Un utente invitato può occupare la coda e l'unico worker (come in SEC-010, verificato per il percorso web) e rendere il servizio lento o 503 per gli altri.",
       "fix": "Contare attive e upload per utente che ha creato il token (created_by) o per progetto, oltre che per token; limitare i token attivi per utente e il numero di progetti con token; includere le scansioni CI nel budget orario dell'owner.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R5",
@@ -1380,13 +1409,18 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": "Le scansioni da CI risultavano avviate da 'ci-<id token>' e i limiti (scansioni in corso, upload orari) erano per token: più token e più progetti moltiplicavano le quote di un solo utente.",
       "fixNote": "Il proprietario di una scansione da CI è l'utente che ha creato il token (uploads.owner_key), quindi condivide con il web il limite di 2 scansioni in corso; budget orario per utente (30 upload/h su tutti i token) oltre al limite per token (20/h); tetto di 10 token attivi per utente in tutti i progetti. Test in api/tests/test_ci_uploads.py (girano in CI). Mergiato in #68.",
       "fixCommit": "cc3bb7a",
-      "verification": null,
+      "verification": {
+        "run": "R7",
+        "commit": "c69680a",
+        "evidence": "api/app/uploads.py: owner_key() è l'autore del token, quindi limite di 2 scansioni in corso condiviso col web; UPLOADS_PER_USER_PER_HOUR=30 e MAX_TOKENS_PER_USER=10 applicati in ci._check e uploads.create.",
+        "test": "test_running_scans_are_counted_per_user_not_per_token, test_the_hourly_budget_is_per_user_not_per_token, test_tokens_per_user_are_capped_across_projects passati in CI. CI su main c69680a: tutti i job riusciti (pytest 502 passati, bandit, pip-audit, gitleaks, trivy). Effetto collaterale: SEC-027."
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -1425,7 +1459,7 @@
       "impact": "Un utente invitato può riempire il disco dell'host con upload interrotti: il database SQLite e gli altri volumi smettono di scrivere, e il servizio si ferma per tutti.",
       "fix": "Gestire ClientDisconnect (e ogni eccezione) con un finally che elimina il temporaneo; tetto alla dimensione totale della cartella uploads (rifiuto 503 oltre soglia) e controllo dello spazio libero; timeout totale e velocità minima per il body; abbreviare ORPHAN_SECONDS per i .tmp.",
       "compliance": [],
-      "status": "Fixed",
+      "status": "Verified",
       "owner": "jackburton79",
       "firstSeen": {
         "run": "R5",
@@ -1433,13 +1467,18 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": "upload() cancellava il temporaneo solo per alcuni errori (non per ClientDisconnect o annullamento), non c'era un tempo massimo per il body né un tetto allo spazio della cartella uploads.",
       "fixNote": "_store() elimina il temporaneo in ogni caso (finally), asyncio.timeout di 600 s (408), has_room() rifiuta con 503 oltre 1 GiB nella cartella o con meno di 2 GiB liberi, i .tmp orfani sono tolti dopo 15 minuti. Test in api/tests/test_ci_uploads.py (girano in CI); la logica di _store è stata provata in isolamento. Mergiato in #69. Non provato su un host reale.",
       "fixCommit": "200fd75",
-      "verification": null,
+      "verification": {
+        "run": "R7",
+        "commit": "c69680a",
+        "evidence": "api/app/ci.py _store(): file temporaneo eliminato in un finally, asyncio.timeout(600), uploads.has_room() (1 GiB nella cartella, 2 GiB liberi) in _check, .tmp orfani rimossi dopo 15 minuti.",
+        "test": "test su disconnessione, mittente fermo, cartella piena, disco quasi pieno e pulizia dei .tmp passati in CI. CI su main c69680a: tutti i job riusciti (pytest 502 passati, bandit, pip-audit, gitleaks, trivy). Non provato su un host reale."
+      },
       "secret": null,
       "falsePositive": null,
       "acceptedRisk": null,
@@ -1478,7 +1517,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1523,7 +1562,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1568,7 +1607,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,
@@ -1613,7 +1652,7 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R6",
+        "run": "R7",
         "commit": "c69680a"
       },
       "rootCause": null,

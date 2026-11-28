@@ -1,12 +1,12 @@
 # Security findings: CodeCheck
 
-Last run R6 (audit, delta since R5) · commit c69680a · 2026-11-28 · Gate: FAILED · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
+Last run R7 (quick verify) · commit c69680a · 2026-11-28 · Gate: PASSED (quick verify, copertura ridotta: manca la verifica completa per il sign-off) · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
 | Open | 0 | 0 | 0 | 8 | 6 |
-| Fixed, awaiting verify | 0 | 0 | 2 | 2 | 0 |
-| Verified | 0 | 1 | 3 | 3 | 2 |
+| Fixed, awaiting verify | 0 | 0 | 0 | 0 | 0 |
+| Verified | 0 | 1 | 5 | 5 | 2 |
 
 ## Open
 
@@ -140,55 +140,6 @@ Last run R6 (audit, delta since R5) · commit c69680a · 2026-11-28 · Gate: FAI
 
 ## Fixed, awaiting verification
 
-### SEC-022 · Low · I limiti sulle scansioni da CI sono per token, non per utente: chi crea più token aggira l'equità e il budget orario
-- **Where:** api/app/ci.py:47 (_check), api/app/uploads.py:44 (MAX_TOKENS_PER_PROJECT)
-- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** Dopo il fix di SEC-010 un utente ha al massimo 2 scansioni attive e 10 all'ora. Il percorso CI usa invece come proprietario 'ci-<id token>' (owner_key) e conta attive e upload per token: 2 attive e 20 all'ora ciascuno. Ogni progetto ammette 10 token attivi e un utente può avere più progetti (uno per repository scansionato), quindi un solo utente invitato può avere centinaia di upload all'ora e riempire da solo MAX_QUEUED_TOTAL (20 in coda) e il worker, a scapito degli altri. Anche il budget orario per utente di _enqueue non si applica.
-- **Impact:** Un utente invitato può occupare la coda e l'unico worker (come in SEC-010, verificato per il percorso web) e rendere il servizio lento o 503 per gli altri.
-- **How to fix:** Contare attive e upload per utente che ha creato il token (created_by) o per progetto, oltre che per token; limitare i token attivi per utente e il numero di progetti con token; includere le scansioni CI nel budget orario dell'owner.
-- **Root cause (dichiarata):** Le scansioni da CI risultavano avviate da 'ci-<id token>' e i limiti (scansioni in corso, upload orari) erano per token: più token e più progetti moltiplicavano le quote di un solo utente.
-- **Fix:** Il proprietario di una scansione da CI è l'utente che ha creato il token (uploads.owner_key), quindi condivide con il web il limite di 2 scansioni in corso; budget orario per utente (30 upload/h su tutti i token) oltre al limite per token (20/h); tetto di 10 token attivi per utente in tutti i progetti. Test in api/tests/test_ci_uploads.py (girano in CI). Mergiato in #68.
-- **Fix commit:** cc3bb7a (in attesa di verifica con security-verify)
-- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R5
-
-### SEC-023 · Low · Upload interrotti o lenti: file temporanei che restano fino a 2 ore, nessun tetto allo spazio del volume uploads e nessun timeout complessivo
-- **Where:** api/app/ci.py:116 (upload), api/app/uploads.py:50 (clean)
-- **Category:** A06:2025 · CWE-400 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** upload() cancella il file temporaneo per OverflowError, ValueError e OSError, ma non se il client si disconnette a metà (starlette solleva ClientDisconnect, che esce dal try): .tmp-<id> resta finché clean() non lo elimina dopo ORPHAN_SECONDS (2 ore). Il contatore di upload per token è già consumato, ma con 10 token per progetto e più progetti si arriva a molti GB; il volume uploads non ha quota e condivide il disco dell'host con il database. Non c'è un tempo massimo per la lettura del body né un controllo dello spazio libero prima di accettarlo. Non provato su un host reale.
-- **Impact:** Un utente invitato può riempire il disco dell'host con upload interrotti: il database SQLite e gli altri volumi smettono di scrivere, e il servizio si ferma per tutti.
-- **How to fix:** Gestire ClientDisconnect (e ogni eccezione) con un finally che elimina il temporaneo; tetto alla dimensione totale della cartella uploads (rifiuto 503 oltre soglia) e controllo dello spazio libero; timeout totale e velocità minima per il body; abbreviare ORPHAN_SECONDS per i .tmp.
-- **Root cause (dichiarata):** upload() cancellava il temporaneo solo per alcuni errori (non per ClientDisconnect o annullamento), non c'era un tempo massimo per il body né un tetto allo spazio della cartella uploads.
-- **Fix:** _store() elimina il temporaneo in ogni caso (finally), asyncio.timeout di 600 s (408), has_room() rifiuta con 503 oltre 1 GiB nella cartella o con meno di 2 GiB liberi, i .tmp orfani sono tolti dopo 15 minuti. Test in api/tests/test_ci_uploads.py (girano in CI); la logica di _store è stata provata in isolamento. Mergiato in #69. Non provato su un host reale.
-- **Fix commit:** 200fd75 (in attesa di verifica con security-verify)
-- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R5
-
-### SEC-021 · Medium · Un archivio caricato dalla CI può far esaurire la memoria del fetcher (header tar GNU/PAX senza limite) e fermare le scansioni di tutti
-- **Where:** fetcher/fetcher_app/archive.py:52 (extract)
-- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** extract() apre l'archivio con tarfile in streaming e limita membri, file, byte scritti e tempo, ma tarfile legge per intero in memoria gli header di tipo GNU longname/longlink e PAX, la cui dimensione dichiarata non ha alcun tetto. Ho provato un archivio .tar.gz di 400 KB con un solo header longname dichiarato da 400 MiB: extract() ha raggiunto un picco di circa 1 GB di memoria prima di fallire. Il fetcher ha mem_limit 512m, quindi il kernel lo uccide. Il limite di 25 MiB sull'upload è sul file compresso: lo stesso schema comprime a ~1000:1. Il limite di tempo è controllato solo tra un membro e l'altro. Il percorso del clone con git non è interessato.
-- **Impact:** Chi ha un token di upload (qualunque utente invitato può crearne uno: basta scansionare un repository per diventare owner di un progetto) può ripetere l'invio, 20 volte all'ora per token, e tenere il fetcher, unico e condiviso, in crash-loop: le scansioni di tutti gli utenti restano ferme o falliscono. Nessuna lettura di dati altrui.
-- **How to fix:** Contare i byte decompressi con un lettore che interrompe oltre MAX_TOTAL_BYTES più un margine per gli header, ed eseguire l'estrazione in un processo figlio con RLIMIT_AS (per esempio 256 MiB) e timeout totale, così un MemoryError o un overrun uccide solo il figlio. In alternativa analizzare gli header con un parser proprio che rifiuta i tipi L, K, x, g oltre 64 KiB. Aggiungere un test con l'archivio descritto (dimensione dichiarata grande, archivio piccolo).
-- **Root cause (dichiarata):** tarfile legge per intero in memoria gli header GNU longname/PAX e la dimensione che dichiarano non è limitata; il limite di 25 MiB era sul file compresso, quindi un archivio piccolo poteva far allocare gigabyte al fetcher (limite 512 MB).
-- **Fix:** extract() esegue l'estrazione in un processo figlio (fetcher_app.unpack) con RLIMIT_AS di 320 MiB e limite di tempo di 330 s: l'allocazione fallisce con MemoryError nel figlio, che esce con codice 2 e un motivo breve; il fetcher (29 MiB nella prova) non è toccato. Provato con l'archivio di 600 MiB dichiarati: picco del figlio 290 MiB. Test in fetcher/tests/test_archive.py (archivio ostile, uscita del figlio, motivo del rifiuto). Non provato: il container reale con il suo limite di memoria; il test del fetcher che richiede redis gira solo in CI.
-- **Fix commit:** c5a096a (in attesa di verifica con security-verify)
-- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R5
-
-### SEC-016 · Medium · La chiave privata della GitHub App sta nel container API, quello esposto a internet: chi lo compromette legge tutti i repository privati su cui l'App è installata
-- **Where:** docker-compose.yml:43 (services.api.volumes), api/app/github_app.py:116 (app_jwt)
-- **Category:** A02:2025 · CWE-522 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** L'API monta in sola lettura /run/codecheck-secrets/github-app.pem e firma con essa i JWT che chiedono a GitHub token di installazione. Chi ottiene esecuzione di codice o lettura di file nell'API (l'unico componente raggiungibile da internet) può usare la chiave, da dentro il container, per creare token con permesso Contents: read su qualunque repository in cui l'App è installata, non solo su quelli richiesti dagli utenti. L'uscita verso api.github.com è consentita proprio all'API (egress-proxy-auth), quindi il filtro di rete non lo impedisce. La chiave è letta a ogni chiamata e non è protetta da altro che dai permessi del file (mode 400, utente 10001, lo stesso del processo). Il resto è fatto bene: fetcher e worker non la vedono, il token è per un solo repository e di sola lettura.
-- **Impact:** Compromesso l'API, il codice privato di chiunque abbia installato l'App (con 'Any account' anche di terzi) è leggibile fino a quando la chiave non viene revocata.
-- **How to fix:** Separare chi firma da chi è esposto: un piccolo servizio interno (nessuna porta pubblicata, solo sulla rete backend, utente Redis o canale proprio) che tiene la chiave e dà all'API un token per un solo repository, dopo che l'API ha fatto il controllo dell'accesso; il servizio rifiuta ogni richiesta che non sia (owner, repo) con installazione presente e limita la frequenza. In alternativa o in aggiunta: installare l'App solo su repository scelti e 'Only on this account', ruotare la chiave a scadenza fissa e valutare l'accettazione del rischio con queste misure.
-- **Root cause (dichiarata):** La chiave privata della App era montata nel container API (esposto a internet) e l'API stessa firmava i JWT: chi comprometteva l'API poteva usare la chiave per creare token su qualunque installazione.
-- **Fix:** Nuovo servizio token-broker (rete internal condivisa solo con l'API, nessuna porta pubblicata, utente 10005) che solo lui monta la chiave e ha GITHUB_APP_ID: emette token di sola lettura per un solo repository, rivalida owner/repo, allowlist opzionale (GITHUB_APP_ALLOWED_OWNERS), 60 token/min, mai chiave o JWT nelle risposte. L'API non ha più chiave, id App, PyJWT né cryptography e fa solo il controllo collaboratore e la revoca. Test: token-broker/tests/test_broker.py (22) e api/tests/test_github_app.py (test_the_api_holds_no_app_key); smoke test del container in CI. Limite residuo: un'API compromessa può chiedere token al broker per i repository con l'App installata finché dura la compromissione; non può più esfiltrare né usare offline la chiave. Non verificato: flusso reale con GitHub e container in esecuzione.
-- **Fix commit:** 55d0b8d (in attesa di verifica con security-verify)
-- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R4
-- **Compliance:** Dati personali o riservati di terzi (codice privato): da verificare con il responsabile (da verificare con il responsabile)
-
 ## Accepted risks (with expiry dates)
 
 Nessuno.
@@ -208,6 +159,10 @@ SEC-009 · Low · Lo stesso container worker serve tutti gli utenti, con /tmp pe
 SEC-010 · Low · Un solo utente può occupare a lungo l'unico worker; nessun limite di CPU e nessun tetto alla coda · verified R2
 SEC-012 · Info · Al logout il cookie __Host-session viene cancellato senza l'attributo Secure · verified R2
 SEC-014 · Info · Una richiesta di ritorno da GitHub con state non ASCII provoca un errore 500 · verified R3
+SEC-016 · Medium · La chiave privata della GitHub App sta nel container API, quello esposto a internet: chi lo compromette legge tutti i repository privati su cui l'App è installata · verified R7
+SEC-021 · Medium · Un archivio caricato dalla CI può far esaurire la memoria del fetcher (header tar GNU/PAX senza limite) e fermare le scansioni di tutti · verified R7
+SEC-022 · Low · I limiti sulle scansioni da CI sono per token, non per utente: chi crea più token aggira l'equità e il budget orario · verified R7
+SEC-023 · Low · Upload interrotti o lenti: file temporanei che restano fino a 2 ore, nessun tetto allo spazio del volume uploads e nessun timeout complessivo · verified R7
 
 ## Triage dismissals (for human review)
 
