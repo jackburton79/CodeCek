@@ -164,7 +164,6 @@ def test_old_scans_of_a_project_are_pruned(client, env, monkeypatch):
         _complete(env, job_id, [_finding()])
         history.sweep(env)
         ids.append(job_id)
-    uid = _session(env)["uid"]
     kept = [s["id"] for s in history.project_scans(env, store.project_id(REPO))]
     assert kept == [ids[2], ids[1]]
     _expire(env, ids[0])
