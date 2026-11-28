@@ -10,6 +10,7 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 - Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only), or a **private GitHub repository** you can read, once the CodeCek GitHub App is installed on it (read-only, see [docs/deployment.md](docs/deployment.md#private-github-repositories-optional)).
 - Have a **CI pipeline send the code** (Forgejo Actions on Codeberg, GitHub Actions, GitLab CI) with a per-project upload token, for repositories CodeCek cannot clone itself (see [docs/ci-uploads.md](docs/ci-uploads.md)).
 - Findings classified as high / medium / low, with rule, location, CWE and message, filterable by severity.
+- On the scan page the issues can be filtered by severity, file path, tool and rule, and grouped by file or by rule (each group links to all the issues of that file or rule).
 - Coverage report on every analysis: how many files the rules can actually analyze, in which languages, and which extensions were skipped. A warning is shown when no file is in a supported language, since "no findings" would be meaningless.
 - Scans are kept in the database (the last 100 per repository), with the commit each one saw, so a project's history survives restarts. Delete finished scans one by one or all at once.
 

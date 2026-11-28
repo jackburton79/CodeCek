@@ -89,6 +89,28 @@
   {% endif %}
 
   <section class="stack">
+    <form class="card pad filters" method="get" action="/analyses/{{ job_id }}" aria-label="Filter the issues">
+      {% for name, value in hidden_query.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      {% if per_page != default_per_page %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+      <label>File path contains
+        <input type="text" name="file" value="{{ flt.file }}" maxlength="200" autocomplete="off">
+      </label>
+      <label>Tool
+        <select name="tool">
+          <option value="">All tools</option>
+          {% for value, name in tool_options %}<option value="{{ value }}"{{ ' selected' if flt.tool == value }}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Rule
+        <select name="rule">
+          <option value="">All rules</option>
+          {% for value in rule_options %}<option value="{{ value }}"{{ ' selected' if flt.rule == value }}>{{ value }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit">Apply filters</button>
+      {% if flt.narrowed %}<a href="{{ clear_url }}">Clear</a>{% endif %}
+    </form>
+
     <div class="section-head">
       <nav class="segmented" aria-label="Filter by severity">
         <a href="{{ filter_urls[None] }}" class="{{ 'active' if not severity }}">All</a>
@@ -96,16 +118,39 @@
         <a href="{{ filter_urls['medium'] }}" class="{{ 'active' if severity == 'medium' }}">Medium</a>
         <a href="{{ filter_urls['low'] }}" class="{{ 'active' if severity == 'low' }}">Low</a>
       </nav>
-      {% if findings %}<span class="muted small">Rows {{ first_shown }}–{{ last_shown }} of {{ total }}</span>{% endif %}
+      <nav class="segmented" aria-label="Group the issues">
+        <span class="seglabel">Group by</span>
+        <a href="{{ group_urls[None] }}" class="{{ 'active' if not group }}">None</a>
+        <a href="{{ group_urls['file'] }}" class="{{ 'active' if group == 'file' }}">File</a>
+        <a href="{{ group_urls['rule'] }}" class="{{ 'active' if group == 'rule' }}">Rule</a>
+      </nav>
+      {% if total %}<span class="muted small">{{ issue_total }} issue{{ 's' if issue_total != 1 }} in {{ file_total }} file{{ 's' if file_total != 1 }} &middot; {{ unit }} {{ first_shown }}–{{ last_shown }} of {{ total }}</span>{% endif %}
     </div>
+    {% if flt.path %}<div class="chips"><span class="chip">File: <span class="mono">{{ flt.path }}</span></span><a href="{{ clear_path_url }}">Show all files</a></div>{% endif %}
+
     {% if findings %}
     <div class="card">
       {% for f in findings %}{{ finding_row(f, link=source_url(data, f)) }}{% endfor %}
     </div>
+    {% elif groups %}
+    {% for g in groups %}
+    <details class="card group"{{ ' open' if g.open }}>
+      <summary>
+        <span class="mono gname">{{ g.key }}</span>
+        {% for sev in ("high", "medium", "low") %}{% if g.counts[sev] %}<span class="badge {{ sev }}">{{ g.counts[sev] }} {{ sev }}</span>{% endif %}{% endfor %}
+        <span class="chip">{{ g.total }} issue{{ 's' if g.total != 1 }}</span>
+        <a class="push" href="{{ g.url }}">All issues {{ 'in this file' if group == 'file' else 'of this rule' }}</a>
+      </summary>
+      {% for f in g.rows %}{{ finding_row(f, link=source_url(data, f), show_file=(group != 'file')) }}{% endfor %}
+      {% if g.hidden %}<div class="more muted small">{{ g.hidden }} more not shown. <a href="{{ g.url }}">Show all</a></div>{% endif %}
+    </details>
+    {% endfor %}
+    {% endif %}
+    {% if findings or groups %}
     <div class="pager">
       <form method="get" action="/analyses/{{ job_id }}" class="pagesize">
-        {% if severity %}<input type="hidden" name="severity" value="{{ severity }}">{% endif %}
-        <label>Rows per page
+        {% for name, value in flt.query().items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <label>{{ unit }} per page
           <select name="per_page">
             {% for n in page_sizes %}<option value="{{ n }}"{{ ' selected' if n == per_page }}>{{ n }}</option>{% endfor %}
           </select>

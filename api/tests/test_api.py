@@ -138,10 +138,15 @@ def test_findings_are_shown_and_filterable(client, env):
         },
     )
     page = client.get(path).text
-    assert "r1" in page and "r2" in page
+    assert _row("r1") in page and _row("r2") in page
     assert "<b>x.py</b>" not in page  # untrusted file names are escaped
-    assert "r2" not in client.get(path + "?severity=high").text
+    assert _row("r2") not in client.get(path + "?severity=high").text
     assert client.get("/api" + path + "/findings").json()[0]["rule"] == "r1"
+
+
+def _row(rule):
+    """How a finding's rule is written inside a result row (the rule drop-down lists every rule)."""
+    return f'<span class="mono">{rule}</span>'
 
 
 def _completed_with(client, env, count):
@@ -170,13 +175,13 @@ def _completed_with(client, env, count):
 def test_results_are_paginated(client, env):
     path = _completed_with(client, env, 60)
     first = client.get(path).text  # default: 25 per page
-    assert "rule000" in first and "rule024" in first and "rule025" not in first
+    assert _row("rule000") in first and _row("rule024") in first and _row("rule025") not in first
     assert "Rows 1–25 of 60" in first
     second = client.get(path + "?page=3").text
-    assert "rule050" in second and "rule059" in second and "rule049" not in second
+    assert _row("rule050") in second and _row("rule059") in second and _row("rule049") not in second
     assert "Rows 51–60 of 60" in second
     ten = client.get(path + "?per_page=10&page=2").text
-    assert "rule010" in ten and "rule019" in ten and "rule009" not in ten
+    assert _row("rule010") in ten and _row("rule019") in ten and _row("rule009") not in ten
     assert "per_page=10" in ten  # the page size is kept in the links
 
 
@@ -362,3 +367,53 @@ def test_dev_users_are_separate_accounts(client, env):
     assert logins == ["dev-a", "dev-b"]
     assert len({env.hget(k, "uid") for k in env.keys("session:*")}) == 2
     assert all(int(env.hget(k, "gid")) < 0 for k in env.keys("session:*"))  # never a GitHub id
+
+
+def _scan_with(client, env, findings):
+    path = _completed_with(client, env, 0)
+    job_id = path.rsplit("/", 1)[1]
+    full = [
+        {"cwe": None, "message": f"msg {f['rule']}", "category": "security", "end_line": f["line"],
+         "tool": "semgrep:python", **f}
+        for f in findings
+    ]  # fmt: skip
+    env.set(f"analysis:{job_id}:findings", json.dumps(full))
+    return path
+
+
+def test_the_scan_page_filters_by_file_tool_and_rule(client, env):
+    path = _scan_with(client, env, [
+        {"rule": "r-web", "severity": "high", "file": "api/web.py", "line": 1},
+        {"rule": "r-sh", "severity": "low", "file": "deploy/run.sh", "line": 2,
+         "tool": "bandit:python"},
+    ])  # fmt: skip
+    assert _row("r-sh") not in client.get(path + "?file=API/").text
+    assert _row("r-web") not in client.get(path + "?path=deploy/run.sh").text
+    assert _row("r-web") not in client.get(path + "?tool=bandit:python").text
+    assert _row("r-sh") not in client.get(path + "?rule=r-web&severity=high").text
+    assert "No issues found" in client.get(path + "?file=nothing-like-this").text
+    assert client.get(path + "?tool=<x>&group=evil&rule=%00").status_code == 200
+
+
+def test_the_scan_page_groups_by_file_and_by_rule(client, env):
+    path = _scan_with(client, env, [
+        {"rule": "r1", "severity": "low", "file": "b.py", "line": 5},
+        {"rule": "r1", "severity": "high", "file": "a.py", "line": 7},
+        {"rule": "r2", "severity": "low", "file": "a.py", "line": 9},
+    ])  # fmt: skip
+    page = client.get(path + "?group=file").text
+    assert page.index("a.py") < page.index("b.py")  # the group with the high issue comes first
+    assert "All issues in this file" in page and "path=a.py" in page
+    assert "Groups 1–2 of 2" in page and "line 7" in page
+    by_rule = client.get(path + "?group=rule").text
+    assert "All issues of this rule" in by_rule and "rule=r1" in by_rule
+    assert "a.py:7" in by_rule  # grouped by rule the file name is shown again
+
+
+def test_filters_survive_paging_and_the_form(client, env):
+    path = _scan_with(client, env, [
+        {"rule": f"r{i}", "severity": "low", "file": "src/a.py", "line": i} for i in range(30)
+    ])  # fmt: skip
+    page = client.get(path + "?file=src&per_page=10").text
+    assert "file=src" in page and "per_page=10" in page
+    assert 'name="file" value="src"' in page

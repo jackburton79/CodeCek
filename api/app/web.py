@@ -6,6 +6,7 @@ import logging
 import math
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, NamedTuple
 from urllib.parse import urlencode
@@ -16,7 +17,17 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app import access, catalog, db, events, github_app, history, membership, store
+from app import (
+    access,
+    catalog,
+    db,
+    events,
+    findings_view,
+    github_app,
+    history,
+    membership,
+    store,
+)
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
 from app.redis_client import get_redis
@@ -305,19 +316,17 @@ def _int(value: str | None, default: int) -> int:
         return default
 
 
-def _results_url(job_id: str, severity: str | None, per_page: int, page: int) -> str:
-    params: dict[str, str | int] = {}
-    if severity:
-        params["severity"] = severity
+def _results_url(job_id: str, query: dict[str, str], per_page: int, page: int) -> str:
+    params: dict[str, str | int] = dict(query)
     if per_page != DEFAULT_PAGE_SIZE:
         params["per_page"] = per_page
     if page > 1:
         params["page"] = page
-    query = f"?{urlencode(params)}" if params else ""
-    return f"/analyses/{job_id}{query}"
+    suffix = f"?{urlencode(params)}" if params else ""
+    return f"/analyses/{job_id}{suffix}"
 
 
-def _page_links(job_id: str, severity: str | None, per_page: int, page: int, pages: int) -> list:
+def _page_links(url: Callable[[int], str], page: int, pages: int) -> list:
     """Page numbers around the current one, as (label, url) pairs; url is None for gaps."""
     wanted = sorted({1, pages, *range(max(1, page - 2), min(pages, page + 2) + 1)})
     links: list[tuple[str, str | None]] = []
@@ -325,7 +334,7 @@ def _page_links(job_id: str, severity: str | None, per_page: int, page: int, pag
     for n in wanted:
         if n - previous > 1:
             links.append(("…", None))
-        links.append((str(n), _results_url(job_id, severity, per_page, n)))
+        links.append((str(n), url(n)))
         previous = n
     return links
 
@@ -335,24 +344,51 @@ def analysis_detail(
     request: Request,
     job_id: uuid.UUID,
     severity: str | None = None,
+    file: str | None = None,
+    path: str | None = None,
+    tool: str | None = None,
+    rule: str | None = None,
+    group: str | None = None,
     page: str | None = None,
     per_page: str | None = None,
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     data = _load_scan(r, job_id, sess)
-    if severity not in (None, *SEVERITIES):
-        severity = None
     size = _int(per_page, DEFAULT_PAGE_SIZE)
     if size not in PAGE_SIZES:
         size = DEFAULT_PAGE_SIZE
     findings = history.load_findings(r, str(job_id))
-    filtered = [f for f in findings if severity is None or f["severity"] == severity]
-    total = len(filtered)
+    offered = findings_view.options(findings)
+    flt = findings_view.Filters.parse(
+        severity=severity,
+        file=file,
+        path=path,
+        tool=tool,
+        rule=rule,
+        group=group,
+        known_tools=set(offered["tools"]),
+    )
+    filtered = findings_view.apply(findings, flt)
+    jid = str(job_id)
+
+    def url(change: dict[str, str | None] | None = None, number: int = 1) -> str:
+        return _results_url(jid, flt.replace(**(change or {})).query(), size, number)
+
+    groups = findings_view.group(filtered, flt.group) if flt.group else []
+    for g in groups:
+        g.url = url(
+            {"path": g.key, "group": None}
+            if flt.group == "file"
+            else {"rule": g.key, "group": None}
+        )
+    findings_view.open_groups(groups)
+    items = groups if flt.group else filtered
+    total = len(items)
     pages = max(1, math.ceil(total / size))
     current = min(max(_int(page, 1), 1), pages)
     first = (current - 1) * size
-    jid = str(job_id)
+    shown = items[first : first + size]
     return templates.TemplateResponse(
         request,
         "analysis.html",
@@ -360,8 +396,19 @@ def analysis_detail(
             "sess": sess,
             "job_id": jid,
             "data": data,
-            "findings": filtered[first : first + size],
-            "severity": severity,
+            "findings": shown if not flt.group else [],
+            "groups": shown if flt.group else [],
+            "group": flt.group,
+            "severity": flt.severity,
+            "flt": flt,
+            "hidden_query": {
+                k: v for k, v in flt.query().items() if k in ("severity", "group", "path")
+            },
+            "tool_options": [(t, catalog.label(t)) for t in offered["tools"]],
+            "rule_options": offered["rules"],
+            "issue_total": len(filtered),
+            "file_total": len({f["file"] for f in filtered}),
+            "unit": "Groups" if flt.group else "Rows",
             "languages": _pairs(data.get("languages")),
             "unsupported": _pairs(data.get("unsupported")),
             "refresh": data.get("status") in ACTIVE_STATUSES,
@@ -373,10 +420,14 @@ def analysis_detail(
             "pages": pages,
             "per_page": size,
             "page_sizes": PAGE_SIZES,
-            "page_links": _page_links(jid, severity, size, current, pages),
-            "prev_url": _results_url(jid, severity, size, current - 1) if current > 1 else None,
-            "next_url": _results_url(jid, severity, size, current + 1) if current < pages else None,
-            "filter_urls": {key: _results_url(jid, key, size, 1) for key in (None, *SEVERITIES)},
+            "default_per_page": DEFAULT_PAGE_SIZE,
+            "page_links": _page_links(lambda n: url(None, n), current, pages),
+            "prev_url": url(None, current - 1) if current > 1 else None,
+            "next_url": url(None, current + 1) if current < pages else None,
+            "filter_urls": {key: url({"severity": key}) for key in (None, *SEVERITIES)},
+            "group_urls": {key: url({"group": key}) for key in (None, *findings_view.GROUP_BY)},
+            "clear_path_url": url({"path": ""}),
+            "clear_url": f"/analyses/{jid}",
         },
     )
 

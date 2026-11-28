@@ -240,3 +240,15 @@ details.tools fieldset { border: 0; margin: .8rem 0 0; padding: 0; }
 details.tools legend { font-weight: 600; padding: 0; }
 .check { display: flex; gap: .5rem; align-items: center; margin: .25rem 0; }
 code.token { word-break: break-all; }
+
+/* Filters and groups on the scan page */
+form.filters { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: flex-end; }
+form.filters label { display: grid; gap: .25rem; font-size: .85rem; color: var(--muted); flex: 1 1 11rem; }
+form.filters label:first-of-type { flex: 2 1 16rem; }
+form.filters input[type=text], form.filters select { width: 100%; min-width: 0; }
+.seglabel { color: var(--muted); font-size: .85rem; padding: .3rem .5rem .3rem .6rem; }
+details.group { overflow: hidden; }
+details.group summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .7rem 1.25rem; background: var(--surface-2); }
+details.group summary .gname { font-weight: 600; overflow-wrap: anywhere; }
+details.group summary .push { margin-left: auto; font-size: .85rem; }
+details.group .more { padding: .6rem 1.25rem; }
