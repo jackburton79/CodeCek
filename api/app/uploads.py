@@ -42,8 +42,12 @@ KEY_PREFIX = "cct_"
 _TOKEN = re.compile(r"cct_[A-Za-z0-9_-]{43}")
 TOKEN_NAME = re.compile(r"[A-Za-z0-9 ._-]{1,40}")
 MAX_TOKENS_PER_PROJECT = 10
+# Limits follow the person who created a token, not the token (SEC-022): otherwise anyone could
+# multiply them by creating more tokens or more projects.
+MAX_TOKENS_PER_USER = 10  # active, across all projects
+UPLOADS_PER_USER_PER_HOUR = 30  # all of a user's tokens together
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # compressed; the fetcher bounds the unpacked size
-UPLOADS_PER_HOUR = 20  # per token
+UPLOADS_PER_HOUR = 20  # per token, inside the per-user limit above
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,100}")
 CLEAN_SECONDS = 60
@@ -60,6 +64,7 @@ class Token(NamedTuple):
     id: str
     project: str
     name: str
+    created_by: str  # uid of the member who created it: whose limits its scans count against
 
 
 def uploads_dir() -> Path:
@@ -101,6 +106,13 @@ def create(project: str, name: str, created_by: str) -> tuple[str, str]:
         ).fetchone()[0]
         if active >= MAX_TOKENS_PER_PROJECT:
             raise TokenError(f"A project can have at most {MAX_TOKENS_PER_PROJECT} active tokens.")
+        by_user = conn.execute(
+            "SELECT COUNT(*) FROM upload_tokens WHERE created_by = ? AND revoked = 0", (created_by,)
+        ).fetchone()[0]
+        if by_user >= MAX_TOKENS_PER_USER:
+            raise TokenError(
+                f"You can have at most {MAX_TOKENS_PER_USER} active tokens in all your projects."
+            )
         conn.execute(
             "INSERT INTO upload_tokens (id, project, name, token_hash, created, created_by)"
             " VALUES (?, ?, ?, ?, ?, ?)",
@@ -142,7 +154,8 @@ def authenticate(authorization: str, project: str) -> Token | None:
         return None
     with closing(db.connect()) as conn:
         row = conn.execute(
-            "SELECT id, project, name FROM upload_tokens WHERE token_hash = ? AND revoked = 0",
+            "SELECT id, project, name, created_by FROM upload_tokens"
+            " WHERE token_hash = ? AND revoked = 0",
             (_hash(value),),
         ).fetchone()
         # A valid token of another project is refused the same way as an unknown one.
@@ -152,7 +165,7 @@ def authenticate(authorization: str, project: str) -> Token | None:
             "UPDATE upload_tokens SET last_used = ? WHERE id = ?", (int(time.time()), row["id"])
         )
         conn.commit()
-    return Token(row["id"], row["project"], row["name"])
+    return Token(row["id"], row["project"], row["name"], row["created_by"])
 
 
 def is_active(token_id: str) -> bool:
@@ -164,8 +177,10 @@ def is_active(token_id: str) -> bool:
 
 
 def owner_key(token: Token) -> str:
-    """Stands for the token where scans record who started them (and for its limits)."""
-    return f"ci-{token.id}"
+    """Who a scan from this token is recorded as started by, and whose limits it counts against:
+    the member who created the token. Scans from the web and from CI share the same limits
+    (running scans, hourly budget), so creating more tokens or projects gains nothing."""
+    return token.created_by
 
 
 def clean(r: redis.Redis, now: float | None = None) -> int:
