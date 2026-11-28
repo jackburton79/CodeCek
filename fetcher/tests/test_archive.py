@@ -41,7 +41,7 @@ def test_a_git_archive_is_unpacked(tmp_path):
 def test_links_devices_and_fifos_are_skipped(tmp_path):
     src = _tar(tmp_path / "a.tar.gz", [
         ("a", "file", b"1"), ("s", "symlink", "/etc/passwd"), ("h", "hardlink", "a"),
-        ("d", "device", None), ("f", "fifo", None), ("x", "symlink", "/tmp"),
+        ("d", "device", None), ("f", "fifo", None), ("x", "symlink", "/tmp"),  # noqa: S108
         ("x/y", "file", b"2"),  # through a (skipped) link: lands in a real directory
     ])  # fmt: skip
     archive.extract(src, tmp_path / "out")
