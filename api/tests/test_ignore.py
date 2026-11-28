@@ -1,11 +1,12 @@
 """Ignoring issues: only the owner, what it covers, and which scans it applies to."""
 
 import json
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import history, store
+from app import db, history, store
 from app.main import app
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -28,8 +29,8 @@ def _sess(env, login):
     raise AssertionError(f"no session for {login}")
 
 
-def _post(c, env, path, **data):
-    return c.post(path, data={"csrf_token": _sess(env, c.login)["csrf"], **data}, headers=ORIGIN)
+def _post(c, env, url, **data):
+    return c.post(url, data={"csrf_token": _sess(env, c.login)["csrf"], **data}, headers=ORIGIN)
 
 
 def _finding(rule, file="a.py", line=1, severity="high", **extra):
@@ -53,6 +54,9 @@ def _scan(c, env, findings, created):
                  **{f"findings_{s}": n for s, n in counts.items()}},
     )  # fmt: skip
     history.sweep(env)
+    with closing(db.connect()) as conn:  # the start time is stored when the scan is queued
+        conn.execute("UPDATE scans SET created = ? WHERE id = ?", (created, job_id))
+        conn.commit()
     return job_id
 
 
