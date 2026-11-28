@@ -56,11 +56,16 @@ def _check(r: redis.Redis, pid: str, authorization: str, commit: str, branch: st
         return None, _error(400, "X-Branch is not a valid branch name")
     owner = uploads.owner_key(token)
     if _active_jobs(r, owner) >= MAX_ACTIVE_PER_USER:
-        return None, _error(429, "scans from this token are already running", 60)
+        return None, _error(
+            429, "you already have scans running (from the web or from CI tokens): please wait", 60
+        )
     if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL or not uploads.has_room():
         return None, _error(503, "the service is busy, try again in a few minutes", 120)
     if not allow(r, f"rl:upload:{token.id}", uploads.UPLOADS_PER_HOUR, 3600):
         return None, _error(429, f"limit of {uploads.UPLOADS_PER_HOUR} uploads per hour", 600)
+    if not allow(r, f"rl:upload-user:{owner}", uploads.UPLOADS_PER_USER_PER_HOUR, 3600):
+        limit = uploads.UPLOADS_PER_USER_PER_HOUR
+        return None, _error(429, f"limit of {limit} uploads per hour for all your tokens", 600)
     return token, None
 
 

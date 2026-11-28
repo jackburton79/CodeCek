@@ -52,6 +52,7 @@ def ci(env, tmp_path, monkeypatch):
     folder = tmp_path / "uploads"  # tmp_path also holds the test database
     folder.mkdir()
     monkeypatch.setenv("UPLOADS_DIR", str(folder))
+    monkeypatch.setattr(uploads, "MIN_FREE_BYTES", 0)  # the runner's disk is not what is tested
     alice = _client("dev-alice")
     res = _post(alice, env, "/analyses", repo_url=REPO)
     job_id = res.headers["location"].rsplit("/", 1)[1]
@@ -81,7 +82,7 @@ def test_upload_queues_a_scan_of_the_project(env, ci):
     assert (uploads_dir / f"{job_id}.tar.gz").read_bytes()[:2] == b"\x1f\x8b"
     data = env.hgetall(f"analysis:{job_id}")
     assert data["source"] == "ci" and data["commit"] == SHA and data["branch"] == "main"
-    assert data["by"] == "CI (codeberg-actions)" and data["owner"].startswith("ci-")
+    assert data["by"] == "CI (codeberg-actions)" and data["owner"] == _sess(env, "dev-alice")["uid"]
     page = alice.get(f"/analyses/{job_id}").text
     assert "from CI" in page and "(reported)" in page
     assert history.get_scan(env, _sess(env, "dev-alice")["uid"], job_id)["project"] == PID
@@ -209,6 +210,49 @@ def test_tokens_go_with_their_project(env, ci):
         conn.commit()
     assert membership.get_by_id(PID) is None
     assert _upload(token).status_code == 401
+
+
+def _second_token(alice, env, name):
+    page = _post(alice, env, f"/projects/{PID}/tokens", name=name)
+    return page.text.split('<code class="token">', 1)[1].split("<", 1)[0]
+
+
+def test_running_scans_are_counted_per_user_not_per_token(env, ci):
+    """SEC-022: a second token does not give a second allowance of running scans."""
+    alice, first, _ = ci
+    second = _second_token(alice, env, "other")
+    assert _upload(first).status_code == 202
+    assert _upload(second).status_code == 202
+    assert _upload(first).status_code == 429  # alice already has 2 scans waiting
+    assert _upload(second).status_code == 429
+
+
+def test_the_hourly_budget_is_per_user_not_per_token(env, ci, monkeypatch):
+    alice, first, _ = ci
+    second = _second_token(alice, env, "other")
+    monkeypatch.setattr(uploads, "UPLOADS_PER_USER_PER_HOUR", 2)
+
+    def finish():
+        env.delete("analysis:jobs")
+        for key in env.keys("analysis:*"):
+            if env.hget(key, "status") == "queued":
+                env.hset(key, "status", "completed")
+
+    assert _upload(first).status_code == 202
+    finish()
+    assert _upload(second).status_code == 202
+    finish()
+    res = _upload(first)
+    assert res.status_code == 429 and "all your tokens" in res.json()["detail"]
+    assert _upload(second).status_code == 429
+
+
+def test_tokens_per_user_are_capped_across_projects(env, ci, monkeypatch):
+    alice, _, _ = ci
+    monkeypatch.setattr(uploads, "MAX_TOKENS_PER_USER", 2)
+    _second_token(alice, env, "second")  # alice now has 2 active tokens
+    page = _post(alice, env, f"/projects/{PID}/tokens", name="third")
+    assert page.status_code == 422 and "at most 2 active tokens in all" in page.text
 
 
 class _FakeRequest:
