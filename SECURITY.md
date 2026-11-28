@@ -1,6 +1,6 @@
 # Sicurezza
 
-CodeCheck analizza codice **non fidato**: va trattato come ostile.
+CodeCek analizza codice **non fidato**: va trattato come ostile.
 
 ## Principi di progetto
 - **Separazione dei privilegi**: l'API non clona né analizza codice; lo fa solo il worker.

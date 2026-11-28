@@ -124,7 +124,7 @@ def _call(
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {auth}",
         "X-GitHub-Api-Version": API_VERSION,
-        "User-Agent": "codecheck",
+        "User-Agent": "codecek",
     }
     data = None
     if body is not None:

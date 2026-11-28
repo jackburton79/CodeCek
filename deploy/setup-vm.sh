@@ -141,7 +141,7 @@ SCRIPT
 chmod 755 "$EGRESS_SCRIPT"
 cat >"$UNIT_DIR/codecheck-egress.service" <<UNIT
 [Unit]
-Description=CodeCheck: block outbound connections from the edge network
+Description=CodeCek: block outbound connections from the edge network
 Requires=docker.service
 After=docker.service
 
@@ -170,7 +170,7 @@ first_backup_install=0
 [[ -f "$UNIT_DIR/codecheck-backup.timer" ]] || first_backup_install=1
 cat >"$UNIT_DIR/codecheck-backup.service" <<UNIT
 [Unit]
-Description=CodeCheck: database backup
+Description=CodeCek: database backup
 Requires=docker.service
 After=docker.service
 
@@ -184,7 +184,7 @@ ProtectHome=yes
 UNIT
 cat >"$UNIT_DIR/codecheck-backup.timer" <<UNIT
 [Unit]
-Description=CodeCheck: daily database backup
+Description=CodeCek: daily database backup
 
 [Timer]
 OnCalendar=*-*-* 03:17:00
