@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime
@@ -179,3 +180,67 @@ def test_the_database_refuses_unknown_scopes_and_statuses(project):
             "INSERT INTO suppressions (id, project, scope, status, reason, created_by, created,"
             " since) VALUES ('x', 'p1', 'everything', 'false_positive', 'r', 'd', 1, 1)"
         )
+
+
+def _store_scan(conn, scan_id, project, created, findings):
+    conn.execute(
+        "INSERT INTO scans (id, owner, project, repo_url, status, created, meta)"
+        " VALUES (?, 'gh1', ?, 'https://github.com/o/r', 'completed', ?, '{}')",
+        (scan_id, project, created),
+    )
+    for seq, f in enumerate(findings):
+        conn.execute(
+            "INSERT INTO findings (scan_id, seq, tool, rule, severity, file, line, data)"
+            " VALUES (?, ?, 't', ?, ?, ?, 1, ?)",
+            (scan_id, seq, f["rule"], f["severity"], f["file"], json.dumps(f)),
+        )
+
+
+def _scan_dict(scan_id, project, created, high, low, status="completed"):
+    return {
+        "id": scan_id, "project": project, "created": str(created), "status": status,
+        "findings_high": str(high), "findings_medium": "0", "findings_low": str(low),
+    }  # fmt: skip
+
+
+def test_counts_leave_out_ignored_issues_only_from_the_scan_it_was_made_from(project):
+    from app import store
+
+    found = [
+        {"rule": "r1", "severity": "high", "file": "a.py", "line": 1, "message": "m"},
+        {"rule": "r2", "severity": "low", "file": "a.py", "line": 2, "message": "m"},
+    ]
+    with closing(db.connect()) as conn:
+        for scan_id, created in (("s1", 500), ("s2", 1000), ("s3", 2000)):
+            _store_scan(conn, scan_id, project, created, found)
+        conn.commit()
+    scans = [
+        _scan_dict("s3", project, 2000, 1, 1),
+        _scan_dict("s2", project, 1000, 1, 1),
+        _scan_dict("s1", project, 500, 1, 1),
+        _scan_dict("s4", project, 3000, 1, 1, status="running"),
+        _scan_dict("x", "other", 3000, 1, 1),
+    ]
+    assert store.with_ignored(None, scans) is scans  # nothing ignored: nothing to look at
+    _make(project, since=1000)  # rule r1 from the scan of 1000 on
+    s3, s2, s1, running, other = store.with_ignored(None, scans)
+    assert (s3["findings_high"], s3["findings_low"], s3["findings_ignored"]) == ("0", "1", "1")
+    assert (s2["findings_high"], s2["findings_ignored"]) == ("0", "1")
+    assert s1 is scans[2] and "findings_ignored" not in s1  # before it: as it was
+    assert running is scans[3] and other is scans[4]
+
+
+def test_in_force_agrees_with_the_query(project):
+    rules = [
+        _make(project, since=1000),
+        _make(project, since=1000, expires=3000),
+        _make(project, since=2000),
+    ]
+    ended = _make(project, since=500)
+    suppressions.end(project, ended, 2500)
+    everything = suppressions.for_projects({project})[project]
+    assert {s.id for s in everything} == {*rules, ended}
+    for started in (400, 500, 1000, 1999, 2000, 2499, 2500, 2999, 3000, 9000):
+        wanted = sorted(_ids(project, started))
+        assert sorted(s.id for s in suppressions.in_force(everything, started)) == wanted
+    assert suppressions.for_projects(set()) == {}

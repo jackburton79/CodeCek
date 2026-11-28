@@ -63,7 +63,7 @@ def _project_page(
     if not PID.fullmatch(pid):
         raise HTTPException(status_code=404, detail="not found")
     project = access.require(r, sess, pid)
-    analyses = store.project_analyses(r, pid)
+    analyses = store.with_ignored(r, store.project_analyses(r, pid))
     summary = store.summarize(analyses, pid, project.repo_url, project.role)
     finished = [a for a in analyses if a.get("status") == "completed"]
     diff = None

@@ -218,3 +218,31 @@ def test_the_comparison_between_scans_leaves_ignored_issues_out(env, team):
     _ignore(alice, env, newest, seq="0", scope="rule")
     page = alice.get(f"/projects/{PID}").text
     assert "<strong>1</strong> unchanged" in page and "<strong>0</strong> resolved" in page
+
+
+def test_counts_in_the_lists_and_the_api_leave_out_ignored_issues(env, team):
+    alice, *_ = team
+    old = _scan(alice, env, [_finding("r1"), _finding("r2", severity="low")], 1000)
+    new = _scan(alice, env, [_finding("r1"), _finding("r2", severity="low")], 2000)
+    _ignore(alice, env, new, seq="0", scope="rule")
+    page = alice.get(f"/projects/{PID}").text
+    assert page.count('<td class="num t-high">0</td>') == 1  # the scan it was made from
+    assert page.count('<td class="num t-high">1</td>') == 1  # the earlier one is unchanged
+    assert "+1 ignored" in page
+    assert alice.get(f"/api/analyses/{old}").json()["findings_ignored"] == "0"
+    api = alice.get(f"/api/analyses/{new}").json()
+    assert (api["findings_high"], api["findings_low"], api["findings_ignored"]) == ("0", "1", "1")
+    assert alice.get("/projects").status_code == 200 and alice.get("/").status_code == 200
+
+
+def test_the_findings_api_hides_ignored_issues_unless_asked(env, team):
+    alice, bob, _ = team
+    job = _scan(alice, env, [_finding("r1"), _finding("r2", severity="low")], 1000)
+    _ignore(alice, env, job, seq="0", reason="by hand")
+    assert [f["rule"] for f in alice.get(f"/api/analyses/{job}/findings").json()] == ["r2"]
+    both = alice.get(f"/api/analyses/{job}/findings?ignored=1").json()
+    assert [f["rule"] for f in both] == ["r2", "r1"]
+    note = both[1]["ignored"]
+    assert note["status"] == "false_positive" and note["reason"] == "by hand"
+    assert note["by"] == "dev-alice" and note["review_by"] is None
+    assert bob.get(f"/api/analyses/{job}/findings").status_code == 404  # not a member

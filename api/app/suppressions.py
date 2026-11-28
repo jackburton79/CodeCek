@@ -11,6 +11,7 @@ review date (`expires`) switches it off for scans started after that day. Nothin
 anything from the scanned repository: an ignore comment in the code has no effect.
 """
 
+import json
 import re
 import sqlite3
 import time
@@ -188,6 +189,35 @@ def for_scan(project: str, scan_started: int) -> list[Suppression]:
             (project, scan_started, scan_started, scan_started),
         ).fetchall()
     return [Suppression(*row) for row in rows]
+
+
+def for_projects(projects: set[str]) -> dict[str, list[Suppression]]:
+    """Every entry of these projects, whatever its dates: for in_force(), scan by scan."""
+    if not projects:
+        return {}
+    with closing(db.connect()) as conn:
+        rows = conn.execute(
+            "SELECT id, project, scope, rule, file, message, status, reason, created_by, created,"
+            " since, expires, ended_from FROM suppressions"
+            " WHERE project IN (SELECT value FROM json_each(?)) ORDER BY created DESC",
+            (json.dumps(sorted(projects)),),
+        ).fetchall()
+    found: dict[str, list[Suppression]] = {}
+    for row in rows:
+        entry = Suppression(*row)
+        found.setdefault(entry.project, []).append(entry)
+    return found
+
+
+def in_force(rules: list[Suppression], scan_started: int) -> list[Suppression]:
+    """The entries that apply to a scan that started at this time (same rule as for_scan)."""
+    return [
+        s
+        for s in rules
+        if s.since <= scan_started
+        and (s.ended_from is None or scan_started < s.ended_from)
+        and (s.expires is None or scan_started < s.expires)
+    ]
 
 
 def end(project: str, entry_id: str, scan_started: int) -> bool:
