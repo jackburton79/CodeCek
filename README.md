@@ -1,14 +1,14 @@
-# Codecek
+# CodeCek
 
-Static analysis for source code repositories, in the spirit of Codacy or SonarQube. Codecek clones a public repository, runs existing open-source analyzers on it inside isolated containers, and shows the findings ranked by severity.
+Static analysis for source code repositories, in the spirit of Codacy or SonarQube. CodeCek clones a public repository, runs existing open-source analyzers on it inside isolated containers, and shows the findings ranked by severity.
 
 It is designed to be secure by design: the code it analyzes is untrusted, so the service that downloads it, the service that scans it and the service that faces the user are separate containers with different privileges.
 
 ## Features
 
 - Web UI with GitHub sign-in (anyone with a GitHub account), server-rendered (Jinja, no JavaScript). Each user sees only their own scans.
-- Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only), or a **private GitHub repository** you can read, once the Code Check GitHub App is installed on it (read-only, see [docs/deployment.md](docs/deployment.md#private-github-repositories-optional)).
-- Have a **CI pipeline send the code** (Forgejo Actions on Codeberg, GitHub Actions, GitLab CI) with a per-project upload token, for repositories Code Check cannot clone itself (see [docs/ci-uploads.md](docs/ci-uploads.md)).
+- Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only), or a **private GitHub repository** you can read, once the CodeCek GitHub App is installed on it (read-only, see [docs/deployment.md](docs/deployment.md#private-github-repositories-optional)).
+- Have a **CI pipeline send the code** (Forgejo Actions on Codeberg, GitHub Actions, GitLab CI) with a per-project upload token, for repositories CodeCek cannot clone itself (see [docs/ci-uploads.md](docs/ci-uploads.md)).
 - Findings classified as high / medium / low, with rule, location, CWE and message, filterable by severity.
 - Coverage report on every analysis: how many files the rules can actually analyze, in which languages, and which extensions were skipped. A warning is shown when no file is in a supported language, since "no findings" would be meaningless.
 - Scans are kept in the database (the last 100 per repository), with the commit each one saw, so a project's history survives restarts. Delete finished scans one by one or all at once.

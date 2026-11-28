@@ -1,6 +1,6 @@
 """Private GitHub repositories, read through a GitHub App.
 
-The owner of a repository installs the Code Check GitHub App on it (or on a whole account or
+The owner of a repository installs the CodeCek GitHub App on it (or on a whole account or
 organization) with two read-only permissions: Contents and Metadata. Nothing else is granted and
 nothing per user is stored here.
 
@@ -17,7 +17,7 @@ For each scan of a github.com repository the API does this:
    scan goes on exactly as before, anonymously (public repositories);
 2. if the repository is public, revokes the token and goes on anonymously;
 3. if it is private, checks that the signed-in user can read it on GitHub. This is the
-   authorization step: an installation on an organization must not let every Code Check user
+   authorization step: an installation on an organization must not let every CodeCek user
    scan its private repositories, only those who already have access to them on GitHub;
 4. hands the token to the fetcher in the job and revokes it once the clone is done
    (start_revoker). A token that is never revoked expires on its own within one hour.

@@ -81,7 +81,7 @@ The first time a package is pushed to GHCR it is private and linked to the repos
 
 ## Private GitHub repositories (optional)
 
-Code Check reads private GitHub repositories through a GitHub App. Its owner installs it on the repositories to scan; Code Check gets a token for one repository at a time, read-only, valid at most one hour and revoked as soon as the clone is done. Before scanning a private repository it checks that the signed-in user can read it on GitHub, so installing the App on an organization does not open its repositories to every Code Check user.
+CodeCek reads private GitHub repositories through a GitHub App. Its owner installs it on the repositories to scan; CodeCek gets a token for one repository at a time, read-only, valid at most one hour and revoked as soon as the clone is done. Before scanning a private repository it checks that the signed-in user can read it on GitHub, so installing the App on an organization does not open its repositories to every CodeCek user.
 
 1. **Create the App** (GitHub → Settings → Developer settings → GitHub Apps → New GitHub App):
    - Homepage URL: your `PUBLIC_URL`. Callback URL, setup URL, webhook: none (untick *Webhook → Active*).

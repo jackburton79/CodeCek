@@ -7,8 +7,8 @@ else they may do depends on their role:
     scanner  also starts scans and rescans
     owner    also manages members and deletes scans
 
-Owners add members by GitHub login, and only accounts that have already signed in to Code Check
-can be added (access to Code Check itself stays by invitation, see db.py). Nothing is shared
+Owners add members by GitHub login, and only accounts that have already signed in to CodeCek
+can be added (access to CodeCek itself stays by invitation, see db.py). Nothing is shared
 implicitly: two users who scan the same repository on their own get two separate projects, and
 only an invitation lets someone see a project's history. Scan results are a list of weaknesses,
 so this holds for public repositories too.
@@ -228,7 +228,7 @@ def add(project: str, login: str, role: str) -> str:
         ).fetchone()
         if account is None:
             raise MembershipError(
-                "No Code Check account with that login: they must sign in once first."
+                "No CodeCek account with that login: they must sign in once first."
             )
         uid = f"gh{account['github_id']}"
         if conn.execute(

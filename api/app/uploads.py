@@ -2,7 +2,7 @@
 
 A CI job (Forgejo Actions, GitHub Actions, GitLab CI...) runs `git archive --format=tar.gz HEAD`
 and POSTs it to /api/projects/<id>/uploads with a token that an owner created on the project
-page. Code Check then needs no credential for the repository host at all.
+page. CodeCek then needs no credential for the repository host at all.
 
 Tokens:
 - belong to one project and can only send scans to it: they read nothing, not even results;
@@ -14,7 +14,7 @@ The archive is checked here only for size and for being gzip, and written to the
 volume under a name derived from the job id. It is unpacked by the fetcher, the component built
 for untrusted input, never here. The API deletes it once the fetcher is done with it.
 
-What the CI reports about the commit (SHA, branch) is a claim, not something Code Check
+What the CI reports about the commit (SHA, branch) is a claim, not something CodeCek
 verified: scans from CI are labelled as such.
 """
 

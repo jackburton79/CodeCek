@@ -3,7 +3,7 @@
     {
       "id": "semgrep",
       "name": "Semgrep",
-      "summary": "Dangerous patterns and likely vulnerabilities, matched with Codecek's own rules.",
+      "summary": "Dangerous patterns and likely vulnerabilities, matched with CodeCek's own rules.",
       "cost": "medium",
       "packs": [
         {

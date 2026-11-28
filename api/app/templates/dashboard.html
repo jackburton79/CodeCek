@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, status_pill, sevbar, counts %}
-{% block title %}Scans · Codecek{% endblock %}
+{% block title %}Scans · CodeCek{% endblock %}
 {% block content %}
 <section class="card hero">
   <div>
     <h1>Scan a repository</h1>
     {% set install_url = github_app_install_url() %}
     <p class="muted">Paste the URL of a public Git repository{% if install_url %}, or of a private GitHub repository you can read{% endif %}. The code is analyzed in an isolated worker, with the tools you choose below.</p>
-    {% if install_url %}<p class="muted small">Private GitHub repositories need the Code Check app, with read-only access, on the repository: <a href="{{ install_url }}" rel="noopener noreferrer" target="_blank">install or configure it on GitHub</a>.</p>{% endif %}
+    {% if install_url %}<p class="muted small">Private GitHub repositories need the CodeCek app, with read-only access, on the repository: <a href="{{ install_url }}" rel="noopener noreferrer" target="_blank">install or configure it on GitHub</a>.</p>{% endif %}
   </div>
   {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
   <form class="inline" id="scanform" method="post" action="/analyses">

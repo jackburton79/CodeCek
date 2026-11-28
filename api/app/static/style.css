@@ -1,4 +1,4 @@
-/* Codecek UI. The CSP is "style-src 'self'" with no script-src: every style lives here
+/* CodeCek UI. The CSP is "style-src 'self'" with no script-src: every style lives here
    (no style attributes in the templates) and nothing depends on JavaScript. Proportional
    sizes (severity bars, charts) are drawn as inline SVG attributes, which the CSP allows. */
 

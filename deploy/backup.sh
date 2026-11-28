@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Daily backup of the Code Check database, run by the systemd timer that setup-vm.sh installs
+# Daily backup of the CodeCek database, run by the systemd timer that setup-vm.sh installs
 # (codecheck-backup.timer). Installed as /usr/local/sbin/codecheck-backup, owned by root.
 #
 # What it does: asks the api container for a consistent copy of the SQLite database (safe while
