@@ -14,7 +14,7 @@
   {% for p in projects %}
   <div class="row scan-row">
     <div>
-      <a class="repo" href="/projects/{{ p.pid }}">{{ p.repo_url | replace("https://", "") }}</a>
+      <a class="repo" href="/projects/{{ p.pid }}" title="{{ p.repo_url | replace("https://", "") }}">{{ p.name }}</a>
       <div class="muted small">{{ p.scans }} scan{{ "s" if p.scans != 1 }}{% if p.role != "owner" %} &middot; <span class="chip">{{ p.role }}</span>{% endif %}</div>
     </div>
     <div>{% if p.latest %}{{ status_pill(p.latest.status) }}<div class="muted small">{{ p.latest.created | utc }}</div>{% else %}<span class="muted small">no scans</span>{% endif %}</div>

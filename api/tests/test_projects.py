@@ -343,3 +343,18 @@ def test_the_result_page_lists_the_tools_that_ran_and_the_ones_that_did_not(clie
     )
     page = client.get(f"/analyses/{job}").text
     assert "Semgrep · Python" in page and "cppcheck · C / C++ (no matching files)" in page
+
+
+def test_the_list_shows_the_name_and_the_full_address_is_on_the_project_page(client, env):
+    _login(client)
+    uid = _uid(env)
+    _seed(env, uid, "https://github.com/owner/alpha", 1000, [])
+    _seed(env, uid, "https://github.com/one/same", 2000, [])
+    _seed(env, uid, "https://github.com/two/same", 3000, [])
+
+    listing = client.get("/projects").text
+    assert ">alpha</a>" in listing  # the name, not github.com/owner/alpha
+    assert ">one/same</a>" in listing and ">two/same</a>" in listing  # a shared name gets its owner
+    assert ">github.com/owner/alpha</a>" not in listing
+    pid = store.project_id("https://github.com/owner/alpha")
+    assert "github.com/owner/alpha" in client.get(f"/projects/{pid}").text
