@@ -8,6 +8,12 @@ x-hardened: &hardened
   pids_limit: 256
   cpus: 1.0
   restart: unless-stopped
+  logging:
+    # Container logs are rotated and bounded (at most 3 files of 10 MB per service): Docker's
+    # default json-file driver keeps them forever. The API writes no access log (see its
+    # Dockerfile), so client IP addresses are not logged by any service (GDPR, G-03).
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
 
 services:
   api:

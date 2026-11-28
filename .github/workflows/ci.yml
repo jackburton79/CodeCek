@@ -117,6 +117,18 @@ jobs:
           docker run --rm -e PUBLIC_HOSTNAME -e ACME_EMAIL \
             -v "$PWD/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Every service rotates its logs and the API writes no access log (GDPR G-03)
+        run: |
+          for files in "-f docker-compose.yml -f deploy/docker-compose.prod.yml" \
+                       "-f docker-compose.yml -f docker-compose.dev.yml"; do
+            docker compose $files config --format json | python3 -c '
+          import json, sys
+          services = json.load(sys.stdin)["services"]
+          bad = [n for n, s in services.items()
+                 if (s.get("logging") or {}).get("options") != {"max-size": "10m", "max-file": "3"}]
+          sys.exit(f"no log rotation: {bad}" if bad else 0)'
+          done
+          grep -q -- '"--no-access-log"' api/Dockerfile
 
   deploy-script:
     runs-on: ubuntu-latest
