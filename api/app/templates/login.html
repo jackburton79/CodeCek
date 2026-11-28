@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block title %}Sign in · CodeCheck{% endblock %}
+{% block title %}Sign in · Codecek{% endblock %}
 {% block body %}
 <main class="signin">
   <section class="pitch">
@@ -16,7 +16,7 @@
     {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
     {% if mode == "github" %}
     <a class="button github" href="/auth/github/login">{{ icon("github", 20) }} Sign in with GitHub</a>
-    <p class="muted small">CodeCheck only reads your public username and asks for no access to your repositories.</p>
+    <p class="muted small">Codecek only reads your public username and asks for no access to your repositories.</p>
     {% else %}
     <p class="alert warn">Development mode: no GitHub sign-in. Do not use in production.</p>
     <form class="fields" method="post" action="/auth/dev/login">

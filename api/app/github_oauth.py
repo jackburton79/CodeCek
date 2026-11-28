@@ -138,7 +138,7 @@ def exchange_code(http: HttpClient, config: GitHubConfig, code: str, verifier: s
         headers={
             "Accept": "application/json",
             "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "codecheck",
+            "User-Agent": "codecek",
         },
         data=body,
     )
@@ -163,7 +163,7 @@ def fetch_user(http: HttpClient, token: str) -> GitHubUser:
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "codecheck",
+            "User-Agent": "codecek",
         },
     )
     parsed = _json_object(status, raw, "user lookup")

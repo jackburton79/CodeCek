@@ -73,7 +73,7 @@ def validate_auth_settings() -> None:
     if parsed.scheme != "https" and not (parsed.scheme == "http" and _is_local(url)):
         raise SettingsError("PUBLIC_URL must be https (http is allowed only for localhost)")
     if parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username:
-        raise SettingsError("PUBLIC_URL must be a bare origin such as https://codecheck.example")
+        raise SettingsError("PUBLIC_URL must be a bare origin such as https://codecek.example")
 
 
 SESSION_TTL_SECONDS = 8 * 3600

@@ -1,6 +1,6 @@
-# CodeCheck
+# Codecek
 
-Static analysis for source code repositories, in the spirit of Codacy or SonarQube. CodeCheck clones a public repository, runs existing open-source analyzers on it inside isolated containers, and shows the findings ranked by severity.
+Static analysis for source code repositories, in the spirit of Codacy or SonarQube. Codecek clones a public repository, runs existing open-source analyzers on it inside isolated containers, and shows the findings ranked by severity.
 
 It is designed to be secure by design: the code it analyzes is untrusted, so the service that downloads it, the service that scans it and the service that faces the user are separate containers with different privileges.
 
