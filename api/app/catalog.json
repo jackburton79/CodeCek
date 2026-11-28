@@ -73,6 +73,23 @@
       ]
     },
     {
+      "id": "bandit",
+      "name": "Bandit",
+      "summary": "Security issues in Python code: dangerous calls, weak cryptography, hardcoded passwords. Overlaps with the Semgrep Python pack.",
+      "cost": "low",
+      "packs": [
+        {
+          "id": "python",
+          "name": "Python",
+          "languages": "Python",
+          "applies_to": [
+            "Python"
+          ],
+          "default": false
+        }
+      ]
+    },
+    {
       "id": "cppcheck",
       "name": "cppcheck",
       "summary": "Bugs, undefined behavior and memory errors.",

@@ -49,6 +49,7 @@ class Plan:
     semgrep: list[str] = field(default_factory=list)  # catalog items for the Semgrep run
     cppcheck: list[str] = field(default_factory=list)
     gitleaks: list[str] = field(default_factory=list)
+    bandit: list[str] = field(default_factory=list)
     skipped: dict[str, str] = field(default_factory=dict)  # item id -> reason
 
 
@@ -75,4 +76,6 @@ def plan(selection: Any, languages: set[str]) -> Plan:
             result.cppcheck.append(item_id)
         elif entry["tool"] == "gitleaks":
             result.gitleaks.append(item_id)
+        elif entry["tool"] == "bandit":
+            result.bandit.append(item_id)
     return result

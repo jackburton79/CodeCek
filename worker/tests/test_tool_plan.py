@@ -102,6 +102,9 @@ def fake_run(tmp_path, monkeypatch):
     monkeypatch.setattr(
         scanner, "run_gitleaks", lambda root, scr: calls.append(("gitleaks", None)) or []
     )
+    monkeypatch.setattr(
+        scanner, "run_bandit", lambda root, scr: calls.append(("bandit", None)) or []
+    )
     src = tmp_path / "src"
     src.mkdir()
     (src / "a.py").write_text("x = 1\n")
@@ -114,6 +117,23 @@ def test_scan_runs_only_the_selected_tools(fake_run):
     result = scanner.scan(src, selection=["semgrep:python"])
     assert calls == [("semgrep", ["semgrep:python"])]
     assert result.tools_run == ["semgrep:python"] and result.tools_skipped == {}
+
+
+def test_bandit_is_not_a_default_and_runs_only_when_asked_for(fake_run):
+    src, calls = fake_run
+    assert "bandit:python" not in catalog.defaults()
+    scanner.scan(src)
+    assert ("bandit", None) not in calls
+    result = scanner.scan(src, selection=["semgrep:python", "bandit:python"])
+    assert [c[0] for c in calls[-2:]] == ["semgrep", "bandit"]
+    assert result.tools_run == ["semgrep:python", "bandit:python"]
+
+
+def test_bandit_is_skipped_when_there_is_no_python(fake_run):
+    src, _ = fake_run
+    (src / "a.py").unlink()
+    result = scanner.scan(src, selection=["bandit:python", "cppcheck:c-cpp"])
+    assert result.tools_skipped == {"bandit:python": "no matching files"}
 
 
 def test_scan_reports_what_it_ran_and_what_it_skipped(fake_run):

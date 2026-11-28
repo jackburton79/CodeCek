@@ -227,7 +227,7 @@ jobs:
           for id in $(grep -h '^  - id:' worker/rules/*.yml | awk '{print $3}'); do
             grep -q "$id" "$RUNNER_TEMP/out.json" || { echo "rule never fired: $id"; exit 1; }
           done
-      - name: Run the real scanner (Semgrep, gitleaks and cppcheck) on the samples
+      - name: Run the real scanner (Semgrep, gitleaks, Bandit and cppcheck) on the samples
         if: matrix.service == 'worker'
         run: |
           set -eu
@@ -235,12 +235,13 @@ jobs:
           out=$(docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
             codecheck-worker:ci python -c "
           import json, pathlib
+          from worker_app import catalog
           from worker_app.scanner import scan
-          r = scan(pathlib.Path('/samples'))
+          r = scan(pathlib.Path('/samples'), selection=[*catalog.defaults(), 'bandit:python'])
           print(json.dumps({'tools': sorted({f['rule'].split('.')[0] for f in r.findings}), 'warnings': r.warnings}))
           ")
           echo "$out"
-          echo "$out" | jq -e '(.warnings | length == 0) and (.tools | index("cppcheck")) and (.tools | index("codecheck")) and (.tools | index("gitleaks"))'
+          echo "$out" | jq -e '(.warnings | length == 0) and (.tools | index("cppcheck")) and (.tools | index("codecheck")) and (.tools | index("gitleaks")) and (.tools | index("bandit"))'
       - name: Audit the Python packages installed in the worker image
         if: matrix.service == 'worker'
         run: |
