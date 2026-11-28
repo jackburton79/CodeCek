@@ -134,7 +134,34 @@ For the very first deployment set `ACME_CA` to the staging directory (the browse
 
 ## Backups
 
-The database (`/data/codecheck.db` in the `api` container, volume `appdata`) holds the accounts and the scan history. It runs in WAL mode, so copying the file while the app runs can give a broken copy. Make a consistent one with the app running, then take it off the VM.
+The database (`/data/codecheck.db` in the `api` container, volume `appdata`) holds the accounts and the scan history. It runs in WAL mode, so copying the file while the app runs can give a broken copy: always use `app.manage backup`, which makes a consistent one.
+
+### Automatic (installed by `setup-vm.sh`)
+
+`setup-vm.sh` installs `/usr/local/sbin/codecheck-backup` and a systemd timer, `codecheck-backup.timer`, that runs it every night at about 03:17. Each run asks the `api` container for a copy, checks it (`PRAGMA integrity_check`), stores it in `/opt/codecheck/backups` (folder `700`, files `600`, root only) and keeps the newest 14. A run that fails exits with an error and leaves the existing copies alone.
+
+```sh
+systemctl list-timers codecheck-backup.timer      # when it runs next
+journalctl -u codecheck-backup.service -n 20      # what the last runs did
+sudo systemctl start codecheck-backup.service     # one now
+sudo systemctl disable --now codecheck-backup.timer   # switch it off (kept off when setup-vm.sh runs again)
+sudo systemctl edit codecheck-backup.timer        # another time or frequency: override OnCalendar=
+```
+
+Settings, as environment variables of the service (`sudo systemctl edit codecheck-backup.service`, then `[Service]` and `Environment=...`): `CODECHECK_BACKUP_KEEP` (copies to keep, default 14), `CODECHECK_BACKUP_DIR` (default `/opt/codecheck/backups`), `CODECHECK_BACKUP_PASSFILE` (default `/opt/codecheck/backup.pass`).
+
+**Encryption.** If `/opt/codecheck/backup.pass` exists (root, mode `600`, a long passphrase on one line), each copy is encrypted with `gpg --symmetric` (AES-256, with integrity check) and gets the extension `.db.gpg`. Without it the copies are plain files in the root-only folder, and the script says so. The copies list who has access and which repositories they scanned, with the findings: encrypt them before they leave the VM, and **keep the passphrase somewhere other than the VM** (a password manager). Without the passphrase an encrypted backup cannot be opened.
+
+```sh
+sudo install -m 600 /dev/null /opt/codecheck/backup.pass
+openssl rand -base64 36 | sudo tee /opt/codecheck/backup.pass     # write this passphrase down elsewhere too
+```
+
+**Off the VM.** The timer does not send anything away: a backup that sits only on the machine it protects is lost with it. Fetch the folder from another machine (for example `rsync -a root@vm:/opt/codecheck/backups/ ./codecheck-backups/` from a cron job there) or copy it to storage you control. Do not give the VM credentials that can write to your other storage.
+
+**Restore.** Decrypt if needed (`gpg --batch --pinentry-mode loopback --passphrase-file <file> -d codecheck-<date>.db.gpg > restored.db`), stop the app, put the copy in place of `/data/codecheck.db` in the `appdata` volume (remove any `codecheck.db-wal` and `codecheck.db-shm` next to it) and start the app again. Sessions are not in the backup: everybody signs in again.
+
+### By hand
 
 On the VM the stack runs as the compose project `codecheck` from `/opt/codecheck/app`, so a plain `docker compose` in another directory does not find it. Address the container directly (`docker ps` shows its name, `codecheck-api-1` by default):
 
@@ -146,7 +173,3 @@ docker exec codecheck-api-1 rm /data/$f
 ```
 
 Locally (from the repository, with the dev compose files) the same steps are `docker compose exec api …` and `docker compose cp api:/data/$f .`.
-
-To restore, stop the app, put the copy in place of `/data/codecheck.db` in the `appdata` volume (remove any `codecheck.db-wal` and `codecheck.db-shm` next to it) and start the app again.
-
-Encrypt the copy before storing it elsewhere (for example `age` or `gpg --symmetric`): it lists who has access and which repositories they scanned, with the findings.
