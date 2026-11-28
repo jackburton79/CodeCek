@@ -77,6 +77,28 @@ Oracle Cloud: open TCP 22 in the VPC security list / NSG, ideally limited to you
 
 The first time a package is pushed to GHCR it is private and linked to the repository (via the `org.opencontainers.image.source` label), so the workflow's `GITHUB_TOKEN` can pull it. The VM never stores a registry credential: it receives the short-lived token for the duration of the deploy and logs out afterwards.
 
+## Private GitHub repositories (optional)
+
+Code Check reads private GitHub repositories through a GitHub App. Its owner installs it on the repositories to scan; Code Check gets a token for one repository at a time, read-only, valid at most one hour and revoked as soon as the clone is done. Before scanning a private repository it checks that the signed-in user can read it on GitHub, so installing the App on an organization does not open its repositories to every Code Check user.
+
+1. **Create the App** (GitHub → Settings → Developer settings → GitHub Apps → New GitHub App):
+   - Homepage URL: your `PUBLIC_URL`. Callback URL, setup URL, webhook: none (untick *Webhook → Active*).
+   - Repository permissions: **Contents: Read-only**, **Metadata: Read-only**. Nothing else, no account or organization permissions, no events.
+   - *Where can this GitHub App be installed?* "Only on this account" is enough for your own repositories; choose "Any account" only if other people must install it.
+2. **Generate a private key** on the App's page and copy it to the VM:
+
+   ```sh
+   sudo install -d -m 755 /opt/codecheck/secrets
+   sudo install -o 10001 -g 10001 -m 400 codecheck-app.*.private-key.pem /opt/codecheck/secrets/github-app.pem
+   shred -u codecheck-app.*.private-key.pem   # remove the downloaded copy
+   ```
+
+   10001 is the user the API runs as. Only the API container mounts this directory, read-only.
+3. **Set in `/opt/codecheck/.env`** `GITHUB_APP_ID` (the numeric App ID) and `GITHUB_APP_SLUG` (the name in the App's URL, `github.com/apps/<slug>`), then deploy. With these set and the key missing or unreadable, the API refuses to start.
+4. **Install the App** on the repositories (the dashboard links to the installation page). Revoking access is uninstalling it, or removing a repository from it, on GitHub.
+
+If the key leaks: delete it on the App's page (this invalidates it at once), generate a new one, replace the file and restart the API.
+
 ## Releasing
 
 ```bash

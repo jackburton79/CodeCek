@@ -1,3 +1,5 @@
+import base64
+import json
 import os
 import time
 import uuid
@@ -96,7 +98,8 @@ def test_clone_timeout_stops_git_and_its_children(tmp_path, monkeypatch):
 
 def test_failed_clone_reports_a_generic_error(tmp_path, monkeypatch):
     monkeypatch.setattr(git_ops, "GIT_BIN", _fake_git(tmp_path, "echo secret-detail >&2\nexit 128"))
-    with pytest.raises(FetchError, match="^clone failed$"):
+    expected = "^clone failed: the repository does not exist, or it is private$"
+    with pytest.raises(FetchError, match=expected):
         git_ops.clone("https://github.com/o/r", tmp_path / "src")
     assert not (tmp_path / "src").exists()
 
@@ -198,7 +201,7 @@ def _fetch(monkeypatch, tmp_path, job):
 
     monkeypatch.setattr(main, "WORKSPACES", tmp_path)
     monkeypatch.setattr(main, "has_capacity", lambda _: True)
-    monkeypatch.setattr(main, "clone", lambda url, dest: dest.mkdir() or {})
+    monkeypatch.setattr(main, "clone", lambda url, dest, token=None: dest.mkdir() or {})
     r = _Queue()
     main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/r", **job})
     return r.pushed
@@ -265,3 +268,82 @@ def test_successful_clone_reports_the_commit(tmp_path, monkeypatch):
         "branch": "main",
     }
     assert not (tmp_path / "src" / ".git").exists()
+
+
+# --- private GitHub repositories (installation token) ---------------------------------------------
+
+TOKEN = "ghs_" + "A1b2" * 9
+
+
+def _recording_git(tmp_path):
+    """A fake git that records its arguments and the environment it was given."""
+    record = tmp_path / "record"
+    body = f'printf "%s\\n" "$@" > "{record}.argv"; env > "{record}.env"'
+    return _fake_git(tmp_path, body), record
+
+
+def test_token_reaches_git_only_through_the_environment(tmp_path, monkeypatch):
+    git, record = _recording_git(tmp_path)
+    monkeypatch.setattr(git_ops, "GIT_BIN", git)
+    git_ops.clone("https://github.com/o/private", tmp_path / "src", TOKEN)
+    argv = (tmp_path / "record.argv").read_text()
+    env = (tmp_path / "record.env").read_text()
+    assert TOKEN not in argv and "x-access-token" not in argv
+    assert "GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader" in env
+    expected = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
+    assert f"GIT_CONFIG_VALUE_0=Authorization: Basic {expected}" in env
+    assert "GIT_CONFIG_KEY_1=http.followRedirects" in env and "GIT_CONFIG_VALUE_1=false" in env
+
+
+def test_without_token_no_credentials_are_configured(tmp_path, monkeypatch):
+    git, _ = _recording_git(tmp_path)
+    monkeypatch.setattr(git_ops, "GIT_BIN", git)
+    git_ops.clone("https://github.com/o/public", tmp_path / "src")
+    assert "GIT_CONFIG_COUNT" not in (tmp_path / "record.env").read_text()
+
+
+@pytest.mark.parametrize(
+    ("url", "token"),
+    [
+        ("https://gitlab.com/o/r", TOKEN),  # a GitHub token is never sent to another host
+        ("https://github.com/o/r", "ghp_" + "a" * 36),  # only installation tokens
+        ("https://github.com/o/r", TOKEN + "\nX-Evil: 1"),  # no header injection
+        ("https://github.com/o/r", ""),
+    ],
+)
+def test_unexpected_credentials_are_refused_before_git_runs(tmp_path, monkeypatch, url, token):
+    git, _ = _recording_git(tmp_path)
+    monkeypatch.setattr(git_ops, "GIT_BIN", git)
+    with pytest.raises(FetchError, match="invalid credentials"):
+        git_ops.clone(url, tmp_path / "src", token)
+    assert not (tmp_path / "record.env").exists()
+
+
+def test_the_scan_job_handed_to_the_worker_carries_no_token(tmp_path, monkeypatch):
+    from fetcher_app import main
+
+    seen = {}
+
+    def fake_clone(url, dest, token=None):
+        seen["token"] = token
+        dest.mkdir()
+        return {}
+
+    monkeypatch.setattr(main, "WORKSPACES", tmp_path)
+    monkeypatch.setattr(main, "has_capacity", lambda _: True)
+    monkeypatch.setattr(main, "clone", fake_clone)
+    r = _Queue()
+    main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/p", "token": TOKEN})
+    assert seen["token"] == TOKEN
+    assert len(r.pushed) == 1 and TOKEN not in r.pushed[0][1]
+    assert "token" not in json.loads(r.pushed[0][1])
+
+
+def test_a_token_that_is_not_a_string_fails_the_job(tmp_path, monkeypatch):
+    from fetcher_app import main
+
+    monkeypatch.setattr(main, "WORKSPACES", tmp_path)
+    monkeypatch.setattr(main, "has_capacity", lambda _: True)
+    r = _Queue()
+    main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/p", "token": 1})
+    assert r.pushed == []

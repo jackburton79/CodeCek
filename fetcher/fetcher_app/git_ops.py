@@ -4,6 +4,7 @@ The fetcher is the only component with internet access. It never runs code
 from the repository: it clones, strips risky entries and hands the tree over.
 """
 
+import base64
 import logging
 import os
 import re
@@ -114,9 +115,38 @@ def sanitize_tree(root: Path) -> None:
                 raise FetchError("repository too large")
 
 
-def clone(url: str, dest: Path) -> dict[str, str]:
-    """Clone, sanitize, and return what was checked out (see head_info)."""
+# GitHub App installation tokens, as the API hands them out (see api/app/github_app.py).
+TOKEN_PATTERN = re.compile(r"ghs_[A-Za-z0-9_]{20,250}")
+
+
+def _auth_env(url: str, token: str | None) -> dict[str, str]:
+    """git configuration, passed in the environment, that sends the token to github.com only.
+
+    Never in the URL or on the command line: from there it would end up in .git/config, in error
+    messages and in the process list. The header is bound to https://github.com/, and redirects
+    are refused, so it cannot be sent anywhere else.
+    """
+    if token is None:
+        return {}
+    if not TOKEN_PATTERN.fullmatch(token) or urlparse(url).hostname != "github.com":
+        raise FetchError("invalid credentials for this repository")
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+    return {
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraHeader",
+        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+        "GIT_CONFIG_KEY_1": "http.followRedirects",
+        "GIT_CONFIG_VALUE_1": "false",
+    }
+
+
+def clone(url: str, dest: Path, token: str | None = None) -> dict[str, str]:
+    """Clone, sanitize, and return what was checked out (see head_info).
+
+    `token` is a read-only installation token for a private GitHub repository, or None.
+    """
     validate_repo_url(url)
+    auth = _auth_env(url, token)
     cmd = [
         GIT_BIN,
         "-c", "protocol.allow=never",
@@ -133,6 +163,7 @@ def clone(url: str, dest: Path) -> dict[str, str]:
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
+        **auth,
     }
     with tempfile.TemporaryFile() as stderr:
         # Own session so a limit breach or timeout can stop git and the helpers it spawned.
@@ -155,7 +186,8 @@ def clone(url: str, dest: Path) -> dict[str, str]:
                 proc.returncode,
                 stderr.read().decode(errors="replace").strip(),
             )
-            raise FetchError("clone failed")
+            # Private repositories without the GitHub App look exactly like missing ones.
+            raise FetchError("clone failed: the repository does not exist, or it is private")
     info = head_info(dest)
     sanitize_tree(dest)
     return info

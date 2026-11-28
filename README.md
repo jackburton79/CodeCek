@@ -7,7 +7,7 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 ## Features
 
 - Web UI with GitHub sign-in (anyone with a GitHub account), server-rendered (Jinja, no JavaScript). Each user sees only their own scans.
-- Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only).
+- Submit a public repository from **github.com**, **gitlab.com** or **codeberg.org** (HTTPS only), or a **private GitHub repository** you can read, once the Code Check GitHub App is installed on it (read-only, see [docs/deployment.md](docs/deployment.md#private-github-repositories-optional)).
 - Findings classified as high / medium / low, with rule, location, CWE and message, filterable by severity.
 - Coverage report on every analysis: how many files the rules can actually analyze, in which languages, and which extensions were skipped. A warning is shown when no file is in a supported language, since "no findings" would be meaningless.
 - Scans are kept in the database (the last 100 per repository), with the commit each one saw, so a project's history survives restarts. Delete finished scans one by one or all at once.
