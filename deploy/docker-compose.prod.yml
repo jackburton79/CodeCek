@@ -38,6 +38,9 @@ services:
     cpus: 1.0
     mem_limit: 128m
     restart: unless-stopped
+    logging: # same bound as the other services (docker-compose.yml, x-hardened)
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     environment:
       PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in .env}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}

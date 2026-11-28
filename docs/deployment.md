@@ -132,6 +132,14 @@ For the very first deployment set `ACME_CA` to the staging directory (the browse
 - QEMU-emulated arm64 builds are slow (several minutes per image); if that becomes a problem, use a native `ubuntu-24.04-arm` runner.
 - The workflow has not run end to end until the first tag is pushed.
 
+## Logs
+
+Every container writes to Docker's `json-file` driver with rotation: at most 3 files of 10 MB per service (`logging:` in `docker-compose.yml` and in `deploy/docker-compose.prod.yml` for Caddy), so old lines disappear on their own. Read them with `docker compose logs <service>`.
+
+No service logs client IP addresses: the API runs uvicorn with `--no-access-log` and Caddy has no `log` directive. Rate limiting keeps IP addresses in Redis only for the length of its window. Who did what is in the event log on the **Admin** page, which records GitHub logins but no IP addresses and deletes entries after 30 days. To investigate an incident you can turn the access log on for a while (remove `--no-access-log` with a `command:` override for `api`), but turn it off again afterwards.
+
+Logs written before this change (no rotation) stay until the containers are recreated; the next deploy recreates them. To clear them right away: `docker compose ... up -d --force-recreate`.
+
 ## Backups
 
 The database (`/data/codecheck.db` in the `api` container, volume `appdata`) holds the accounts and the scan history. It runs in WAL mode, so copying the file while the app runs can give a broken copy: always use `app.manage backup`, which makes a consistent one.
