@@ -93,5 +93,7 @@ ok "failed runs exit non-zero and leave the existing copies alone"
 # 6. a wrong retention is refused before anything happens
 CODECHECK_BACKUP_KEEP=0 bash "$here/backup.sh" 2>/dev/null && bad "KEEP=0 accepted"
 CODECHECK_BACKUP_KEEP='1;rm' bash "$here/backup.sh" 2>/dev/null && bad "KEEP with a command accepted"
+CODECHECK_BACKUP_KEEP=3651 bash "$here/backup.sh" 2>/dev/null && bad "KEEP above the limit accepted"
+CODECHECK_BACKUP_KEEP=99999 bash "$here/backup.sh" 2>/dev/null && bad "KEEP with five digits accepted"
 ok "invalid retention refused"
 echo "all backup tests passed"
