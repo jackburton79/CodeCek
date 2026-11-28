@@ -13,6 +13,7 @@ import redis
 
 HOST = os.environ.get("REDIS_HOST", "127.0.0.1")
 JOB = "analysis:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+CID = "11111111-2222-3333-4444-555555555555"
 
 
 def connect(user: str) -> redis.Redis:
@@ -52,10 +53,28 @@ pipe.expire("rl:login:ip:test", 900, nx=True)
 if pipe.execute() != [1, True]:  # first hit: counter is 1 and the expiry was set
     print("FAIL  api rate limit transaction")
     sys.exit(1)
-fetcher.blpop(["analysis:cleanup", "analysis:jobs"], timeout=1)
+# Reliable queues, as in reliable.py (fetcher and worker) and api/app/requeue.py.
+for user, svc, queue in (
+    (fetcher, "fetcher", "analysis:jobs"),
+    (worker, "worker", "analysis:scan"),
+):
+    processing = f"analysis:{svc}:processing:{CID}"
+    user.set(f"analysis:{svc}:alive:{CID}", "1", ex=30)
+    user.sadd("analysis:consumers", f"{svc}:{CID}")
+    api.rpush(queue, '{"id": "x"}')
+    user.blmove(queue, processing, 1, "LEFT", "RIGHT")
+    user.lmove(processing, queue, "RIGHT", "LEFT")
+    user.blmove(queue, processing, 1, "LEFT", "RIGHT")
+    user.lrem(processing, 1, '{"id": "x"}')
+api.smembers("analysis:consumers")
+api.exists(f"analysis:worker:alive:{CID}")
+api.lpop(f"analysis:worker:processing:{CID}")
+api.lpush("analysis:scan", "{}")
+api.hincrby(JOB, "crashes", 1)
+api.srem("analysis:consumers", f"worker:{CID}")
+fetcher.lpop("analysis:cleanup")
 fetcher.hset(JOB, mapping={"status": "fetching"})
 fetcher.rpush("analysis:scan", "{}")
-worker.blpop(["analysis:scan"], timeout=1)
 worker.hset(JOB, mapping={"status": "running"})
 worker.set(f"{JOB}:findings", "[]", ex=60)
 worker.rpush("analysis:cleanup", "{}")
@@ -67,4 +86,6 @@ must_be_denied("worker cannot read a session", lambda: worker.hgetall("session:t
 must_be_denied("worker cannot read a job", lambda: worker.hgetall(JOB))
 must_be_denied("fetcher cannot write a session", lambda: fetcher.hset("session:test", "uid", "2"))
 must_be_denied("fetcher cannot read findings", lambda: fetcher.get(f"{JOB}:findings"))
+must_be_denied("fetcher cannot SET job data", lambda: fetcher.set(JOB, "x"))
+must_be_denied("worker cannot list consumers", lambda: worker.smembers("analysis:consumers"))
 print("redis-py ACL check passed")

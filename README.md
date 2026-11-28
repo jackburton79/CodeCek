@@ -44,6 +44,8 @@ browser ──> api ──> redis ──> fetcher ──> workspaces volume ─�
 | `worker/` | Runs the analyzers on the source mounted read-only. No internet access. Stores normalized findings (matched source lines are discarded). |
 | `redis` | Job queue and short-lived state. One ACL user per service with minimal permissions (`infra/redis/`). |
 
+The queues deliver each job at least once. Fetcher and worker move a job (BLMOVE) into a processing list of their own and remove it only once its result is written. On a stop (`docker compose up` during a deploy) the job in progress may finish within `STOP_GRACE_SECONDS` (50 s, under `stop_grace_period`); otherwise it is handed back to the front of the queue. If a fetcher or worker is killed (out of memory, for example), the API notices within about 45 seconds that it is gone and puts its job back; a job that has crashed a service twice is failed instead of retried. Several workers can run side by side (`docker compose up -d --scale worker=2`), on hosts with enough CPU and memory for them.
+
 Only `api` is reachable from outside, bound to `127.0.0.1:8000`. Put a TLS reverse proxy in front of it. All containers run as non-root with a read-only filesystem and no capabilities. See [SECURITY.md](SECURITY.md) for the full security model.
 
 ## Quick start
