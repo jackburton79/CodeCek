@@ -52,7 +52,8 @@ and the branch).
 - It sends scans to **its own project only**. It cannot read anything: not the results, not the
   members, not other projects. A valid token of another project is refused like a wrong one.
 - At most 20 uploads per hour and 2 running scans per token; the archive is at most 25 MiB
-  compressed. Larger repositories: exclude what does not need scanning with `.gitattributes`
+  compressed and must arrive within 10 minutes. When the server's upload folder is full or the
+  disk is nearly full, uploads are refused with 503: retry later. Larger repositories: exclude what does not need scanning with `.gitattributes`
   (`export-ignore`), which `git archive` honours.
 - Owners see the tokens of the project (name, created, last used) and **revoke** them there; a
   revoked token stops working at once. Revoke a token as soon as it may have leaked.
