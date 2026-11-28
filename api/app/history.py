@@ -325,9 +325,11 @@ def delete_scan(r: redis.Redis, job_id: str) -> None:
     r.delete(job_key(job_id), findings_key(job_id))
 
 
-def delete_finished(r: redis.Redis, uid: str, allowed: set[str] | None = None) -> int:
-    """Delete the finished scans of the projects the user owns (only those in `allowed`, when
-    given). Returns how many."""
+def finished_scans(
+    r: redis.Redis, uid: str, allowed: set[str] | None = None
+) -> list[dict[str, str]]:
+    """The finished scans of the projects the user owns (only those in `allowed`, when given):
+    what delete_finished() would delete."""
     with closing(db.connect()) as conn:
         owned = {
             row["project"]
@@ -337,13 +339,16 @@ def delete_finished(r: redis.Redis, uid: str, allowed: set[str] | None = None) -
         }
     if allowed is not None:
         owned &= allowed
-    finished = [
-        s["id"]
-        for s in user_scans(r, uid)
-        if s.get("status") in FINISHED and s.get("project") in owned
+    return [
+        s for s in user_scans(r, uid) if s.get("status") in FINISHED and s.get("project") in owned
     ]
-    for job_id in finished:
-        delete_scan(r, job_id)
+
+
+def delete_finished(r: redis.Redis, uid: str, allowed: set[str] | None = None) -> int:
+    """Delete the scans finished_scans() lists. Returns how many."""
+    finished = finished_scans(r, uid, allowed)
+    for scan in finished:
+        delete_scan(r, scan["id"])
     return len(finished)
 
 

@@ -176,7 +176,9 @@ def test_deleting_a_scan_removes_it_everywhere(client, env):
     _complete(env, job_id, [_finding()])
     history.sweep(env)
     res = client.post(
-        f"/analyses/{job_id}/delete", data={"csrf_token": _session(env)["csrf"]}, headers=ORIGIN
+        f"/analyses/{job_id}/delete",
+        data={"csrf_token": _session(env)["csrf"], "confirm": "yes"},
+        headers=ORIGIN,
     )
     assert res.status_code == 303
     assert client.get(f"/analyses/{job_id}").status_code == 404

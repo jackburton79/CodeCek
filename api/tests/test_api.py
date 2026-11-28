@@ -210,7 +210,13 @@ def test_delete_finished_analysis(client, env):
     job_id = _create(client, env)
     env.hset(f"analysis:{job_id}", "status", "completed")
     env.set(f"analysis:{job_id}:findings", "[]")
-    res = client.post(f"/analyses/{job_id}/delete", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
+    data = {"csrf_token": _csrf(env)}
+    asked = client.post(f"/analyses/{job_id}/delete", data=data, headers=ORIGIN)
+    assert asked.status_code == 200  # the question, not the deletion
+    assert "cannot be undone" in asked.text
+    assert 'name="confirm" value="yes"' in asked.text
+    assert env.exists(f"analysis:{job_id}")
+    res = client.post(f"/analyses/{job_id}/delete", data={**data, "confirm": "yes"}, headers=ORIGIN)
     assert res.status_code == 303
     assert not env.exists(f"analysis:{job_id}", f"analysis:{job_id}:findings")
     assert client.get(f"/analyses/{job_id}").status_code == 404
@@ -243,7 +249,12 @@ def test_clear_finished_keeps_active(client, env):
     _login(client)
     done, active = _create(client, env), _create(client, env)
     env.hset(f"analysis:{done}", "status", "failed")
-    res = client.post("/clear-finished", data={"csrf_token": _csrf(env)}, headers=ORIGIN)
+    data = {"csrf_token": _csrf(env)}
+    asked = client.post("/clear-finished", data=data, headers=ORIGIN)
+    assert asked.status_code == 200
+    assert "Delete 1 finished scan" in asked.text
+    assert env.exists(f"analysis:{done}")
+    res = client.post("/clear-finished", data={**data, "confirm": "yes"}, headers=ORIGIN)
     assert res.status_code == 303
     assert not env.exists(f"analysis:{done}")
     assert env.exists(f"analysis:{active}")

@@ -68,7 +68,7 @@ def test_inviting_creates_an_invitation_and_cancelling_removes_it(admin, env):
     assert res.status_code == 303 and "notice=invited" in res.headers["location"]
     assert [r["key"] for r in db.list_invites()] == ["newperson"]
     assert "newperson" in admin.get("/admin").text
-    res = _post(admin, env, 1, "/admin/cancel-invite", key="newperson")
+    res = _post(admin, env, 1, "/admin/cancel-invite", key="newperson", confirm="yes")
     assert "notice=cancelled" in res.headers["location"] and db.list_invites() == []
 
 
@@ -86,11 +86,14 @@ def test_every_change_needs_the_csrf_token(admin, env):
 
 def test_revoking_blocking_and_allowing_an_account(admin, env, member):
     db.record_login(3, "other", trusted=True)
-    assert _post(admin, env, 1, "/admin/account", who="3", action="revoke").status_code == 303
+    assert (
+        _post(admin, env, 1, "/admin/account", who="3", action="revoke", confirm="yes").status_code
+        == 303
+    )
     assert not db.access_allowed(3, "other")
     _post(admin, env, 1, "/admin/account", who="3", action="allow")
     assert db.access_allowed(3, "other")
-    _post(admin, env, 1, "/admin/account", who="3", action="block")
+    _post(admin, env, 1, "/admin/account", who="3", action="block", confirm="yes")
     assert db.is_blocked(3) and not db.access_allowed(3, "other")
     _post(admin, env, 1, "/admin/account", who="3", action="unblock")
     assert not db.is_blocked(3)
@@ -98,7 +101,7 @@ def test_revoking_blocking_and_allowing_an_account(admin, env, member):
 
 def test_revoking_ends_the_members_session(admin, member, env):
     assert member.get("/").status_code == 200
-    _post(admin, env, 1, "/admin/account", who="2", action="revoke")
+    _post(admin, env, 1, "/admin/account", who="2", action="revoke", confirm="yes")
     assert member.get("/").status_code == 303
 
 
@@ -184,3 +187,14 @@ def test_unhandled_errors_are_logged_without_their_message(env, monkeypatch):
     row = events.recent(min_level="error")[0][0]
     assert row["kind"] == "server_error" and "RuntimeError" in row["message"]
     assert "secret detail" not in row["message"]
+
+
+def test_revoking_and_blocking_ask_first_but_allowing_does_not(admin, member, env):
+    res = _post(admin, env, 1, "/admin/account", who="2", action="block")
+    assert res.status_code == 200 and "Block account 2?" in res.text
+    assert not db.is_blocked(2)
+    res = _post(admin, env, 1, "/admin/account", who="2", action="revoke")
+    assert res.status_code == 200 and "Revoke access of account 2?" in res.text
+    assert member.get("/").status_code == 200
+    res = _post(admin, env, 1, "/admin/cancel-invite", key="x")
+    assert res.status_code == 200 and "Cancel this invitation?" in res.text

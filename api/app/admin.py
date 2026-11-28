@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from app import db, events
-from app.web import _check_csrf, current_session, templates
+from app.web import CONFIRMED, _check_csrf, confirmation, current_session, templates
 
 router = APIRouter()
 log = logging.getLogger("admin")
@@ -127,11 +127,25 @@ def invite(
 
 @router.post("/admin/cancel-invite")
 def cancel_invite(
+    request: Request,
     key: str = Form(max_length=60),
     csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(require_admin),
 ) -> Response:
     _check_csrf(sess, csrf_token)
+    if confirm != CONFIRMED:
+        return confirmation(
+            request,
+            sess,
+            action="/admin/cancel-invite",
+            fields={"key": key},
+            title="Cancel this invitation?",
+            message="The person can no longer sign in with it.",
+            details=[key],
+            button="Cancel the invitation",
+            back="/admin",
+        )
     if not db.cancel_invite(key):
         return _done("unknown")
     _audit(sess, "cancel_invite", key)
@@ -140,9 +154,11 @@ def cancel_invite(
 
 @router.post("/admin/account")
 def change_account(
+    request: Request,
     who: str = Form(max_length=20),
     action: str = Form(max_length=10),
     csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(require_admin),
 ) -> Response:
     _check_csrf(sess, csrf_token)
@@ -151,6 +167,23 @@ def change_account(
     github_id, problem = _target(who, sess)
     if github_id is None:
         return _done(problem or "unknown")
+    if action in ("revoke", "block") and confirm != CONFIRMED:
+        revoking = action == "revoke"
+        return confirmation(
+            request,
+            sess,
+            action="/admin/account",
+            fields={"who": who, "action": action},
+            title=("Revoke access of" if revoking else "Block") + f" account {github_id}?",
+            message=(
+                "The account can no longer sign in until it is invited again."
+                if revoking
+                else "The account can no longer sign in or use the API until it is unblocked."
+            ),
+            details=[f"GitHub id {github_id}"],
+            button="Revoke access" if revoking else "Block the account",
+            back="/admin",
+        )
     if action == "revoke":
         db.revoke(str(github_id))
     elif action == "allow":
