@@ -1,4 +1,5 @@
-"""Project view: all the scans of one repository, and what changed between the last two."""
+"""Project view: all the scans of one repository, what changed between the last two, and the
+members who share it (see membership.py for the roles, access.py for the checks)."""
 
 import re
 from datetime import UTC, datetime
@@ -7,7 +8,7 @@ import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from app import catalog, store
+from app import access, catalog, events, membership, store
 from app.redis_client import get_redis
 from app.web import (
     ACTIVE_STATUSES,
@@ -30,7 +31,8 @@ def _utc(value: str | None) -> str:
 
 
 templates.env.filters["utc"] = _utc
-templates.env.globals["project_id"] = store.project_id
+templates.env.globals["roles"] = membership.ROLES
+UID = re.compile(r"gh[0-9]{1,16}")
 
 
 @router.get("/projects")
@@ -42,7 +44,7 @@ def project_list(
     return templates.TemplateResponse(
         request,
         "projects.html",
-        {"sess": sess, "projects": store.list_projects(r, sess["uid"])},
+        {"sess": sess, "projects": store.list_projects(r, sess["uid"], access.visible(r, sess))},
     )
 
 
@@ -56,11 +58,11 @@ def _project_page(
     status_code: int = 200,
     retry_after: int | None = None,
 ) -> Response:
-    # Same 404 for "no such project" and "someone else's": only the user's own scans are looked at.
-    analyses = store.project_analyses(r, sess["uid"], pid) if PID.fullmatch(pid) else []
-    if not analyses:
+    if not PID.fullmatch(pid):
         raise HTTPException(status_code=404, detail="not found")
-    summary = store.summarize(analyses)
+    project = access.require(r, sess, pid)
+    analyses = store.project_analyses(r, pid)
+    summary = store.summarize(analyses, pid, project.repo_url, project.role)
     finished = [a for a in analyses if a.get("status") == "completed"]
     diff = None
     if len(finished) > 1:
@@ -89,7 +91,12 @@ def _project_page(
             "analyses": analyses,
             "diff": diff,
             "error": error,
-            "running": analyses[0].get("status") in ACTIVE_STATUSES,
+            "running": bool(analyses) and analyses[0].get("status") in ACTIVE_STATUSES,
+            "role": project.role,
+            "can_scan": membership.at_least(project.role, "scanner"),
+            "is_owner": project.role == "owner",
+            "members": membership.members(pid),
+            "private": project.private,
         },
         status_code=status_code,
     )
@@ -116,18 +123,20 @@ def rescan(
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
-    """Scan the project's repository again. The URL comes from the user's own earlier scan,
-    never from the request, so this cannot be used to point the fetcher somewhere else."""
+    """Scan the project's repository again. The URL is the project's own, never taken from the
+    request, so this cannot be used to point the fetcher somewhere else."""
     _check_csrf(sess, csrf_token)
-    analyses = store.project_analyses(r, sess["uid"], pid) if PID.fullmatch(pid) else []
-    if not analyses:
+    if not PID.fullmatch(pid):
         raise HTTPException(status_code=404, detail="not found")
+    project = access.require(r, sess, pid, "scanner")
+    analyses = store.project_analyses(r, pid)
     job_id, refusal = submit_analysis(
         r,
         sess["uid"],
-        analyses[0]["repo_url"],
+        project.repo_url,
         sess["login"],
-        catalog.from_stored(analyses[0].get("tools")),
+        catalog.from_stored(analyses[0].get("tools")) if analyses else None,
+        project=pid,
     )
     if refusal:
         return _project_page(
@@ -140,3 +149,93 @@ def rescan(
             retry_after=refusal.retry_after,
         )
     return RedirectResponse(f"/analyses/{job_id}", status_code=303)
+
+
+def _members_change(
+    request: Request, r: redis.Redis, sess: dict[str, str], pid: str, action, what: str
+) -> Response:
+    """Run a change of the members (owners only) and go back to the project page."""
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    project = access.require(r, sess, pid, "owner")
+    try:
+        action()
+    except membership.MembershipError as exc:
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+    events.record("info", "project.members", f"{project.repo_url}: {what}", actor=sess["login"])
+    return RedirectResponse(f"/projects/{pid}#members", status_code=303)
+
+
+@router.post("/projects/{pid}/members")
+def add_member(
+    request: Request,
+    pid: str,
+    login: str = Form(max_length=40),
+    role: str = Form(max_length=10),
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    login = login.strip()
+    return _members_change(
+        request, r, sess, pid, lambda: membership.add(pid, login, role), f"added {login} ({role})"
+    )
+
+
+@router.post("/projects/{pid}/members/{uid}/role")
+def change_role(
+    request: Request,
+    pid: str,
+    uid: str,
+    role: str = Form(max_length=10),
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    if not UID.fullmatch(uid):
+        raise HTTPException(status_code=404, detail="not found")
+    return _members_change(
+        request, r, sess, pid, lambda: membership.set_role(pid, uid, role), f"{uid} is now {role}"
+    )
+
+
+@router.post("/projects/{pid}/members/{uid}/remove")
+def remove_member(
+    request: Request,
+    pid: str,
+    uid: str,
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    if not UID.fullmatch(uid):
+        raise HTTPException(status_code=404, detail="not found")
+    return _members_change(
+        request, r, sess, pid, lambda: membership.remove(pid, uid), f"removed {uid}"
+    )
+
+
+@router.post("/projects/{pid}/leave")
+def leave_project(
+    request: Request,
+    pid: str,
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """Any member may leave; the last owner may not (the project would be orphaned)."""
+    _check_csrf(sess, csrf_token)
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    project = membership.get(sess["uid"], pid)  # no GitHub check: leaving is always allowed
+    if project is None:
+        raise HTTPException(status_code=404, detail="not found")
+    try:
+        membership.remove(pid, sess["uid"])
+    except membership.MembershipError as exc:
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+    events.record("info", "project.members", f"{project.repo_url}: left", actor=sess["login"])
+    return RedirectResponse("/projects", status_code=303)

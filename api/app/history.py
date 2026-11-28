@@ -42,7 +42,7 @@ _SQL_FINISH = (
     " WHERE id = ? AND status IN ('queued', 'fetching', 'fetched', 'running')"
 )
 _SQL_PRUNE = (
-    "DELETE FROM scans WHERE id IN (SELECT id FROM scans WHERE owner = ? AND project = ?"
+    "DELETE FROM scans WHERE id IN (SELECT id FROM scans WHERE project = ?"
     " AND status NOT IN ('queued', 'fetching', 'fetched', 'running')"
     " ORDER BY created DESC, rowid DESC LIMIT -1 OFFSET ?)"
 )
@@ -84,6 +84,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS scans_owner ON scans (owner, created)")
     conn.execute("CREATE INDEX IF NOT EXISTS scans_project ON scans (owner, project, created)")
+    conn.execute("CREATE INDEX IF NOT EXISTS scans_by_project ON scans (project, created)")
     conn.execute("CREATE INDEX IF NOT EXISTS scans_status ON scans (status)")
     conn.execute(
         "CREATE TABLE IF NOT EXISTS findings ("
@@ -105,7 +106,8 @@ def _row(row: sqlite3.Row) -> dict[str, str]:
     return {
         **{k: str(v) for k, v in meta.items()},
         "id": row["id"],
-        "owner": row["owner"],
+        "owner": row["owner"],  # who started the scan
+        "project": row["project"],
         "repo_url": row["repo_url"],
         "status": row["status"],
         "created": str(row["created"]),
@@ -167,12 +169,9 @@ def _finish(conn: sqlite3.Connection, job_id: str, live: dict[str, str], finding
     return True
 
 
-def _prune(conn: sqlite3.Connection, owner: str, project: str) -> None:
+def _prune(conn: sqlite3.Connection, project: str) -> None:
     """Keep the newest MAX_SCANS_PER_PROJECT finished scans of a project."""
-    conn.execute(
-        _SQL_PRUNE,
-        (owner, project, MAX_SCANS_PER_PROJECT),
-    )
+    conn.execute(_SQL_PRUNE, (project, MAX_SCANS_PER_PROJECT))
 
 
 def sync(r: redis.Redis, rows: Iterable[sqlite3.Row]) -> dict[str, dict[str, str]]:
@@ -198,13 +197,15 @@ def sync(r: redis.Redis, rows: Iterable[sqlite3.Row]) -> dict[str, dict[str, str
             if status in FINISHED:
                 findings = _findings(r, job_id) if status == "completed" else []
                 if _finish(conn, job_id, live, findings):
-                    _prune(conn, row["owner"], row["project"])
+                    _prune(conn, row["project"])
                 conn.commit()
                 fresh = conn.execute("SELECT * FROM scans WHERE id = ?", (job_id,)).fetchone()
                 if fresh is not None:
                     out[job_id] = _row(fresh)
                 continue
-            out[job_id] = {**stored, **live, "id": job_id, "owner": row["owner"]}
+            out[job_id] = {
+                **stored, **live, "id": job_id, "owner": row["owner"], "project": row["project"]
+            }
     return out
 
 
@@ -217,7 +218,7 @@ def import_legacy(r: redis.Redis, owner: str) -> None:
     job_ids = r.zrevrange(list_key, 0, -1)
     if not job_ids:
         return
-    from app.store import project_id  # store imports this module
+    from app import membership  # membership imports store, which imports this module
 
     with closing(db.connect()) as conn:
         known = {
@@ -233,7 +234,8 @@ def import_legacy(r: redis.Redis, owner: str) -> None:
         if not data or data.get("owner") != owner or not data.get("repo_url"):
             continue
         repo_url = data["repo_url"]
-        record_queued(job_id, owner, repo_url, project_id(repo_url), {**data, "status": "queued"})
+        project = membership.for_new_scan(owner, repo_url)
+        record_queued(job_id, owner, repo_url, project, {**data, "status": "queued"})
     r.delete(list_key)
     # The imported rows are finished by the normal path (they are "queued" until synced).
     with closing(db.connect()) as conn:
@@ -241,36 +243,44 @@ def import_legacy(r: redis.Redis, owner: str) -> None:
     sync(r, rows)
 
 
-def user_scans(r: redis.Redis, owner: str, limit: int | None = None) -> list[dict[str, str]]:
-    """The owner's scans, newest first, with running ones shown live."""
-    import_legacy(r, owner)
+# Scans of the projects a user is a member of (any role): authorization by membership.
+_SQL_MEMBER_SCANS = (
+    "SELECT s.* FROM scans s JOIN project_members m ON m.project = s.project AND m.uid = ?"
+    " ORDER BY s.created DESC, s.rowid DESC LIMIT ?"
+)
+_SQL_MEMBER_SCAN = (
+    "SELECT s.* FROM scans s JOIN project_members m ON m.project = s.project AND m.uid = ?"
+    " WHERE s.id = ?"
+)
+
+
+def user_scans(r: redis.Redis, uid: str, limit: int | None = None) -> list[dict[str, str]]:
+    """Scans of every project the user is a member of, newest first, running ones live."""
+    import_legacy(r, uid)
     with closing(db.connect()) as conn:
         rows = conn.execute(
-            "SELECT * FROM scans WHERE owner = ? ORDER BY created DESC, rowid DESC LIMIT ?",
-            (owner, -1 if limit is None else limit),
+            _SQL_MEMBER_SCANS,
+            (uid, -1 if limit is None else limit),
         ).fetchall()
     view = sync(r, rows)
     return [view[row["id"]] for row in rows if row["id"] in view]
 
 
-def project_scans(r: redis.Redis, owner: str, project: str) -> list[dict[str, str]]:
-    import_legacy(r, owner)
+def project_scans(r: redis.Redis, project: str) -> list[dict[str, str]]:
+    """All scans of a project, newest first. The caller has checked membership."""
     with closing(db.connect()) as conn:
         rows = conn.execute(
-            "SELECT * FROM scans WHERE owner = ? AND project = ? ORDER BY created DESC, rowid DESC",
-            (owner, project),
+            "SELECT * FROM scans WHERE project = ? ORDER BY created DESC, rowid DESC", (project,)
         ).fetchall()
     view = sync(r, rows)
     return [view[row["id"]] for row in rows if row["id"] in view]
 
 
-def get_scan(r: redis.Redis, owner: str, job_id: str) -> dict[str, str] | None:
-    """One scan of this owner, or None (also when it belongs to someone else)."""
-    import_legacy(r, owner)
+def get_scan(r: redis.Redis, uid: str, job_id: str) -> dict[str, str] | None:
+    """One scan of a project the user is a member of, or None (also when they are not)."""
+    import_legacy(r, uid)
     with closing(db.connect()) as conn:
-        row = conn.execute(
-            "SELECT * FROM scans WHERE id = ? AND owner = ?", (job_id, owner)
-        ).fetchone()
+        row = conn.execute(_SQL_MEMBER_SCAN, (uid, job_id)).fetchone()
     if row is None:
         return None
     return sync(r, [row]).get(job_id)
@@ -307,18 +317,33 @@ def has_findings(r: redis.Redis, job_id: str) -> bool:
     return r.get(findings_key(job_id)) is not None
 
 
-def delete_scan(r: redis.Redis, owner: str, job_id: str) -> None:
+def delete_scan(r: redis.Redis, job_id: str) -> None:
+    """Delete one scan. The caller has checked that the user owns its project."""
     with closing(db.connect()) as conn:
-        conn.execute("DELETE FROM scans WHERE id = ? AND owner = ?", (job_id, owner))
+        conn.execute("DELETE FROM scans WHERE id = ?", (job_id,))
         conn.commit()
     r.delete(job_key(job_id), findings_key(job_id))
 
 
-def delete_finished(r: redis.Redis, owner: str) -> int:
-    """Delete all the owner's finished scans. Returns how many."""
-    finished = [s["id"] for s in user_scans(r, owner) if s.get("status") in FINISHED]
+def delete_finished(r: redis.Redis, uid: str, allowed: set[str] | None = None) -> int:
+    """Delete the finished scans of the projects the user owns (only those in `allowed`, when
+    given). Returns how many."""
+    with closing(db.connect()) as conn:
+        owned = {
+            row["project"]
+            for row in conn.execute(
+                "SELECT project FROM project_members WHERE uid = ? AND role = 'owner'", (uid,)
+            )
+        }
+    if allowed is not None:
+        owned &= allowed
+    finished = [
+        s["id"]
+        for s in user_scans(r, uid)
+        if s.get("status") in FINISHED and s.get("project") in owned
+    ]
     for job_id in finished:
-        delete_scan(r, owner, job_id)
+        delete_scan(r, job_id)
     return len(finished)
 
 

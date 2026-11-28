@@ -42,7 +42,7 @@
 {% if items %}
 {% set active = items | rejectattr("status", "in", ["completed", "failed"]) | list %}
 {% set completed = items | selectattr("status", "equalto", "completed") | list %}
-{% set repos = namespace(ids=[]) %}{% for it in items %}{% set repos.ids = repos.ids + [project_id(it.repo_url)] %}{% endfor %}
+{% set repos = namespace(ids=[]) %}{% for it in items %}{% set repos.ids = repos.ids + [it.project] %}{% endfor %}
 <section class="grid" aria-label="Summary">
   <div class="card stat"><div class="label">Scans</div><div class="value">{{ items | length }}</div></div>
   <div class="card stat"><div class="label">In progress</div><div class="value accent">{{ active | length }}</div></div>
@@ -53,11 +53,11 @@
 
 <section class="stack">
   <div class="section-head">
-    <h2>Your scans</h2>
+    <h2>Recent scans</h2>
     {% if items %}
     <form method="post" action="/clear-finished">
       <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-      <button class="secondary" type="submit">Delete all finished scans</button>
+      <button class="secondary" type="submit">Delete finished scans of the projects you own</button>
     </form>
     {% endif %}
   </div>
@@ -68,7 +68,7 @@
     <div class="row scan-row">
       <div>
         <a class="repo" href="/analyses/{{ it.id }}">{{ it.repo_url | replace("https://", "") }}</a>
-        <div class="muted small">{{ it.created | utc }}</div>
+        <div class="muted small">{{ it.created | utc }}{% if it.by and it.owner != sess.uid %} &middot; by {{ it.by }}{% endif %}</div>
       </div>
       <div>{{ status_pill(it.status) }}</div>
       <div>
@@ -84,8 +84,8 @@
       </div>
       <div class="row-actions">
         <a href="/analyses/{{ it.id }}">Open</a>
-        <a class="quiet" href="/projects/{{ project_id(it.repo_url) }}">Project</a>
-        {% if it.status in ("completed", "failed") %}
+        <a class="quiet" href="/projects/{{ it.project }}">Project</a>
+        {% if it.status in ("completed", "failed") and it.role == "owner" %}
         <form class="inline-form" method="post" action="/analyses/{{ it.id }}/delete">
           <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
           <button class="link danger" type="submit">Delete</button>

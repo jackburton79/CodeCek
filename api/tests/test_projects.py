@@ -1,7 +1,7 @@
 import json
 import uuid
 
-from app import store
+from app import access, store
 
 ORIGIN = {"Origin": "http://testserver"}
 
@@ -177,7 +177,7 @@ def test_rescan_queues_a_new_scan_of_the_same_repository(client, env):
     job = json.loads(env.lpop("analysis:jobs"))
     assert job["repo_url"] == "https://github.com/owner/repo"
     assert env.hget(f"analysis:{job['id']}", "owner") == uid
-    assert len(store.project_analyses(env, uid, pid)) == 2
+    assert len(store.project_analyses(env, pid)) == 2
     from app import events
 
     created = events.recent(kind="scan.created")[0]
@@ -320,7 +320,8 @@ def test_the_change_in_counts_is_not_shown_when_the_tools_differ(env):
         b = _seed(env, uid, repo, 2000, [])
         env.hset(f"analysis:{a}", "tools_run", "semgrep:python,cppcheck:c-cpp")
         env.hset(f"analysis:{b}", "tools_run", newer_tools)
-        return store.list_projects(env, uid)[0]["delta"]
+        visible = access.visible(env, {"uid": uid, "login": "dev-x"})
+        return store.list_projects(env, uid, visible)[0]["delta"]
 
     assert delta("u1", "semgrep:python") is None
     assert delta("u2", "semgrep:python,cppcheck:c-cpp")["high"] == -1

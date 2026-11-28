@@ -16,7 +16,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app import catalog, db, events, github_app, history, store
+from app import access, catalog, db, events, github_app, history, membership, store
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
 from app.redis_client import get_redis
@@ -78,13 +78,16 @@ def _check_csrf(sess: dict[str, str], token: str) -> None:
         raise HTTPException(status_code=403, detail="invalid CSRF token")
 
 
-def _load_owned(r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str]) -> dict[str, str]:
-    # Only the user's own scans are looked up, so "missing" and "someone else's" are the
-    # same 404: this does not reveal which ids exist.
+def _load_scan(
+    r: redis.Redis, job_id: uuid.UUID, sess: dict[str, str], need: str = "viewer"
+) -> dict[str, str]:
+    """A scan of a project the user may `need` on. Scans of other projects are not even looked
+    up, so "missing" and "someone else's" are the same 404: no id is revealed."""
     data = history.get_scan(r, sess["uid"], str(job_id))
     if data is None:
         raise HTTPException(status_code=404, detail="not found")
-    return data
+    project = access.require(r, sess, data["project"], need)
+    return {**data, "role": project.role}
 
 
 def _pairs(raw: str | None) -> list[tuple[str, str]]:
@@ -115,15 +118,21 @@ class Refusal(NamedTuple):
 
 
 def submit_analysis(
-    r: redis.Redis, uid: str, repo_url: str, actor: str = "", tools: list[str] | None = None
+    r: redis.Redis,
+    uid: str,
+    repo_url: str,
+    actor: str = "",
+    tools: list[str] | None = None,
+    project: str | None = None,
 ) -> tuple[str | None, Refusal | None]:
     """Queue a new analysis of an already validated URL: (job id, None) or (None, why not).
 
     `actor` is the signed-in GitHub login: for a private GitHub repository it is the account
-    whose access on GitHub is checked.
+    whose access on GitHub is checked. `project` is a project the caller has already checked
+    the user may scan; without it the scan goes to membership.for_new_scan().
     """
     tools = tools or catalog.default_ids()
-    job_id, refusal = _enqueue(r, uid, repo_url, tools, actor)
+    job_id, refusal = _enqueue(r, uid, repo_url, tools, actor, project)
     if refusal:
         events.record("warning", "scan.refused", refusal.message, actor=actor)
     else:
@@ -156,7 +165,12 @@ def _private_token(repo_url: str, login: str) -> tuple[str | None, Refusal | Non
 
 
 def _enqueue(
-    r: redis.Redis, uid: str, repo_url: str, tools: list[str], login: str = ""
+    r: redis.Redis,
+    uid: str,
+    repo_url: str,
+    tools: list[str],
+    login: str = "",
+    project: str | None = None,
 ) -> tuple[str | None, Refusal | None]:
     # Capacity checks come before the hourly budget so a refused request does not use it up.
     # They are checked, then acted on, without a lock: under a burst the limits can be
@@ -173,6 +187,10 @@ def _enqueue(
     token, refusal = _private_token(repo_url, login)
     if refusal:
         return None, refusal
+    # Only now, so that a refused scan does not leave an empty project behind.
+    project = project or membership.for_new_scan(uid, repo_url)
+    if token:
+        membership.mark_private(project)
     job_id = str(uuid.uuid4())
     key = f"analysis:{job_id}"
     data = {
@@ -180,13 +198,14 @@ def _enqueue(
         "repo_url": repo_url,
         "tools": ",".join(tools),
         "owner": uid,
+        "by": login,  # shown to the other members of the project
         "created": str(int(time.time())),
         **({"private": "1"} if token else {}),
     }
     r.hset(key, mapping=data)
     r.expire(key, RESULT_TTL_SECONDS)
     # The row exists before the job is queued, so a scan can never finish unrecorded.
-    history.record_queued(job_id, uid, repo_url, store.project_id(repo_url), data)
+    history.record_queued(job_id, uid, repo_url, project, data)
     job = {"id": job_id, "repo_url": repo_url, "tools": tools}
     if token:
         github_app.remember(r, job_id, token)
@@ -205,7 +224,12 @@ def _dashboard(
     retry_after: int | None = None,
     selected: list[str] | None = None,
 ) -> Response:
-    items = store.user_analyses(r, sess["uid"], MAX_LISTED)
+    visible = access.visible(r, sess)
+    items = [
+        {**it, "role": visible[it["project"]].role}
+        for it in store.user_analyses(r, sess["uid"], MAX_LISTED)
+        if it.get("project") in visible
+    ]
     response = templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -316,7 +340,7 @@ def analysis_detail(
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
-    data = _load_owned(r, job_id, sess)
+    data = _load_scan(r, job_id, sess)
     if severity not in (None, *SEVERITIES):
         severity = None
     size = _int(per_page, DEFAULT_PAGE_SIZE)
@@ -363,7 +387,7 @@ def api_analysis(
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> dict:
-    data = _load_owned(r, job_id, sess)
+    data = _load_scan(r, job_id, sess)
     data.pop("owner", None)
     return {"id": str(job_id), **data}
 
@@ -374,7 +398,7 @@ def api_findings(
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> list[dict]:
-    _load_owned(r, job_id, sess)
+    _load_scan(r, job_id, sess)
     if not history.has_findings(r, str(job_id)):
         raise HTTPException(status_code=404, detail="findings not available")
     return history.load_findings(r, str(job_id))
@@ -389,7 +413,7 @@ def delete_analysis(
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     _check_csrf(sess, csrf_token)
-    data = _load_owned(r, job_id, sess)
+    data = _load_scan(r, job_id, sess, "owner")
     # An analysis still in the pipeline would be re-created by the services that update it.
     if data.get("status") not in FINISHED_STATUSES:
         return _dashboard(
@@ -399,7 +423,7 @@ def delete_analysis(
             error="You cannot delete a scan that is still running.",
             status_code=409,
         )
-    history.delete_scan(r, sess["uid"], str(job_id))
+    history.delete_scan(r, str(job_id))
     return RedirectResponse("/", status_code=303)
 
 
@@ -410,5 +434,6 @@ def clear_finished(
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     _check_csrf(sess, csrf_token)
-    history.delete_finished(r, sess["uid"])
+    # Only in the projects the user owns, and can still see.
+    history.delete_finished(r, sess["uid"], set(access.visible(r, sess)))
     return RedirectResponse("/", status_code=303)

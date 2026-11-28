@@ -79,13 +79,18 @@ def _count(item: dict[str, str], severity: str) -> int:
         return 0
 
 
-def project_analyses(r: redis.Redis, uid: str, pid: str) -> list[dict[str, str]]:
-    """The analyses of one project, newest first (empty if the user has none for it)."""
-    return history.project_scans(r, uid, pid)
+def project_analyses(r: redis.Redis, pid: str) -> list[dict[str, str]]:
+    """The analyses of one project, newest first. Callers check access first (access.py)."""
+    return history.project_scans(r, pid)
 
 
-def summarize(analyses: list[dict[str, str]]) -> dict[str, Any]:
+def summarize(
+    analyses: list[dict[str, str]], pid: str = "", repo_url: str = "", role: str = ""
+) -> dict[str, Any]:
     """One row for the project list: latest scan and how it moved against the one before."""
+    if not analyses:
+        return {"pid": pid, "repo_url": repo_url, "role": role, "scans": 0, "latest": None,
+                "last_completed": None, "counts": None, "delta": None}  # fmt: skip
     latest = analyses[0]
     finished = [a for a in analyses if a.get("status") == "completed"]
     last = finished[0] if finished else None
@@ -99,8 +104,9 @@ def summarize(analyses: list[dict[str, str]]) -> dict[str, Any]:
             None if not same else {s: _count(last, s) - _count(before, s) for s in SEVERITY_ORDER}
         )
     return {
-        "pid": project_id(latest.get("repo_url", "")),
-        "repo_url": latest.get("repo_url", ""),
+        "pid": pid or latest.get("project", ""),
+        "repo_url": repo_url or latest.get("repo_url", ""),
+        "role": role,
         "scans": len(analyses),
         "latest": latest,
         "last_completed": last,
@@ -109,12 +115,20 @@ def summarize(analyses: list[dict[str, str]]) -> dict[str, Any]:
     }
 
 
-def list_projects(r: redis.Redis, uid: str) -> list[dict[str, Any]]:
+def list_projects(r: redis.Redis, uid: str, visible: dict) -> list[dict[str, Any]]:
+    """The projects in `visible` (access.visible), the one with the newest scan first."""
     groups: dict[str, list[dict[str, str]]] = {}
     for a in user_analyses(r, uid):  # newest first, so each group keeps that order
-        groups.setdefault(project_id(a.get("repo_url", "")), []).append(a)
-    # Dicts keep insertion order, so the project with the newest scan comes first.
-    return [summarize(g) for g in groups.values()]
+        if a.get("project") in visible:
+            groups.setdefault(a["project"], []).append(a)
+    rows = [
+        summarize(g, pid, visible[pid].repo_url, visible[pid].role) for pid, g in groups.items()
+    ]
+    # Projects without scans (all deleted, or just shared) come last.
+    rows += [
+        summarize([], p.id, p.repo_url, p.role) for p in visible.values() if p.id not in groups
+    ]
+    return rows
 
 
 def tools_of(analysis: dict[str, str]) -> set[str] | None:

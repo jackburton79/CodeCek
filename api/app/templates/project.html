@@ -8,13 +8,15 @@
     <h1 class="repo">{{ project.repo_url | replace("https://", "") }}</h1>
     <div class="meta">
       <span>{{ project.scans }} scan{{ "s" if project.scans != 1 }}</span>
+      {% if private %}<span class="tagbox">private</span>{% endif %}
+      <span>your role: {{ role }}</span>
       {% if project.last_completed %}<span>last completed {{ project.last_completed.created | utc }}</span>{% endif %}
     </div>
   </div>
   <div class="actions">
     {% if running %}
     <p class="muted">A scan is in progress: <a href="/analyses/{{ analyses[0].id }}">follow it</a>.</p>
-    {% else %}
+    {% elif can_scan %}
     <form method="post" action="/projects/{{ project.pid }}/rescan">
       <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
       <button type="submit">{{ icon("rescan", 16) }} Rescan</button>
@@ -107,11 +109,12 @@
   <h2>Scans</h2>
   <div class="card rows">
     <table>
-      <thead><tr><th>Date</th><th>Commit</th><th>Status</th><th>High</th><th>Medium</th><th>Low</th><th></th></tr></thead>
+      <thead><tr><th>Date</th><th>By</th><th>Commit</th><th>Status</th><th>High</th><th>Medium</th><th>Low</th><th></th></tr></thead>
       <tbody>
       {% for a in analyses %}
         <tr>
           <td class="nowrap">{{ a.created | utc }}</td>
+          <td>{{ a.by }}</td>
           <td>{% if a.commit %}<code title="{{ a.commit }}">{{ a.commit[:12] }}</code>{% endif %}</td>
           <td>{{ status_pill(a.status) }}</td>
           {% if a.status == "completed" %}
@@ -123,5 +126,61 @@
       </tbody>
     </table>
   </div>
+</section>
+
+<section class="stack" id="members">
+  <div class="section-head">
+    <h2>Members</h2>
+    <form class="inline-form" method="post" action="/projects/{{ project.pid }}/leave">
+      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+      <button class="link danger" type="submit">Leave this project</button>
+    </form>
+  </div>
+  <p class="muted small">Viewers see the scans; scanners also start them; owners also manage members and delete scans.{% if private %} This repository is private: each member must also be able to read it on GitHub.{% endif %}</p>
+  <div class="card rows">
+    <table>
+      <thead><tr><th>GitHub login</th><th>Role</th>{% if is_owner %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+      {% for m in members %}
+        <tr>
+          <td>{{ m.login }}{% if m.uid == sess.uid %} <span class="muted small">(you)</span>{% endif %}</td>
+          <td>
+            {% if is_owner %}
+            <form class="inline-form" method="post" action="/projects/{{ project.pid }}/members/{{ m.uid }}/role">
+              <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+              <label class="sr-only" for="role-{{ m.uid }}">Role of {{ m.login }}</label>
+              <select id="role-{{ m.uid }}" name="role">
+                {% for r in roles %}<option value="{{ r }}"{% if r == m.role %} selected{% endif %}>{{ r }}</option>{% endfor %}
+              </select>
+              <button class="secondary" type="submit">Change</button>
+            </form>
+            {% else %}{{ m.role }}{% endif %}
+          </td>
+          {% if is_owner %}
+          <td>
+            {% if m.uid != sess.uid %}
+            <form class="inline-form" method="post" action="/projects/{{ project.pid }}/members/{{ m.uid }}/remove">
+              <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+              <button class="link danger" type="submit">Remove</button>
+            </form>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if is_owner %}
+  <form class="inline" method="post" action="/projects/{{ project.pid }}/members">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    <label>GitHub login <input type="text" name="login" required maxlength="39" autocomplete="off"></label>
+    <label>Role
+      <select name="role">{% for r in roles %}<option value="{{ r }}"{% if r == "viewer" %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+    </label>
+    <button type="submit">Add member</button>
+  </form>
+  <p class="muted small">Only people who have already signed in to Code Check can be added.</p>
+  {% endif %}
 </section>
 {% endblock %}
