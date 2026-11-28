@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>Projects</h1>
-    <p class="muted">A project is a repository you have scanned. Its last 100 scans are kept, so you can follow how it changes over time.</p>
+    <p class="muted">A project is a repository and the history of its scans: the last 100 are kept, so you can follow how it changes over time. Its owners can share it with other Code Check users.</p>
   </div>
 </div>
 {% if projects %}
@@ -15,9 +15,9 @@
   <div class="row scan-row">
     <div>
       <a class="repo" href="/projects/{{ p.pid }}">{{ p.repo_url | replace("https://", "") }}</a>
-      <div class="muted small">{{ p.scans }} scan{{ "s" if p.scans != 1 }}</div>
+      <div class="muted small">{{ p.scans }} scan{{ "s" if p.scans != 1 }}{% if p.role != "owner" %} &middot; <span class="chip">{{ p.role }}</span>{% endif %}</div>
     </div>
-    <div>{{ status_pill(p.latest.status) }}<div class="muted small">{{ p.latest.created | utc }}</div></div>
+    <div>{% if p.latest %}{{ status_pill(p.latest.status) }}<div class="muted small">{{ p.latest.created | utc }}</div>{% else %}<span class="muted small">no scans</span>{% endif %}</div>
     <div>
       {% if p.counts %}
         {{ sevbar(p.counts.high, p.counts.medium, p.counts.low) }}

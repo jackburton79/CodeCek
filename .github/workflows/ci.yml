@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-python@v7
         with: {python-version: "3.13", cache: pip, cache-dependency-path: api/requirements-dev.txt}
       - run: pip install -r api/requirements-dev.txt
+      # The broker's own dependencies (PyJWT, cryptography) are no longer in the API's.
+      - run: pip install -r token-broker/requirements.txt
       - run: ruff check .
       - run: pytest
       - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app egress-proxy/egress_proxy token-broker/broker_app

@@ -226,6 +226,46 @@ def private_repo_token(
     return token
 
 
+def can_read(
+    http: HttpClient,
+    config: AppConfig,
+    owner: str,
+    repo: str,
+    login: str,
+    broker: HttpClient | None = None,
+) -> bool:
+    """Whether `login` can read this repository on GitHub now (for members of private projects).
+
+    False when the App is no longer installed on it: then nobody can be checked, so nobody is
+    let in (fail closed). True when the repository has become public. GitHubAppError when
+    GitHub or the broker cannot answer; the caller must not treat that as access.
+    """
+    if not _OWNER.fullmatch(login):
+        return False
+    token = mint_token(broker or broker_client(), config, owner, repo)
+    if token is None:
+        return False
+    try:
+        status, info = _call(http, "GET", f"/repos/{owner}/{repo}", token)
+        if status != 200 or not isinstance(info.get("private"), bool):
+            raise GitHubAppError(f"repository lookup: HTTP {status}")
+        if not info["private"]:
+            return True
+        status, perm = _call(
+            http, "GET", f"/repos/{owner}/{repo}/collaborators/{login}/permission", token
+        )
+        if status == 404:
+            return False
+        if status != 200:
+            raise GitHubAppError(f"permission lookup: HTTP {status}")
+        return perm.get("permission") in _READ_ACCESS
+    finally:
+        try:
+            revoke(http, token)
+        except GitHubAppError:
+            log.warning("could not revoke a check token; it expires within 1 hour")
+
+
 def client() -> HttpClient:
     """The client for api.github.com: through the API's egress proxy when one is configured."""
     return UrllibClient(proxy=egress_proxy())
