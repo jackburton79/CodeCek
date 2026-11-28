@@ -125,6 +125,7 @@ jobs:
         with: {persist-credentials: false}
       - run: shellcheck deploy/*.sh
       - run: bash deploy/test_deploy.sh
+      - run: bash deploy/test_backup.sh
 
   images:
     runs-on: ubuntu-latest
