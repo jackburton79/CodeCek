@@ -127,6 +127,15 @@ def get(uid: str, project: str) -> Project | None:
     return _project(row) if row else None
 
 
+def get_by_id(project: str) -> Project | None:
+    """The project itself, for callers that are not a user (CI uploads). The role is empty."""
+    with closing(db.connect()) as conn:
+        row = conn.execute(
+            "SELECT p.*, '' AS role FROM projects p WHERE p.id = ?", (project,)
+        ).fetchone()
+    return _project(row) if row else None
+
+
 def of_user(uid: str) -> list[Project]:
     with closing(db.connect()) as conn:
         rows = conn.execute(

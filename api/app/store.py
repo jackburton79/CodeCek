@@ -182,6 +182,7 @@ STALL_SECONDS = 30  # no heartbeat for this long while a service should be worki
 STAGE_LABELS = {
     "prepare": "Preparing the scan",
     "clone": "Cloning the repository",
+    "unpack": "Unpacking the archive sent by the CI",
     "semgrep": "Running Semgrep",
     "gitleaks": "Running gitleaks",
     "cppcheck": "Running cppcheck",

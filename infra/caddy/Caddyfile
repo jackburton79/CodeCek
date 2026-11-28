@@ -17,6 +17,15 @@
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 	}
+	# Request bodies: small everywhere, except the CI upload route (the API checks both again).
+	@upload path_regexp ^/api/projects/[0-9a-f]{16}/uploads$
+	@other not path_regexp ^/api/projects/[0-9a-f]{16}/uploads$
+	request_body @upload {
+		max_size 26MB
+	}
+	request_body @other {
+		max_size 64KB
+	}
 	# Caddy sets X-Forwarded-For/-Proto for the API, which trusts only this proxy's address.
 	reverse_proxy api:8000
 }

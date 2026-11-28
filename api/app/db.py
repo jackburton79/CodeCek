@@ -50,7 +50,7 @@ def invite_key(who: str) -> str:
 
 
 def init_db() -> None:
-    from app import history, membership  # they use connect(): imported here to avoid a cycle
+    from app import history, membership, uploads  # they use connect(): imported late (cycle)
 
     with closing(connect()) as conn:
         # Readers do not wait for the writer, and a crash cannot corrupt the file. The mode is
@@ -88,6 +88,7 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS events_kind ON events (kind, id)")
         history.init_schema(conn)
         membership.init_schema(conn)  # after the scans table: it moves old scans into projects
+        uploads.init_schema(conn)
         conn.commit()
 
 

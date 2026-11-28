@@ -39,6 +39,8 @@ services:
       FORWARDED_ALLOW_IPS: ${TRUSTED_PROXY_IPS:-172.30.0.1}
     volumes:
       - appdata:/data # accounts and scan history (SQLite)
+      # Archives sent by CI pipelines: written here, unpacked only by the fetcher.
+      - uploads:/uploads
     ports:
       - "127.0.0.1:8000:8000" # bound to localhost only; put a TLS reverse proxy in front
     networks: [edge, backend, auth, broker]
@@ -58,6 +60,7 @@ services:
       REDIS_PASSWORD: ${REDIS_FETCHER_PASSWORD:?set REDIS_FETCHER_PASSWORD in .env}
     volumes:
       - workspaces:/workspaces
+      - uploads:/uploads:ro # archives from CI (see api/app/uploads.py)
     networks: [fetch, backend]
     depends_on:
       redis: {condition: service_healthy}
@@ -161,6 +164,7 @@ services:
 volumes:
   workspaces: {}
   appdata: {}
+  uploads: {}
 
 networks:
   edge:

@@ -16,7 +16,8 @@ from pathlib import Path
 
 import redis
 
-from fetcher_app.git_ops import MAX_TOTAL_BYTES, FetchError, clone
+from fetcher_app.archive import extract
+from fetcher_app.git_ops import MAX_TOTAL_BYTES, FetchError, clone, sanitize_tree
 from fetcher_app.progress import Heartbeat
 from fetcher_app.workspaces import has_capacity, sweep_orphans, tree_usage
 
@@ -24,6 +25,8 @@ JOBS_QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
 CLEANUP_QUEUE = "analysis:cleanup"
 WORKSPACES = Path(os.environ.get("WORKSPACES_DIR", "/workspaces"))
+# Archives sent by CI pipelines, written by the API (read-only here; the API deletes them).
+UPLOADS = Path(os.environ.get("UPLOADS_DIR", "/uploads"))
 # A job directory older than this has outlived any legitimate job (queue wait + clone + scan):
 # it belongs to a service that died mid-job. See sweep_orphans().
 ORPHAN_MAX_AGE_SECONDS = int(os.environ.get("ORPHAN_MAX_AGE_SECONDS", "7200"))
@@ -75,13 +78,21 @@ def fetch(r: redis.Redis, job: dict) -> None:
             size, files = tree_usage(src, max_bytes=MAX_TOTAL_BYTES)
             return {"bytes": size, "files": files}
 
+        upload = job.get("source") == "upload"
+        stage = "unpack" if upload else "clone"
         with Heartbeat(
-            r, key, {"stage": "clone", "stage_started": int(time.time())}, detail=downloaded
+            r, key, {"stage": stage, "stage_started": int(time.time())}, detail=downloaded
         ):
-            token = job.get("token")
-            if token is not None and not isinstance(token, str):
-                raise FetchError("invalid credentials for this repository")
-            checkout = clone(str(job["repo_url"]), src, token)
+            if upload:
+                # The name comes from the validated job id, never from the job's content.
+                extract(UPLOADS / f"{job_id}.tar.gz", src)
+                sanitize_tree(src)
+                checkout: dict[str, str] = {}  # commit and branch were reported by the CI
+            else:
+                token = job.get("token")
+                if token is not None and not isinstance(token, str):
+                    raise FetchError("invalid credentials for this repository")
+                checkout = clone(str(job["repo_url"]), src, token)
     except (FetchError, OSError) as exc:
         shutil.rmtree(workdir, ignore_errors=True)
         r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})

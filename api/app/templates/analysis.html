@@ -11,8 +11,9 @@
     <div class="meta">
       {{ status_pill(data.status) }}
       {% if data.private %}<span class="tagbox">private</span>{% endif %}
+      {% if data.source == "ci" %}<span class="tagbox" title="The code was sent by a CI pipeline; the commit it reported is not verified">from CI</span>{% endif %}
       <span>started {{ data.created | utc }}{% if data.by and data.owner != sess.uid %} by {{ data.by }}{% endif %}</span>
-      {% if data.commit %}<span>commit <code title="{{ data.commit }}">{{ data.commit[:12] }}</code>{% if data.branch %} on <code>{{ data.branch }}</code>{% endif %}</span>{% endif %}
+      {% if data.commit %}<span>commit <code title="{{ data.commit }}">{{ data.commit[:12] }}</code>{% if data.branch %} on <code>{{ data.branch }}</code>{% endif %}{% if data.source == "ci" %} (reported){% endif %}</span>{% endif %}
       {% if data.files_supported is defined and data.status == "completed" %}<span>{{ data.files_supported }} of {{ data.files_total }} files covered by the rules</span>{% endif %}
       {% if refresh %}<span>this page refreshes by itself</span>{% endif %}
     </div>

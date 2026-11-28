@@ -8,8 +8,9 @@ import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from app import access, catalog, events, membership, store
+from app import access, catalog, events, membership, store, uploads
 from app.redis_client import get_redis
+from app.settings import public_url
 from app.web import (
     ACTIVE_STATUSES,
     _check_csrf,
@@ -57,6 +58,7 @@ def _project_page(
     error: str | None = None,
     status_code: int = 200,
     retry_after: int | None = None,
+    new_token: str | None = None,
 ) -> Response:
     if not PID.fullmatch(pid):
         raise HTTPException(status_code=404, detail="not found")
@@ -97,6 +99,9 @@ def _project_page(
             "is_owner": project.role == "owner",
             "members": membership.members(pid),
             "private": project.private,
+            "tokens": uploads.of_project(pid) if project.role == "owner" else [],
+            "new_token": new_token,
+            "upload_url": f"{public_url() or ''}/api/projects/{pid}/uploads",
         },
         status_code=status_code,
     )
@@ -239,3 +244,55 @@ def leave_project(
         return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
     events.record("info", "project.members", f"{project.repo_url}: left", actor=sess["login"])
     return RedirectResponse("/projects", status_code=303)
+
+
+TOKEN_ID = re.compile(r"[0-9a-f]{12}")
+
+
+@router.post("/projects/{pid}/tokens")
+def create_token(
+    request: Request,
+    pid: str,
+    name: str = Form(max_length=40),
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """A new upload token for CI. The page that answers is the only place it is ever shown."""
+    _check_csrf(sess, csrf_token)
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    project = access.require(r, sess, pid, "owner")
+    try:
+        _, token = uploads.create(pid, name, sess["uid"])
+    except uploads.TokenError as exc:
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+    events.record(
+        "info", "project.tokens", f"{project.repo_url}: token {name.strip()!r} created",
+        actor=sess["login"],
+    )  # fmt: skip
+    return _project_page(request, r, sess, pid, new_token=token)
+
+
+@router.post("/projects/{pid}/tokens/{token_id}/revoke")
+def revoke_token(
+    request: Request,
+    pid: str,
+    token_id: str,
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    _check_csrf(sess, csrf_token)
+    if not PID.fullmatch(pid) or not TOKEN_ID.fullmatch(token_id):
+        raise HTTPException(status_code=404, detail="not found")
+    project = access.require(r, sess, pid, "owner")
+    try:
+        name = uploads.revoke(pid, token_id)
+    except uploads.TokenError as exc:
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+    events.record(
+        "info", "project.tokens", f"{project.repo_url}: token {name!r} revoked",
+        actor=sess["login"],
+    )  # fmt: skip
+    return RedirectResponse(f"/projects/{pid}#ci", status_code=303)
