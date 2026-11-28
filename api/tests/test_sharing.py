@@ -122,7 +122,7 @@ def test_owner_manages_roles_and_the_last_owner_stays(env, team):
     assert res.status_code == 303
     res = _post(bob, env, f"/projects/{PID}/members/{bob_uid}/role", role="viewer")
     assert res.status_code == 422 and "at least one owner" in res.text
-    assert _post(bob, env, f"/projects/{PID}/leave").status_code == 422
+    assert _post(bob, env, f"/projects/{PID}/leave", confirm="yes").status_code == 422
     assert membership.get(bob_uid, PID).role == "owner"
 
 
@@ -131,7 +131,10 @@ def test_removal_ends_access_at_once(env, team):
     bob_uid = _sess(env, "dev-bob")["uid"]
     _post(alice, env, f"/projects/{PID}/members", login="dev-bob", role="scanner")
     assert bob.get(f"/analyses/{job_id}").status_code == 200
-    assert _post(alice, env, f"/projects/{PID}/members/{bob_uid}/remove").status_code == 303
+    assert (
+        _post(alice, env, f"/projects/{PID}/members/{bob_uid}/remove", confirm="yes").status_code
+        == 303
+    )
     assert bob.get(f"/analyses/{job_id}").status_code == 404
     assert _post(bob, env, f"/projects/{PID}/rescan").status_code == 404
 
@@ -139,7 +142,7 @@ def test_removal_ends_access_at_once(env, team):
 def test_a_member_may_leave(env, team):
     alice, bob, _, job_id = team
     _post(alice, env, f"/projects/{PID}/members", login="dev-bob", role="viewer")
-    assert _post(bob, env, f"/projects/{PID}/leave").status_code == 303
+    assert _post(bob, env, f"/projects/{PID}/leave", confirm="yes").status_code == 303
     assert bob.get(f"/analyses/{job_id}").status_code == 404
 
 
@@ -179,9 +182,9 @@ def test_non_members_cannot_touch_members(env, team):
 def test_only_owners_delete_and_clear_finished_spares_shared_projects(env, team):
     alice, bob, _, job_id = team
     _post(alice, env, f"/projects/{PID}/members", login="dev-bob", role="scanner")
-    assert _post(bob, env, "/clear-finished").status_code == 303
+    assert _post(bob, env, "/clear-finished", confirm="yes").status_code == 303
     assert alice.get(f"/analyses/{job_id}").status_code == 200  # bob owns nothing here
-    assert _post(alice, env, f"/analyses/{job_id}/delete").status_code == 303
+    assert _post(alice, env, f"/analyses/{job_id}/delete", confirm="yes").status_code == 303
     assert bob.get(f"/analyses/{job_id}").status_code == 404
 
 
@@ -270,3 +273,15 @@ def test_visible_skips_unchecked_private_projects_beyond_the_budget(env, private
     env.delete(f"analysis:acl:{pid}:{sess['uid']}")
     monkeypatch.setattr(access, "MAX_CHECKS_PER_LIST", 0)
     assert pid not in access.visible(env, sess)
+
+
+def test_removing_and_leaving_ask_first(env, team):
+    alice, bob, _, job_id = team
+    bob_uid = _sess(env, "dev-bob")["uid"]
+    _post(alice, env, f"/projects/{PID}/members", login="dev-bob", role="viewer")
+    res = _post(alice, env, f"/projects/{PID}/members/{bob_uid}/remove")
+    assert res.status_code == 200 and "Remove dev-bob" in res.text
+    assert bob.get(f"/analyses/{job_id}").status_code == 200  # still a member
+    res = _post(bob, env, f"/projects/{PID}/leave")
+    assert res.status_code == 200 and "Leave this project?" in res.text
+    assert bob.get(f"/analyses/{job_id}").status_code == 200

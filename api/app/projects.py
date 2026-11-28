@@ -13,7 +13,9 @@ from app.redis_client import get_redis
 from app.settings import public_url
 from app.web import (
     ACTIVE_STATUSES,
+    CONFIRMED,
     _check_csrf,
+    confirmation,
     current_session,
     submit_analysis,
     templates,
@@ -215,12 +217,29 @@ def remove_member(
     pid: str,
     uid: str,
     csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     _check_csrf(sess, csrf_token)
-    if not UID.fullmatch(uid):
+    if not UID.fullmatch(uid) or not PID.fullmatch(pid):
         raise HTTPException(status_code=404, detail="not found")
+    project = access.require(r, sess, pid, "owner")
+    if confirm != CONFIRMED:
+        member = next((m for m in membership.members(pid) if m.uid == uid), None)
+        if member is None:
+            raise HTTPException(status_code=404, detail="not found")
+        return confirmation(
+            request,
+            sess,
+            action=f"/projects/{pid}/members/{uid}/remove",
+            fields={},
+            title=f"Remove {member.login} from this project?",
+            message="They lose access to the scans and findings of this project at once.",
+            details=[project.repo_url.replace("https://", ""), f"role: {member.role}"],
+            button="Remove the member",
+            back=f"/projects/{pid}",
+        )
     return _members_change(
         request, r, sess, pid, lambda: membership.remove(pid, uid), f"removed {uid}"
     )
@@ -231,6 +250,7 @@ def leave_project(
     request: Request,
     pid: str,
     csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
@@ -241,6 +261,18 @@ def leave_project(
     project = membership.get(sess["uid"], pid)  # no GitHub check: leaving is always allowed
     if project is None:
         raise HTTPException(status_code=404, detail="not found")
+    if confirm != CONFIRMED:
+        return confirmation(
+            request,
+            sess,
+            action=f"/projects/{pid}/leave",
+            fields={},
+            title="Leave this project?",
+            message="You no longer see its scans. An owner has to add you again to come back.",
+            details=[project.repo_url.replace("https://", ""), f"your role: {project.role}"],
+            button="Leave the project",
+            back=f"/projects/{pid}",
+        )
     try:
         membership.remove(pid, sess["uid"])
     except membership.MembershipError as exc:
@@ -283,6 +315,7 @@ def revoke_token(
     pid: str,
     token_id: str,
     csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
@@ -290,6 +323,21 @@ def revoke_token(
     if not PID.fullmatch(pid) or not TOKEN_ID.fullmatch(token_id):
         raise HTTPException(status_code=404, detail="not found")
     project = access.require(r, sess, pid, "owner")
+    if confirm != CONFIRMED:
+        token = next((t for t in uploads.of_project(pid) if t["id"] == token_id), None)
+        if token is None:
+            raise HTTPException(status_code=404, detail="not found")
+        return confirmation(
+            request,
+            sess,
+            action=f"/projects/{pid}/tokens/{token_id}/revoke",
+            fields={},
+            title=f"Revoke the upload token {token['name']!r}?",
+            message="Pipelines that use it can no longer upload code, and it cannot be restored.",
+            details=[project.repo_url.replace("https://", "")],
+            button="Revoke the token",
+            back=f"/projects/{pid}",
+        )
     try:
         name = uploads.revoke(pid, token_id)
     except uploads.TokenError as exc:

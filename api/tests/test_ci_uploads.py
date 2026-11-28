@@ -120,7 +120,10 @@ def test_a_token_works_for_its_own_project_only(env, ci):
 def test_a_revoked_token_stops_at_once(env, ci):
     alice, token, _ = ci
     token_id = uploads.of_project(PID)[0]["id"]
-    assert _post(alice, env, f"/projects/{PID}/tokens/{token_id}/revoke").status_code == 303
+    assert (
+        _post(alice, env, f"/projects/{PID}/tokens/{token_id}/revoke", confirm="yes").status_code
+        == 303
+    )
     assert _upload(token).status_code == 401
 
 
@@ -329,3 +332,11 @@ def test_cleaner_removes_stale_partial_uploads_sooner(env, ci):
     assert uploads.clean(env) == 0 and (folder / ".tmp-abc").exists()  # a recent one may be live
     uploads.clean(env, now=time.time() + uploads.TMP_ORPHAN_SECONDS + 1)
     assert not (folder / ".tmp-abc").exists()
+
+
+def test_revoking_a_token_asks_first(env, ci):
+    alice, token, _ = ci
+    token_id = uploads.of_project(PID)[0]["id"]
+    res = _post(alice, env, f"/projects/{PID}/tokens/{token_id}/revoke")
+    assert res.status_code == 200 and "Revoke the upload token" in res.text
+    assert _upload(token).status_code != 401

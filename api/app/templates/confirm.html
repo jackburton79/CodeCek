@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · CodeCek{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="back" href="{{ back }}">&larr; Back</a>
+    <h1>{{ title }}</h1>
+  </div>
+</div>
+<section class="card pad confirm" aria-labelledby="confirm-message">
+  <p id="confirm-message">{{ message }}</p>
+  {% if details %}<ul class="confirm-details">{% for line in details %}<li class="mono">{{ line }}</li>{% endfor %}</ul>{% endif %}
+  <form method="post" action="{{ action }}">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="confirm" value="yes">
+    <div class="actions">
+      <button class="danger-button" type="submit">{{ button }}</button>
+      <a href="{{ back }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

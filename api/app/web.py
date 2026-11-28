@@ -8,6 +8,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NamedTuple
 from urllib.parse import urlencode
@@ -89,6 +90,43 @@ def _check_csrf(sess: dict[str, str], token: str) -> None:
     if not hmac.compare_digest(sess["csrf"], token):
         events.record("warning", "csrf_rejected", actor=sess["login"])
         raise HTTPException(status_code=403, detail="invalid CSRF token")
+
+
+def confirmation(
+    request: Request,
+    sess: dict[str, str],
+    *,
+    action: str,
+    fields: dict[str, str],
+    title: str,
+    message: str,
+    details: list[str],
+    button: str,
+    back: str,
+) -> Response:
+    """The page that asks "are you sure?" before something that cannot be undone.
+
+    Every destructive route answers its first POST with this page and does its work only on a
+    POST that carries confirm=yes (see CONFIRMED), so a stray click, a replayed request or a
+    script cannot skip the question. The form is built from `fields`, never from the request.
+    """
+    return templates.TemplateResponse(
+        request,
+        "confirm.html",
+        {
+            "sess": sess,
+            "action": action,
+            "fields": fields,
+            "title": title,
+            "message": message,
+            "details": details,
+            "button": button,
+            "back": back,
+        },
+    )
+
+
+CONFIRMED = "yes"
 
 
 def _load_scan(
@@ -328,6 +366,10 @@ def _flag(value: str | None) -> bool:
     return value == "1"
 
 
+def _started_text(data: dict[str, str]) -> str:
+    return datetime.fromtimestamp(_float(data.get("created")), UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def _int(value: str | None, default: int) -> int:
     try:
         return int(value) if value is not None else default
@@ -517,6 +559,7 @@ def delete_analysis(
     request: Request,
     job_id: uuid.UUID,
     csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
@@ -531,17 +574,56 @@ def delete_analysis(
             error="You cannot delete a scan that is still running.",
             status_code=409,
         )
+    if confirm != CONFIRMED:
+        return confirmation(
+            request,
+            sess,
+            action=f"/analyses/{job_id}/delete",
+            fields={},
+            title="Delete this scan?",
+            message="The scan and all its findings are deleted for good. This cannot be undone.",
+            details=[
+                data["repo_url"].replace("https://", ""),
+                f"started {_started_text(data)}"
+                + (f", commit {data['commit'][:12]}" if data.get("commit") else ""),
+            ],
+            button="Delete the scan",
+            back=f"/analyses/{job_id}",
+        )
     history.delete_scan(r, str(job_id))
     return RedirectResponse("/", status_code=303)
 
 
 @router.post("/clear-finished")
 def clear_finished(
+    request: Request,
     csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     _check_csrf(sess, csrf_token)
     # Only in the projects the user owns, and can still see.
-    history.delete_finished(r, sess["uid"], set(access.visible(r, sess)))
+    allowed = set(access.visible(r, sess))
+    if confirm != CONFIRMED:
+        scans = history.finished_scans(r, sess["uid"], allowed)
+        if not scans:
+            return RedirectResponse("/", status_code=303)
+        repos = sorted({s["repo_url"].replace("https://", "") for s in scans})
+        shown = repos[:8] + ([f"and {len(repos) - 8} more"] if len(repos) > 8 else [])
+        return confirmation(
+            request,
+            sess,
+            action="/clear-finished",
+            fields={},
+            title=f"Delete {len(scans)} finished scan{'s' if len(scans) != 1 else ''}?",
+            message=(
+                "Every finished scan, with its findings, of the projects you own is deleted for "
+                "good. This cannot be undone."
+            ),
+            details=shown,
+            button=f"Delete {len(scans)} scan{'s' if len(scans) != 1 else ''}",
+            back="/",
+        )
+    history.delete_finished(r, sess["uid"], allowed)
     return RedirectResponse("/", status_code=303)
