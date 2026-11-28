@@ -4,6 +4,7 @@ Runs with NO internet access, a read-only root filesystem and no capabilities.
 The source tree is mounted read-only. The worker never fetches code itself.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -11,21 +12,28 @@ import signal
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import redis
 
 from worker_app.progress import Heartbeat
-from worker_app.scanner import ScanError, scan, summarize
+from worker_app.reliable import Consumer, HandedBack
+from worker_app.scanner import ScanError, ScanResult, scan, summarize
 from worker_app.scratch import ScratchError, reset_in_container
 
 SCAN_QUEUE = "analysis:scan"
 CLEANUP_QUEUE = "analysis:cleanup"
 WORKSPACES = Path(os.environ.get("WORKSPACES_DIR", "/workspaces"))
 RESULT_TTL_SECONDS = 24 * 3600
+# How long a scan may go on after SIGTERM before it is handed back to the queue. Keep it below
+# stop_grace_period in docker-compose.yml, or Docker kills the worker first (the job is then
+# recovered by the API's reaper, only later).
+STOP_GRACE_SECONDS = float(os.environ.get("STOP_GRACE_SECONDS", "50"))
 
 log = logging.getLogger("worker")
 _running = True
+_consumer: Consumer | None = None
 
 
 def lower_priority() -> int | None:
@@ -50,13 +58,30 @@ def lower_priority() -> int | None:
 def _stop(*_):
     global _running
     _running = False
+    if _consumer is not None:
+        _consumer.shutdown(STOP_GRACE_SECONDS)
 
 
-def process(r: redis.Redis, job: dict) -> None:
+def _handback(r: redis.Redis) -> Callable[[str], None]:
+    def back(payload: str) -> None:
+        job_id = str(uuid.UUID(json.loads(payload)["id"]))
+        r.hset(f"analysis:{job_id}", mapping={"status": "fetched", "stage": ""})
+
+    return back
+
+
+def process(
+    r: redis.Redis,
+    job: dict,
+    finishing: Callable[[], contextlib.AbstractContextManager[None]] = contextlib.nullcontext,
+) -> None:
     job_id = str(uuid.UUID(job["id"]))  # raises on malformed id
     key = f"analysis:{job_id}"
     src = WORKSPACES / job_id / "src"
-    r.hset(key, mapping={"status": "running"})
+    # A fresh heartbeat at once: the one left by the fetcher is as old as the wait in the queue.
+    r.hset(key, mapping={"status": "running", "heartbeat": str(int(time.time()))})
+    result: ScanResult | None = None
+    error = ""
     try:
         if not src.is_dir():
             raise ScanError("source not found")
@@ -74,9 +99,22 @@ def process(r: redis.Redis, job: dict) -> None:
 
             result = scan(src, on_stage, job.get("tools"))
     except ScanError as exc:
-        r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
-        log.warning("job %s failed: %s", job_id, exc)
-    else:
+        error = str(exc)
+    except Exception:  # noqa: BLE001 - a bug in one scan must still end the job
+        log.exception("job %s crashed", job_id)
+        error = "internal error of the scanner"
+    # The final state is written only if the job was not handed back meanwhile (shutdown).
+    with finishing():
+        _finish(r, job_id, result, error)
+
+
+def _finish(r: redis.Redis, job_id: str, result: ScanResult | None, error: str) -> None:
+    key = f"analysis:{job_id}"
+    try:
+        if result is None:
+            r.hset(key, mapping={"status": "failed", "error": error[:200]})
+            log.warning("job %s failed: %s", job_id, error)
+            return
         counts = summarize(result.findings)
         r.set(f"{key}:findings", json.dumps(result.findings), ex=RESULT_TTL_SECONDS)
         r.hset(
@@ -117,15 +155,30 @@ def main() -> None:
     except ScratchError:
         log.exception("cannot start with a clean scratch directory")
         sys.exit(1)
+    global _consumer
+    consumer = Consumer(r, "worker", SCAN_QUEUE, on_handback=_handback(r))
+    consumer.start()
+    _consumer = consumer
     log.info("worker started")
     while _running:
-        item = r.blpop([SCAN_QUEUE], timeout=5)
-        if item is None:
+        payload = consumer.take(timeout=5)
+        if payload is None:
             continue
+        if not _running:  # taken just as the stop arrived: let another worker have it
+            consumer.give_back()
+            break
         try:
-            process(r, json.loads(item[1]))
+            process(r, json.loads(payload), consumer.finishing)
+        except HandedBack:
+            pass  # unreachable in practice: the process exits right after handing back
+        except redis.RedisError:
+            # The job's state is unknown: leave it in the processing list and stop. The container
+            # restarts and the API's reaper puts the job back once this consumer is gone.
+            log.exception("lost the connection to Redis during a job, stopping")
+            sys.exit(1)
         except Exception:  # noqa: BLE001 - one bad job must not kill the worker
             log.exception("job crashed")
+        consumer.done()  # a malformed job is dropped from the processing list too
         # Nothing of this job may reach the next one, whatever happened: if the cleanup fails the
         # worker stops (the container restarts with an empty tmpfs) instead of scanning on.
         try:
@@ -133,6 +186,8 @@ def main() -> None:
         except ScratchError:
             log.exception("cleanup after the job failed, stopping")
             sys.exit(1)
+    consumer.close()
+    log.info("worker stopped")
 
 
 if __name__ == "__main__":

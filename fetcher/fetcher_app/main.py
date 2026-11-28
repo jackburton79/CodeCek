@@ -4,14 +4,17 @@ The only service with internet access. Also owns deletion of workspaces.
 It never executes code from the repositories.
 """
 
+import contextlib
 import json
 import logging
 import os
 import re
 import shutil
 import signal
+import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import redis
@@ -19,6 +22,7 @@ import redis
 from fetcher_app.archive import extract
 from fetcher_app.git_ops import MAX_TOTAL_BYTES, FetchError, clone, sanitize_tree
 from fetcher_app.progress import Heartbeat
+from fetcher_app.reliable import Consumer, HandedBack
 from fetcher_app.workspaces import has_capacity, sweep_orphans, tree_usage
 
 JOBS_QUEUE = "analysis:jobs"
@@ -31,14 +35,30 @@ UPLOADS = Path(os.environ.get("UPLOADS_DIR", "/uploads"))
 # it belongs to a service that died mid-job. See sweep_orphans().
 ORPHAN_MAX_AGE_SECONDS = int(os.environ.get("ORPHAN_MAX_AGE_SECONDS", "7200"))
 SWEEP_INTERVAL_SECONDS = 60
+# How long a clone may go on after SIGTERM before the job is handed back to the queue. Keep it
+# below stop_grace_period in docker-compose.yml (see worker_app.main).
+STOP_GRACE_SECONDS = float(os.environ.get("STOP_GRACE_SECONDS", "50"))
+# While waiting for a job, how often cleanup requests are looked at.
+TAKE_TIMEOUT_SECONDS = 2
 
 log = logging.getLogger("fetcher")
 _running = True
+_consumer: Consumer | None = None
 
 
 def _stop(*_):
     global _running
     _running = False
+    if _consumer is not None:
+        _consumer.shutdown(STOP_GRACE_SECONDS)
+
+
+def _handback(r: redis.Redis) -> Callable[[str], None]:
+    def back(payload: str) -> None:
+        job_id = str(uuid.UUID(json.loads(payload)["id"]))
+        r.hset(f"analysis:{job_id}", mapping={"status": "queued", "stage": ""})
+
+    return back
 
 
 _TOOL_ID = re.compile(r"[a-z0-9-]{1,30}:[a-z0-9-]{1,30}")
@@ -62,13 +82,19 @@ def _tools(job: dict) -> list[str] | None:
     return tools
 
 
-def fetch(r: redis.Redis, job: dict) -> None:
+def fetch(
+    r: redis.Redis,
+    job: dict,
+    finishing: Callable[[], contextlib.AbstractContextManager[None]] = contextlib.nullcontext,
+) -> None:
     job_id = str(uuid.UUID(job["id"]))
     key = f"analysis:{job_id}"
     workdir = WORKSPACES / job_id
     r.hset(key, mapping={"status": "fetching"})
     try:
         tools = _tools(job)
+        # A job put back in the queue after a crash may have left a partial checkout behind.
+        shutil.rmtree(workdir, ignore_errors=True)
         if not has_capacity(WORKSPACES):
             raise FetchError("service busy, try again later")
         workdir.mkdir(mode=0o755)
@@ -94,13 +120,16 @@ def fetch(r: redis.Redis, job: dict) -> None:
                     raise FetchError("invalid credentials for this repository")
                 checkout = clone(str(job["repo_url"]), src, token)
     except (FetchError, OSError) as exc:
-        shutil.rmtree(workdir, ignore_errors=True)
-        r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
+        with finishing():
+            shutil.rmtree(workdir, ignore_errors=True)
+            r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
         log.warning("job %s fetch failed: %s", job_id, exc)
         return
-    # Commit and branch let the history tell which version of the code each scan saw.
-    r.hset(key, mapping={"status": "fetched", **checkout})
-    r.rpush(SCAN_QUEUE, json.dumps({"id": job_id, **({"tools": tools} if tools else {})}))
+    # The final state is written only if the job was not handed back meanwhile (shutdown).
+    with finishing():
+        # Commit and branch let the history tell which version of the code each scan saw.
+        r.hset(key, mapping={"status": "fetched", **checkout})
+        r.rpush(SCAN_QUEUE, json.dumps({"id": job_id, **({"tools": tools} if tools else {})}))
 
 
 def cleanup(job: dict) -> None:
@@ -121,6 +150,10 @@ def main() -> None:
         decode_responses=True,
         socket_timeout=10,
     )
+    global _consumer
+    consumer = Consumer(r, "fetcher", JOBS_QUEUE, on_handback=_handback(r))
+    consumer.start()
+    _consumer = consumer
     log.info("fetcher started")
     next_sweep = 0.0  # sweep at startup too: a restart is when orphans are most likely
     while _running:
@@ -133,18 +166,35 @@ def main() -> None:
             else:
                 if removed:
                     log.warning("removed %d orphaned workspace(s)", removed)
-        item = r.blpop([CLEANUP_QUEUE, JOBS_QUEUE], timeout=5)
-        if item is None:
+        # Cleanup requests first. They need no delivery guarantee: a lost one is caught by
+        # sweep_orphans.
+        request = r.lpop(CLEANUP_QUEUE)
+        if request is not None:
+            try:
+                cleanup(json.loads(request))
+            except Exception:  # noqa: BLE001 - one bad request must not kill the fetcher
+                log.exception("cleanup crashed")
             continue
-        queue, payload = item
+        payload = consumer.take(timeout=TAKE_TIMEOUT_SECONDS)
+        if payload is None:
+            continue
+        if not _running:  # taken just as the stop arrived: leave it for the next fetcher
+            consumer.give_back()
+            break
         try:
-            job = json.loads(payload)
-            if queue == CLEANUP_QUEUE:
-                cleanup(job)
-            else:
-                fetch(r, job)
+            fetch(r, json.loads(payload), consumer.finishing)
+        except HandedBack:
+            pass  # unreachable in practice: the process exits right after handing back
+        except redis.RedisError:
+            # The job's state is unknown: leave it in the processing list and stop. The container
+            # restarts and the API's reaper puts the job back once this fetcher is gone.
+            log.exception("lost the connection to Redis during a job, stopping")
+            sys.exit(1)
         except Exception:  # noqa: BLE001 - one bad job must not kill the fetcher
             log.exception("job crashed")
+        consumer.done()  # a malformed job is dropped from the processing list too
+    consumer.close()
+    log.info("fetcher stopped")
 
 
 if __name__ == "__main__":

@@ -64,6 +64,10 @@ services:
       REDIS_HOST: redis
       REDIS_USERNAME: fetcher
       REDIS_PASSWORD: ${REDIS_FETCHER_PASSWORD:?set REDIS_FETCHER_PASSWORD in .env}
+      # On SIGTERM a clone may go on this long; then the job is handed back to the queue.
+      STOP_GRACE_SECONDS: "50"
+    # Docker kills the container this long after SIGTERM (default 10s): more than the above.
+    stop_grace_period: 60s
     volumes:
       - workspaces:/workspaces
       - uploads:/uploads:ro # archives from CI (see api/app/uploads.py)
@@ -128,6 +132,10 @@ services:
       REDIS_HOST: redis
       REDIS_USERNAME: worker
       REDIS_PASSWORD: ${REDIS_WORKER_PASSWORD:?set REDIS_WORKER_PASSWORD in .env}
+      # On SIGTERM (a deploy) a scan may go on this long to finish; then it is handed back to the
+      # queue and another worker, or this one once restarted, starts it again.
+      STOP_GRACE_SECONDS: "50"
+    stop_grace_period: 60s # more than STOP_GRACE_SECONDS, or Docker kills the scan first
     volumes:
       - workspaces:/workspaces:ro
     # Semgrep may use up to 1500 MB (--max-memory) and tmpfs counts against mem_limit, so the

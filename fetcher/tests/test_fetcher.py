@@ -347,3 +347,50 @@ def test_a_token_that_is_not_a_string_fails_the_job(tmp_path, monkeypatch):
     r = _Queue()
     main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/p", "token": 1})
     assert r.pushed == []
+
+
+# --- reliable queue ----------------------------------------------------------------------------
+
+
+def test_reliable_module_is_the_same_as_the_workers():
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parents[2]
+    fetcher = (here / "fetcher" / "fetcher_app" / "reliable.py").read_text()
+    worker = (here / "worker" / "worker_app" / "reliable.py").read_text()
+    assert fetcher == worker
+
+
+def test_a_retried_job_replaces_the_partial_checkout_of_the_crashed_attempt(monkeypatch, tmp_path):
+    from fetcher_app import main
+
+    job_id = str(uuid.uuid4())
+    (tmp_path / job_id / "src").mkdir(parents=True)
+    (tmp_path / job_id / "src" / "half-cloned").write_text("x")
+    monkeypatch.setattr(main, "WORKSPACES", tmp_path)
+    monkeypatch.setattr(main, "has_capacity", lambda _: True)
+    monkeypatch.setattr(main, "clone", lambda url, dest, token=None: dest.mkdir() or {})
+    r = _Queue()
+    main.fetch(r, {"id": job_id, "repo_url": "https://github.com/o/r"})
+    assert r.pushed and r.pushed[0][0] == main.SCAN_QUEUE
+    assert not (tmp_path / job_id / "src" / "half-cloned").exists()
+
+
+def test_nothing_is_written_once_the_job_was_handed_back(monkeypatch, tmp_path):
+    import contextlib
+
+    from fetcher_app import main
+    from fetcher_app.reliable import HandedBack
+
+    @contextlib.contextmanager
+    def handed_back():
+        raise HandedBack
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(main, "WORKSPACES", tmp_path)
+    monkeypatch.setattr(main, "has_capacity", lambda _: True)
+    monkeypatch.setattr(main, "clone", lambda url, dest, token=None: dest.mkdir() or {})
+    r = _Queue()
+    with pytest.raises(HandedBack):
+        main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/r"}, handed_back)
+    assert r.pushed == []
