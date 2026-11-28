@@ -12,6 +12,8 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`:
 
 **Shortcut:** after installing Docker, steps 1–2 and the authorized_keys line below are done by `sudo deploy/setup-vm.sh <deploy_key.pub>` from a checkout of the repository (safe to run again; it never touches `.env`). The manual steps stay documented for reference.
 
+To scan private GitHub repositories, add the GitHub App's private key (see [Private GitHub repositories](#private-github-repositories-optional)): `sudo deploy/setup-vm.sh --github-app-key <app.private-key.pem> <deploy_key.pub>`, or later, on its own, `sudo deploy/setup-vm.sh --github-app-key <app.private-key.pem>`.
+
 ```bash
 # 1. Docker Engine + compose plugin from Docker's apt repository (arm64), then:
 sudo useradd -m -s /bin/bash deploy
@@ -85,19 +87,26 @@ Code Check reads private GitHub repositories through a GitHub App. Its owner ins
    - Homepage URL: your `PUBLIC_URL`. Callback URL, setup URL, webhook: none (untick *Webhook → Active*).
    - Repository permissions: **Contents: Read-only**, **Metadata: Read-only**. Nothing else, no account or organization permissions, no events.
    - *Where can this GitHub App be installed?* "Only on this account" is enough for your own repositories; choose "Any account" only if other people must install it.
-2. **Generate a private key** on the App's page and copy it to the VM:
+2. **Generate a private key** on the App's page (*General → Private keys → Generate a private key*: GitHub downloads a `.pem` once and keeps only the public half), copy it to the VM and install it with the setup script, from the checkout of the repository:
 
    ```sh
-   sudo install -d -m 755 /opt/codecheck/secrets
-   sudo install -o 10001 -g 10001 -m 400 codecheck-app.*.private-key.pem /opt/codecheck/secrets/github-app.pem
-   shred -u codecheck-app.*.private-key.pem   # remove the downloaded copy
+   scp <app>.*.private-key.pem <you>@<vm>:/tmp/            # from your machine
+   sudo deploy/setup-vm.sh --github-app-key /tmp/<app>.*.private-key.pem   # on the VM
+   shred -u /tmp/<app>.*.private-key.pem                  # then delete both downloaded copies
    ```
 
-   10001 is the user the API runs as. Only the API container mounts this directory, read-only.
+   The script refuses anything that is not a readable PEM private key, and installs it as `/opt/codecheck/secrets/github-app.pem`, owner 10001 (the user the API runs as), mode 400, in a directory owned by root. The file is replaced atomically, so the running API never reads a half-written key. Only the API container mounts this directory, read-only. Without the script:
+
+   ```sh
+   sudo install -d -o root -g root -m 755 /opt/codecheck/secrets
+   sudo install -o 10001 -g 10001 -m 400 <app>.*.private-key.pem /opt/codecheck/secrets/github-app.pem
+   ```
 3. **Set in `/opt/codecheck/.env`** `GITHUB_APP_ID` (the numeric App ID) and `GITHUB_APP_SLUG` (the name in the App's URL, `github.com/apps/<slug>`), then deploy. With these set and the key missing or unreadable, the API refuses to start.
 4. **Install the App** on the repositories (the dashboard links to the installation page). Revoking access is uninstalling it, or removing a repository from it, on GitHub.
 
-If the key leaks: delete it on the App's page (this invalidates it at once), generate a new one, replace the file and restart the API.
+Order matters: install the key **before** setting `GITHUB_APP_ID`/`GITHUB_APP_SLUG` and deploying. With them set and no key the API does not start, so the deploy fails its health check and rolls back to the previous release; `docker logs codecheck-api-1` says why. Re-running `setup-vm.sh` warns about this case.
+
+**Rotating or replacing the key** (for example if it leaks): generate a new key on the App's page, install it with `setup-vm.sh --github-app-key`, then delete the old key on GitHub, which invalidates it at once. The API reads the file for every token it asks for, so no restart is needed.
 
 ## Releasing
 
