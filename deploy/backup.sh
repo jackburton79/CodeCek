@@ -19,8 +19,11 @@ API="${CODECHECK_API_CONTAINER:-codecheck-api-1}"
 
 fail() { echo "codecheck-backup: $*" >&2; exit 1; }
 
-[[ "$KEEP" =~ ^[0-9]+$ ]] && ((KEEP >= 1 && KEEP <= 3650)) ||
+# 10# forces base 10: a value such as 08 would otherwise be read as an invalid octal number.
+if [[ ! "$KEEP" =~ ^[0-9]{1,4}$ ]] || ((10#$KEEP < 1 || 10#$KEEP > 3650)); then
   fail "CODECHECK_BACKUP_KEEP must be a number between 1 and 3650"
+fi
+KEEP=$((10#$KEEP))
 
 install -d -m 700 "$DIR"
 stamp="$(date +%Y%m%d-%H%M%S)"
