@@ -1,11 +1,11 @@
 # Security findings: CodeCheck
 
-Last run R5 (audit, delta since R4) · commit 3b58d30 · 2026-11-28 · Gate: FAILED · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
+Last run R6 (audit, delta since R5) · commit c69680a · 2026-11-28 · Gate: FAILED · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 9 | 6 |
-| Fixed, awaiting verify | 0 | 0 | 2 | 0 | 0 |
+| Open | 0 | 0 | 0 | 8 | 6 |
+| Fixed, awaiting verify | 0 | 0 | 2 | 2 | 0 |
 | Verified | 0 | 1 | 3 | 3 | 2 |
 
 ## Open
@@ -102,24 +102,6 @@ Last run R5 (audit, delta since R4) · commit 3b58d30 · 2026-11-28 · Gate: FAI
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
 - **Compliance:** Dati personali (GDPR, se in UE): definire retention e informativa (da verificare con il responsabile) (da verificare con il responsabile)
 
-### SEC-022 · Low · I limiti sulle scansioni da CI sono per token, non per utente: chi crea più token aggira l'equità e il budget orario
-- **Where:** api/app/ci.py:47 (_check), api/app/uploads.py:44 (MAX_TOKENS_PER_PROJECT)
-- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** Dopo il fix di SEC-010 un utente ha al massimo 2 scansioni attive e 10 all'ora. Il percorso CI usa invece come proprietario 'ci-<id token>' (owner_key) e conta attive e upload per token: 2 attive e 20 all'ora ciascuno. Ogni progetto ammette 10 token attivi e un utente può avere più progetti (uno per repository scansionato), quindi un solo utente invitato può avere centinaia di upload all'ora e riempire da solo MAX_QUEUED_TOTAL (20 in coda) e il worker, a scapito degli altri. Anche il budget orario per utente di _enqueue non si applica.
-- **Impact:** Un utente invitato può occupare la coda e l'unico worker (come in SEC-010, verificato per il percorso web) e rendere il servizio lento o 503 per gli altri.
-- **How to fix:** Contare attive e upload per utente che ha creato il token (created_by) o per progetto, oltre che per token; limitare i token attivi per utente e il numero di progetti con token; includere le scansioni CI nel budget orario dell'owner.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
-
-### SEC-023 · Low · Upload interrotti o lenti: file temporanei che restano fino a 2 ore, nessun tetto allo spazio del volume uploads e nessun timeout complessivo
-- **Where:** api/app/ci.py:116 (upload), api/app/uploads.py:50 (clean)
-- **Category:** A06:2025 · CWE-400 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** upload() cancella il file temporaneo per OverflowError, ValueError e OSError, ma non se il client si disconnette a metà (starlette solleva ClientDisconnect, che esce dal try): .tmp-<id> resta finché clean() non lo elimina dopo ORPHAN_SECONDS (2 ore). Il contatore di upload per token è già consumato, ma con 10 token per progetto e più progetti si arriva a molti GB; il volume uploads non ha quota e condivide il disco dell'host con il database. Non c'è un tempo massimo per la lettura del body né un controllo dello spazio libero prima di accettarlo. Non provato su un host reale.
-- **Impact:** Un utente invitato può riempire il disco dell'host con upload interrotti: il database SQLite e gli altri volumi smettono di scrivere, e il servizio si ferma per tutti.
-- **How to fix:** Gestire ClientDisconnect (e ogni eccezione) con un finally che elimina il temporaneo; tetto alla dimensione totale della cartella uploads (rifiuto 503 oltre soglia) e controllo dello spazio libero; timeout totale e velocità minima per il body; abbreviare ORPHAN_SECONDS per i .tmp.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
-
 ### SEC-024 · Info · I link ai sorgenti delle scansioni da CI usano il commit dichiarato dalla CI, non verificato
 - **Where:** api/app/store.py:42 (source_url)
 - **Category:** A08:2025 · CWE-345 · Confidence: Confirmed
@@ -147,7 +129,40 @@ Last run R5 (audit, delta since R4) · commit 3b58d30 · 2026-11-28 · Gate: FAI
 - **How to fix:** Se la ricerca per login trova più account, rifiutare e chiedere l'id numerico (come per gli inviti), oppure preferire l'accesso più recente (last_login_at); mostrare all'owner l'id dell'account scelto.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
 
+### SEC-027 · Low · I token di upload della CI restano validi quando chi li ha creati viene bloccato o lascia il progetto
+- **Where:** api/app/uploads.py:140 (authenticate)
+- **Category:** A01:2025 · CWE-613 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** authenticate() accetta un token se l'hash c'è e non è revocato, senza controllare che l'account che lo ha creato (created_by) sia ancora attivo né che sia ancora membro del progetto. Bloccare un account (manage block, pagina admin) chiude le sessioni ma non tocca i suoi token; lo stesso vale per la rimozione dal progetto o l'uscita (leave). Dopo la correzione di SEC-022 le scansioni di quel token contano pure contro i limiti dell'account bloccato. Verificato leggendo uploads.py, ci.py, projects.py e db.py: nessun codice revoca i token in questi casi.
+- **Impact:** Un account bloccato per abuso, o un ex membro, può continuare a far partire scansioni (con le sue quote) finché un owner non revoca i token a mano; chi non sa che esistono non lo fa.
+- **How to fix:** In authenticate() rifiutare se l'account creatore è bloccato o non è più membro (con ruolo almeno scanner) del progetto; oppure revocare i suoi token in blocco quando viene bloccato, rimosso o esce. Mostrare agli owner chi ha creato ogni token.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R6
+
 ## Fixed, awaiting verification
+
+### SEC-022 · Low · I limiti sulle scansioni da CI sono per token, non per utente: chi crea più token aggira l'equità e il budget orario
+- **Where:** api/app/ci.py:47 (_check), api/app/uploads.py:44 (MAX_TOKENS_PER_PROJECT)
+- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** Dopo il fix di SEC-010 un utente ha al massimo 2 scansioni attive e 10 all'ora. Il percorso CI usa invece come proprietario 'ci-<id token>' (owner_key) e conta attive e upload per token: 2 attive e 20 all'ora ciascuno. Ogni progetto ammette 10 token attivi e un utente può avere più progetti (uno per repository scansionato), quindi un solo utente invitato può avere centinaia di upload all'ora e riempire da solo MAX_QUEUED_TOTAL (20 in coda) e il worker, a scapito degli altri. Anche il budget orario per utente di _enqueue non si applica.
+- **Impact:** Un utente invitato può occupare la coda e l'unico worker (come in SEC-010, verificato per il percorso web) e rendere il servizio lento o 503 per gli altri.
+- **How to fix:** Contare attive e upload per utente che ha creato il token (created_by) o per progetto, oltre che per token; limitare i token attivi per utente e il numero di progetti con token; includere le scansioni CI nel budget orario dell'owner.
+- **Root cause (dichiarata):** Le scansioni da CI risultavano avviate da 'ci-<id token>' e i limiti (scansioni in corso, upload orari) erano per token: più token e più progetti moltiplicavano le quote di un solo utente.
+- **Fix:** Il proprietario di una scansione da CI è l'utente che ha creato il token (uploads.owner_key), quindi condivide con il web il limite di 2 scansioni in corso; budget orario per utente (30 upload/h su tutti i token) oltre al limite per token (20/h); tetto di 10 token attivi per utente in tutti i progetti. Test in api/tests/test_ci_uploads.py (girano in CI). Mergiato in #68.
+- **Fix commit:** cc3bb7a (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R5
+
+### SEC-023 · Low · Upload interrotti o lenti: file temporanei che restano fino a 2 ore, nessun tetto allo spazio del volume uploads e nessun timeout complessivo
+- **Where:** api/app/ci.py:116 (upload), api/app/uploads.py:50 (clean)
+- **Category:** A06:2025 · CWE-400 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** upload() cancella il file temporaneo per OverflowError, ValueError e OSError, ma non se il client si disconnette a metà (starlette solleva ClientDisconnect, che esce dal try): .tmp-<id> resta finché clean() non lo elimina dopo ORPHAN_SECONDS (2 ore). Il contatore di upload per token è già consumato, ma con 10 token per progetto e più progetti si arriva a molti GB; il volume uploads non ha quota e condivide il disco dell'host con il database. Non c'è un tempo massimo per la lettura del body né un controllo dello spazio libero prima di accettarlo. Non provato su un host reale.
+- **Impact:** Un utente invitato può riempire il disco dell'host con upload interrotti: il database SQLite e gli altri volumi smettono di scrivere, e il servizio si ferma per tutti.
+- **How to fix:** Gestire ClientDisconnect (e ogni eccezione) con un finally che elimina il temporaneo; tetto alla dimensione totale della cartella uploads (rifiuto 503 oltre soglia) e controllo dello spazio libero; timeout totale e velocità minima per il body; abbreviare ORPHAN_SECONDS per i .tmp.
+- **Root cause (dichiarata):** upload() cancellava il temporaneo solo per alcuni errori (non per ClientDisconnect o annullamento), non c'era un tempo massimo per il body né un tetto allo spazio della cartella uploads.
+- **Fix:** _store() elimina il temporaneo in ogni caso (finally), asyncio.timeout di 600 s (408), has_room() rifiuta con 503 oltre 1 GiB nella cartella o con meno di 2 GiB liberi, i .tmp orfani sono tolti dopo 15 minuti. Test in api/tests/test_ci_uploads.py (girano in CI); la logica di _store è stata provata in isolamento. Mergiato in #69. Non provato su un host reale.
+- **Fix commit:** 200fd75 (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R5
 
 ### SEC-021 · Medium · Un archivio caricato dalla CI può far esaurire la memoria del fetcher (header tar GNU/PAX senza limite) e fermare le scansioni di tutti
 - **Where:** fetcher/fetcher_app/archive.py:52 (extract)
