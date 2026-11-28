@@ -18,6 +18,7 @@ from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
 from app.ci import UPLOAD_PATH
 from app.ci import router as ci_router
+from app.ignore_routes import router as ignore_router
 from app.limits import BodySizeLimitMiddleware
 from app.projects import router as projects_router
 from app.redis_client import get_redis
@@ -51,6 +52,7 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")
 app.include_router(auth_router)
 app.include_router(router)
 app.include_router(projects_router)
+app.include_router(ignore_router)
 app.include_router(admin_router)
 app.include_router(ci_router)
 # Oversized bodies are refused before any route or form parsing (SEC-004).

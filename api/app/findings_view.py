@@ -29,6 +29,7 @@ class Filters:
     tool: str | None = None  # catalog item such as "semgrep:python"
     rule: str | None = None
     group: str | None = None  # "file", "rule" or none
+    ignored: bool = False  # also list the issues the owner chose to ignore
 
     @classmethod
     def parse(
@@ -40,6 +41,7 @@ class Filters:
         tool: str | None,
         rule: str | None,
         group: str | None,
+        ignored: str | None = None,
         known_tools: set[str],
     ) -> "Filters":
         """Anything that is not a known value is dropped, not reported as an error."""
@@ -50,6 +52,7 @@ class Filters:
             tool=tool if tool in known_tools else None,
             rule=_text(rule) or None,
             group=group if group in GROUP_BY else None,
+            ignored=ignored == "1",
         )
 
     def query(self) -> dict[str, str]:
@@ -61,6 +64,7 @@ class Filters:
             "tool": self.tool,
             "rule": self.rule,
             "group": self.group,
+            "ignored": "1" if self.ignored else None,
         }
         return {k: v for k, v in values.items() if v}
 
@@ -101,12 +105,19 @@ class Group:
     counts: dict[str, int]
     rows: list[dict[str, Any]] = field(default_factory=list)
     hidden: int = 0
+    ignored: int = 0  # issues of the group that are ignored (listed after the others)
     url: str = ""
+    ignore_url: str = ""
     open: bool = False
 
 
-def _order(finding: dict[str, Any]) -> tuple[int, str, int]:
-    return (SEVERITY_ORDER.get(finding.get("severity", ""), 9), finding["file"], finding["line"])
+def _order(finding: dict[str, Any]) -> tuple[int, int, str, int]:
+    return (
+        1 if finding.get("ign") else 0,  # ignored issues last
+        SEVERITY_ORDER.get(finding.get("severity", ""), 9),
+        finding["file"],
+        finding["line"],
+    )
 
 
 def group(findings: list[dict[str, Any]], by: str) -> list[Group]:
@@ -117,11 +128,13 @@ def group(findings: list[dict[str, Any]], by: str) -> list[Group]:
     groups = []
     for key, items in buckets.items():
         items.sort(key=_order)
-        counts = Counter(f.get("severity") for f in items)
+        live = [f for f in items if not f.get("ign")]
+        counts = Counter(f.get("severity") for f in live)
         groups.append(
             Group(
                 key=key,
-                total=len(items),
+                total=len(live),
+                ignored=len(items) - len(live),
                 counts={s: counts.get(s, 0) for s in SEVERITY_ORDER},
                 rows=items[:MAX_GROUP_ROWS],
                 hidden=max(0, len(items) - MAX_GROUP_ROWS),

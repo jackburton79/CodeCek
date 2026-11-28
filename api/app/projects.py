@@ -8,7 +8,7 @@ import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from app import access, catalog, events, membership, store, uploads
+from app import access, catalog, events, membership, store, suppressions, uploads
 from app.redis_client import get_redis
 from app.settings import public_url
 from app.web import (
@@ -75,7 +75,10 @@ def _project_page(
         common = store.common_tools(older, newer)
         if common is not None:
             before, after = store.restrict(before, common), store.restrict(after, common)
-        diff = store.compare(before, after)
+        # What is ignored in the newer scan is left out on both sides, otherwise an issue
+        # ignored since the older scan would show up as "resolved".
+        ignored = suppressions.for_scan(pid, store.started(newer))
+        diff = store.compare(suppressions.hide(before, ignored), suppressions.hide(after, ignored))
         diff.update(
             newer=newer,
             older=older,

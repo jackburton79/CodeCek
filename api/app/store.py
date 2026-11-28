@@ -170,6 +170,14 @@ def restrict(findings: list[dict[str, Any]], tools: set[str]) -> list[dict[str, 
     return [f for f in findings if f.get("tool") is None or f["tool"] in tools]
 
 
+def started(scan: dict[str, Any]) -> int:
+    """When a scan started, in whole seconds (0 if unknown)."""
+    try:
+        return int(float(scan.get("created") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _key(finding: dict[str, Any]) -> tuple[str, str, str]:
     # Line numbers are left out on purpose: they move whenever code above is edited.
     return (finding["rule"], finding["file"], finding["message"])
