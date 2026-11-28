@@ -1,4 +1,4 @@
-"""CodeCheck web app: server-rendered UI with session login.
+"""Codecek web app: server-rendered UI with session login.
 
 The app never clones or analyzes code itself: it only validates input and
 enqueues jobs. Fetching and scanning happen in separate, isolated services.
@@ -46,7 +46,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop.set()
 
 
-app = FastAPI(title="CodeCheck", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title="Codecek", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 app.include_router(auth_router)
 app.include_router(router)

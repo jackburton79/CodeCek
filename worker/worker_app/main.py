@@ -1,4 +1,4 @@
-"""CodeCheck worker: scans fetched source trees (Semgrep, cppcheck).
+"""Codecek worker: scans fetched source trees (Semgrep, cppcheck).
 
 Runs with NO internet access, a read-only root filesystem and no capabilities.
 The source tree is mounted read-only. The worker never fetches code itself.

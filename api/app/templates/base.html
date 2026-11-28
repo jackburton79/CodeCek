@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% block head %}{% endblock %}
-  <title>{% block title %}CodeCheck{% endblock %}</title>
+  <title>{% block title %}Codecek{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/">{{ icon("logo", 26) }} CodeCheck <span class="version">{{ app_version() }}</span></a>
+      <a class="brand" href="/">{{ icon("logo", 26) }} Codecek <span class="version">{{ app_version() }}</span></a>
       {% if sess %}
       {% set path = request.url.path %}
       <nav class="mainnav" aria-label="Main">
