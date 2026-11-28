@@ -1026,8 +1026,8 @@
       "compliance": [
         "Dati personali o riservati di terzi (codice privato): da verificare con il responsabile"
       ],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R4",
         "commit": "3c1f705",
@@ -1037,9 +1037,9 @@
         "run": "R4",
         "commit": "3c1f705"
       },
-      "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "rootCause": "La chiave privata della App era montata nel container API (esposto a internet) e l'API stessa firmava i JWT: chi comprometteva l'API poteva usare la chiave per creare token su qualunque installazione.",
+      "fixNote": "Nuovo servizio token-broker (rete internal condivisa solo con l'API, nessuna porta pubblicata, utente 10005) che solo lui monta la chiave e ha GITHUB_APP_ID: emette token di sola lettura per un solo repository, rivalida owner/repo, allowlist opzionale (GITHUB_APP_ALLOWED_OWNERS), 60 token/min, mai chiave o JWT nelle risposte. L'API non ha più chiave, id App, PyJWT né cryptography e fa solo il controllo collaboratore e la revoca. Test: token-broker/tests/test_broker.py (22) e api/tests/test_github_app.py (test_the_api_holds_no_app_key); smoke test del container in CI. Limite residuo: un'API compromessa può chiedere token al broker per i repository con l'App installata finché dura la compromissione; non può più esfiltrare né usare offline la chiave. Non verificato: flusso reale con GitHub e container in esecuzione.",
+      "fixCommit": "55d0b8d",
       "verification": null,
       "secret": null,
       "falsePositive": null,
