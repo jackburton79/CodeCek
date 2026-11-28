@@ -59,3 +59,5 @@
 {"ts": "2026-11-28T09:17:47Z", "id": "SEC-026", "event": "created", "by": "claude (security-audit R5)", "severity": "Low", "run": "R5", "commit": "3b58d30"}
 {"ts": "2026-11-28T09:17:47Z", "id": "SEC-010", "event": "note", "by": "claude (security-audit R5)", "note": "Il percorso CI (token di upload) aggira i limiti per utente: vedi SEC-022."}
 {"ts": "2026-11-28T09:17:47Z", "id": "SEC-016", "event": "note", "by": "claude (security-audit R5)", "note": "Rivisto in R5: il broker è nel main (merge #57); resta da verificare con security-verify. Il token del broker è usato anche da access.github_allows via can_read (percorso con login della sessione)."}
+{"ts": "2026-11-28T09:23:26Z", "id": "SEC-021", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79"}
+{"ts": "2026-11-28T09:23:26Z", "id": "SEC-021", "event": "status", "from": "Open", "to": "Fixed", "commit": "c5a096a", "by": "claude, su richiesta di jackburton79"}

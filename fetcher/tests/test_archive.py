@@ -68,7 +68,7 @@ def test_the_unpacked_size_is_capped(tmp_path, monkeypatch):
     src = _tar(tmp_path / "a.tar.gz", [("zeros", "file", b"\0" * 100_000)])
     assert src.stat().st_size < 2000
     with pytest.raises(FetchError, match="too large"):
-        archive.extract(src, tmp_path / "out")
+        archive.extract_here(src, tmp_path / "out")
     assert not (tmp_path / "out").exists()
 
 
@@ -76,7 +76,7 @@ def test_the_number_of_files_is_capped(tmp_path, monkeypatch):
     monkeypatch.setattr(archive, "MAX_FILES", 3)
     src = _tar(tmp_path / "a.tar.gz", [(f"f{i}", "file", b"") for i in range(5)])
     with pytest.raises(FetchError, match="too large"):
-        archive.extract(src, tmp_path / "out")
+        archive.extract_here(src, tmp_path / "out")
 
 
 @pytest.mark.parametrize("content", [b"not an archive", b"\x1f\x8b\x08\x00garbage", b""])
@@ -134,3 +134,52 @@ def test_fetch_unpacks_uploads_instead_of_cloning(tmp_path, monkeypatch):
     assert r.state["status"] == "fetched", r.state
     assert (work / job_id / "src" / "a.py").read_bytes() == b"x"
     assert json.loads(r.pushed[0])["id"] == job_id
+
+
+def _longname_bomb(path, declared):
+    """A few KB of gzip that declare a GNU long-name header of `declared` bytes (SEC-021)."""
+    import gzip
+
+    info = tarfile.TarInfo("././@LongLink")
+    info.type = tarfile.GNUTYPE_LONGNAME
+    info.size = declared
+    with gzip.open(path, "wb", compresslevel=9) as out:
+        out.write(info.tobuf(tarfile.GNU_FORMAT))
+        chunk = b"a" * (1 << 20)
+        for _ in range(declared >> 20):
+            out.write(chunk)
+        out.write(b"\0" * 1024)
+    return path
+
+
+def test_a_huge_declared_header_cannot_exhaust_memory(tmp_path):
+    src = _longname_bomb(tmp_path / "bomb.tar.gz", 600 * 1024 * 1024)
+    assert src.stat().st_size < 2 * 1024 * 1024  # the archive itself is small
+    with pytest.raises(FetchError):
+        archive.extract(src, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_child_refuses_instead_of_being_killed(tmp_path):
+    """The memory cap turns the allocation into a MemoryError the child reports (exit 2)."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    src = _longname_bomb(tmp_path / "bomb.tar.gz", 600 * 1024 * 1024)
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "fetcher_app.unpack", str(src), str(tmp_path / "out")],
+        cwd=Path(archive.__file__).resolve().parent.parent, capture_output=True, check=False,
+    )  # fmt: skip
+    assert done.returncode == archive.EXIT_REFUSED
+    assert b"too large" in done.stderr
+
+
+def test_a_refused_archive_gives_a_short_reason(tmp_path):
+    src = _tar(tmp_path / "a.tar.gz", [("../evil", "file", b"x")])
+    with pytest.raises(FetchError, match="unsafe path"):
+        archive.extract(src, tmp_path / "out")
+    bad = tmp_path / "junk.tar.gz"
+    bad.write_bytes(b"\x1f\x8bnot really")
+    with pytest.raises(FetchError, match="invalid archive"):
+        archive.extract(bad, tmp_path / "out2")
