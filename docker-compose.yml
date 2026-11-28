@@ -27,10 +27,10 @@ services:
       ADMIN_LOGINS: ${ADMIN_LOGINS:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
-      # Private GitHub repositories (optional): the GitHub App's id and URL name. Its private key
-      # is read from the secrets directory mounted below (github-app.pem), never from .env.
-      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      # Private GitHub repositories (optional): the App's URL name. The App's private key and id
+      # are NOT here: only the token-broker service has them (SEC-016).
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+      TOKEN_BROKER_URL: http://token-broker:8080
       # GitHub is reached only through this allowlisting proxy (github.com, api.github.com).
       EGRESS_PROXY: http://egress-proxy-auth:3128
       # Only this address (the reverse proxy, as the container sees it) may set X-Forwarded-For.
@@ -39,11 +39,9 @@ services:
       FORWARDED_ALLOW_IPS: ${TRUSTED_PROXY_IPS:-172.30.0.1}
     volumes:
       - appdata:/data # accounts and scan history (SQLite)
-      # Read-only, API only: the fetcher and the worker never get the GitHub App key.
-      - ${CODECHECK_SECRETS_DIR:-./secrets}:/run/codecheck-secrets:ro
     ports:
       - "127.0.0.1:8000:8000" # bound to localhost only; put a TLS reverse proxy in front
-    networks: [edge, backend, auth]
+    networks: [edge, backend, auth, broker]
     depends_on:
       redis: {condition: service_healthy}
     mem_limit: 512m
@@ -94,6 +92,23 @@ services:
       timeout: 3s
       retries: 5
     networks: [auth, egress]
+    mem_limit: 128m
+
+  # Holds the GitHub App's private key and hands the API short-lived, single-repository, read-only
+  # tokens. Nothing publishes its port; only the API shares a network with it. It reaches GitHub
+  # through the same allowlisting proxy as the API's sign-in. Without GITHUB_APP_ID it issues nothing.
+  token-broker:
+    <<: *hardened
+    build: ./token-broker
+    environment:
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      # Optional: comma separated GitHub accounts whose installations may be used (empty: any).
+      GITHUB_APP_ALLOWED_OWNERS: ${GITHUB_APP_ALLOWED_OWNERS:-}
+      EGRESS_PROXY: http://egress-proxy-auth:3128
+    volumes:
+      # Read-only, and only here: the API, the fetcher and the worker never see the key.
+      - ${CODECHECK_SECRETS_DIR:-./secrets}:/run/codecheck-secrets:ro
+    networks: [broker, auth]
     mem_limit: 128m
 
   # Runs Semgrep on untrusted code: no internet, workspace mounted read-only.
@@ -158,5 +173,7 @@ networks:
     internal: true # fetcher <-> egress-proxy only: no route to the internet
   auth:
     internal: true # api <-> egress-proxy-auth only
+  broker:
+    internal: true # api <-> token-broker only
   backend:
     internal: true # containers here cannot reach the internet

@@ -49,3 +49,5 @@
 {"ts": "2026-11-28T07:43:17Z", "id": "SEC-020", "event": "created", "by": "claude (security-audit R4)", "severity": "Info"}
 {"ts": "2026-11-28T07:43:17Z", "id": "SEC-005", "event": "note", "by": "claude (security-audit R4)", "note": "Parzialmente affrontato: ora esiste un registro eventi (login, login negati, rifiuti, azioni admin, errori 500) in api/app/events.py. Restano: nessun invio fuori dal container né allarmi, e il registro è potabile da eventi non fidati (SEC-017)."}
 {"ts": "2026-11-28T07:43:17Z", "id": "SEC-007", "event": "note", "by": "claude (security-audit R4)", "note": "Aggiunta la build di gitleaks da sorgente nel Dockerfile del worker (tag mobile, go get/mod tidy a ogni build)."}
+{"ts": "2026-11-28T07:54:39Z", "id": "SEC-016", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79"}
+{"ts": "2026-11-28T07:54:39Z", "id": "SEC-016", "event": "status", "from": "Open", "to": "Fixed", "commit": "55d0b8d", "by": "claude, su richiesta di jackburton79"}

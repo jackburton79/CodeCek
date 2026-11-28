@@ -4,8 +4,8 @@ Last run R4 (audit, delta since R3) · commit 3c1f705 · 2026-11-28 · Gate: FAI
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 1 | 6 | 4 |
-| Fixed, awaiting verify | 0 | 0 | 0 | 0 | 0 |
+| Open | 0 | 0 | 0 | 6 | 4 |
+| Fixed, awaiting verify | 0 | 0 | 1 | 0 | 0 |
 | Verified | 0 | 1 | 3 | 3 | 2 |
 
 ## Open
@@ -65,16 +65,6 @@ Last run R4 (audit, delta since R3) · commit 3c1f705 · 2026-11-28 · Gate: FAI
 - **How to fix:** Documentare e preferire gli id numerici in ADMIN_LOGINS; meglio, rifiutare i login nelle voci di amministratore (solo id) oppure registrare l'id al primo accesso e ignorare il login da quel momento. Per gli inviti per login, consumarli al primo accesso (già fatto) e mostrarne la scadenza.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R3
 
-### SEC-016 · Medium · La chiave privata della GitHub App sta nel container API, quello esposto a internet: chi lo compromette legge tutti i repository privati su cui l'App è installata
-- **Where:** docker-compose.yml:43 (services.api.volumes), api/app/github_app.py:116 (app_jwt)
-- **Category:** A02:2025 · CWE-522 · Confidence: Likely
-- **Found by:** AI review
-- **What's wrong:** L'API monta in sola lettura /run/codecheck-secrets/github-app.pem e firma con essa i JWT che chiedono a GitHub token di installazione. Chi ottiene esecuzione di codice o lettura di file nell'API (l'unico componente raggiungibile da internet) può usare la chiave, da dentro il container, per creare token con permesso Contents: read su qualunque repository in cui l'App è installata, non solo su quelli richiesti dagli utenti. L'uscita verso api.github.com è consentita proprio all'API (egress-proxy-auth), quindi il filtro di rete non lo impedisce. La chiave è letta a ogni chiamata e non è protetta da altro che dai permessi del file (mode 400, utente 10001, lo stesso del processo). Il resto è fatto bene: fetcher e worker non la vedono, il token è per un solo repository e di sola lettura.
-- **Impact:** Compromesso l'API, il codice privato di chiunque abbia installato l'App (con 'Any account' anche di terzi) è leggibile fino a quando la chiave non viene revocata.
-- **How to fix:** Separare chi firma da chi è esposto: un piccolo servizio interno (nessuna porta pubblicata, solo sulla rete backend, utente Redis o canale proprio) che tiene la chiave e dà all'API un token per un solo repository, dopo che l'API ha fatto il controllo dell'accesso; il servizio rifiuta ogni richiesta che non sia (owner, repo) con installazione presente e limita la frequenza. In alternativa o in aggiunta: installare l'App solo su repository scelti e 'Only on this account', ruotare la chiave a scadenza fissa e valutare l'accettazione del rischio con queste misure.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
-- **Compliance:** Dati personali o riservati di terzi (codice privato): da verificare con il responsabile (da verificare con il responsabile)
-
 ### SEC-017 · Low · Il registro eventi mescola le azioni degli amministratori con eventi che qualunque account GitHub può generare, ed è potato per numero di righe
 - **Where:** api/app/events.py:24 (_prune), api/app/auth_routes.py:172 (github_callback)
 - **Category:** A09:2025 · CWE-779 · Confidence: Confirmed
@@ -113,6 +103,19 @@ Last run R4 (audit, delta since R3) · commit 3c1f705 · 2026-11-28 · Gate: FAI
 - **Compliance:** Dati personali (GDPR, se in UE): definire retention e informativa (da verificare con il responsabile) (da verificare con il responsabile)
 
 ## Fixed, awaiting verification
+
+### SEC-016 · Medium · La chiave privata della GitHub App sta nel container API, quello esposto a internet: chi lo compromette legge tutti i repository privati su cui l'App è installata
+- **Where:** docker-compose.yml:43 (services.api.volumes), api/app/github_app.py:116 (app_jwt)
+- **Category:** A02:2025 · CWE-522 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** L'API monta in sola lettura /run/codecheck-secrets/github-app.pem e firma con essa i JWT che chiedono a GitHub token di installazione. Chi ottiene esecuzione di codice o lettura di file nell'API (l'unico componente raggiungibile da internet) può usare la chiave, da dentro il container, per creare token con permesso Contents: read su qualunque repository in cui l'App è installata, non solo su quelli richiesti dagli utenti. L'uscita verso api.github.com è consentita proprio all'API (egress-proxy-auth), quindi il filtro di rete non lo impedisce. La chiave è letta a ogni chiamata e non è protetta da altro che dai permessi del file (mode 400, utente 10001, lo stesso del processo). Il resto è fatto bene: fetcher e worker non la vedono, il token è per un solo repository e di sola lettura.
+- **Impact:** Compromesso l'API, il codice privato di chiunque abbia installato l'App (con 'Any account' anche di terzi) è leggibile fino a quando la chiave non viene revocata.
+- **How to fix:** Separare chi firma da chi è esposto: un piccolo servizio interno (nessuna porta pubblicata, solo sulla rete backend, utente Redis o canale proprio) che tiene la chiave e dà all'API un token per un solo repository, dopo che l'API ha fatto il controllo dell'accesso; il servizio rifiuta ogni richiesta che non sia (owner, repo) con installazione presente e limita la frequenza. In alternativa o in aggiunta: installare l'App solo su repository scelti e 'Only on this account', ruotare la chiave a scadenza fissa e valutare l'accettazione del rischio con queste misure.
+- **Root cause (dichiarata):** La chiave privata della App era montata nel container API (esposto a internet) e l'API stessa firmava i JWT: chi comprometteva l'API poteva usare la chiave per creare token su qualunque installazione.
+- **Fix:** Nuovo servizio token-broker (rete internal condivisa solo con l'API, nessuna porta pubblicata, utente 10005) che solo lui monta la chiave e ha GITHUB_APP_ID: emette token di sola lettura per un solo repository, rivalida owner/repo, allowlist opzionale (GITHUB_APP_ALLOWED_OWNERS), 60 token/min, mai chiave o JWT nelle risposte. L'API non ha più chiave, id App, PyJWT né cryptography e fa solo il controllo collaboratore e la revoca. Test: token-broker/tests/test_broker.py (22) e api/tests/test_github_app.py (test_the_api_holds_no_app_key); smoke test del container in CI. Limite residuo: un'API compromessa può chiedere token al broker per i repository con l'App installata finché dura la compromissione; non può più esfiltrare né usare offline la chiave. Non verificato: flusso reale con GitHub e container in esecuzione.
+- **Fix commit:** 55d0b8d (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R4
+- **Compliance:** Dati personali o riservati di terzi (codice privato): da verificare con il responsabile (da verificare con il responsabile)
 
 ## Accepted risks (with expiry dates)
 

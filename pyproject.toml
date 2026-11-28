@@ -10,8 +10,8 @@ select = ["E", "F", "I", "B", "S", "UP", "BLE"]
 "**/tests/**" = ["S101", "S105", "S106"]
 
 [tool.pytest.ini_options]
-pythonpath = ["api", "worker", "fetcher", "egress-proxy"]
-testpaths = ["api/tests", "worker/tests", "fetcher/tests", "egress-proxy/tests"]
+pythonpath = ["api", "worker", "fetcher", "egress-proxy", "token-broker"]
+testpaths = ["api/tests", "worker/tests", "fetcher/tests", "egress-proxy/tests", "token-broker/tests"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends"]

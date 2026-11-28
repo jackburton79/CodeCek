@@ -3,10 +3,7 @@
 import json
 import time
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 
 from app import github_app, web
 from app.settings import SettingsError
@@ -14,25 +11,13 @@ from app.settings import SettingsError
 ORIGIN = {"Origin": "http://testserver"}
 TOKEN = "ghs_" + "T0k3n" * 8
 REPO = "https://github.com/acme/secret"
+BROKER = "http://token-broker:8080"
 
 
 @pytest.fixture
-def rsa_key():
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-
-@pytest.fixture
-def app_env(tmp_path, monkeypatch, rsa_key):
-    pem = rsa_key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.TraditionalOpenSSL,  # what GitHub hands out
-        serialization.NoEncryption(),
-    )
-    key_file = tmp_path / "github-app.pem"
-    key_file.write_bytes(pem)
-    monkeypatch.setenv("GITHUB_APP_ID", "12345")
+def app_env(monkeypatch):
     monkeypatch.setenv("GITHUB_APP_SLUG", "code-check")
-    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY_FILE", str(key_file))
+    monkeypatch.delenv("TOKEN_BROKER_URL", raising=False)
     return github_app.app_config()
 
 
@@ -47,15 +32,17 @@ class FakeGitHub:
 
     def request(self, method, url, *, headers, data=None):
         body = json.loads(data) if data else None
-        auth = headers["Authorization"].removeprefix("Bearer ")
-        self.calls.append((method, url.removeprefix(github_app.API), auth, body))
+        auth = headers.get("Authorization", "").removeprefix("Bearer ")
         path = url.removeprefix(github_app.API)
+        self.calls.append((method, path.removeprefix(BROKER), auth, body))
+        if url.startswith(BROKER):  # the token broker (it holds the App key, not this process)
+            if self.fail and self.fail in "/token":
+                return 503, b'{"error": "disabled"}'
+            if not self.installed:
+                return 404, b'{"error": "not_installed"}'
+            return 200, json.dumps({"token": TOKEN}).encode()
         if self.fail and self.fail in path:
             return 500, b"{}"
-        if path.endswith("/installation") and method == "GET":
-            return (200, b'{"id": 77}') if self.installed else (404, b"{}")
-        if path == "/app/installations/77/access_tokens":
-            return 201, json.dumps({"token": TOKEN}).encode()
         if path == "/installation/token":
             return 204, b""
         if path.endswith("/permission"):
@@ -77,34 +64,29 @@ class FakeGitHub:
 
 
 def test_not_configured_means_public_repositories_only(monkeypatch):
-    for name in ("GITHUB_APP_ID", "GITHUB_APP_SLUG", "GITHUB_APP_PRIVATE_KEY_FILE"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("GITHUB_APP_SLUG", raising=False)
     assert github_app.app_config() is None and github_app.install_url() is None
     github_app.validate_settings()  # nothing to check
 
 
-def test_half_configured_app_stops_the_api(app_env, monkeypatch, tmp_path):
+def test_the_api_holds_no_app_key(app_env):
+    """SEC-016: no key file, no App id and no signing code in the API process."""
+    assert not hasattr(github_app, "app_jwt") and not hasattr(github_app, "_private_key")
+    assert set(vars(app_env)) == {"slug", "broker_url"}
+
+
+def test_malformed_settings_stop_the_api(app_env, monkeypatch):
     github_app.validate_settings()
-    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY_FILE", str(tmp_path / "missing.pem"))
-    with pytest.raises(SettingsError, match="private key"):
+    monkeypatch.setenv("TOKEN_BROKER_URL", "ftp://broker")
+    with pytest.raises(SettingsError, match="TOKEN_BROKER_URL"):
         github_app.validate_settings()
-    monkeypatch.setenv("GITHUB_APP_ID", "not-a-number")
-    with pytest.raises(SettingsError):
+    monkeypatch.setenv("TOKEN_BROKER_URL", "http://broker:8080/token")
+    with pytest.raises(SettingsError, match="TOKEN_BROKER_URL"):
         github_app.validate_settings()
-    (tmp_path / "junk.pem").write_text("hello")
-    monkeypatch.setenv("GITHUB_APP_ID", "12345")
-    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY_FILE", str(tmp_path / "junk.pem"))
-    with pytest.raises(SettingsError, match="not a PEM"):
+    monkeypatch.delenv("TOKEN_BROKER_URL")
+    monkeypatch.setenv("GITHUB_APP_SLUG", "Not A Slug!")
+    with pytest.raises(SettingsError, match="GITHUB_APP_SLUG"):
         github_app.validate_settings()
-
-
-def test_app_jwt_is_short_lived_and_signed_with_the_app_key(app_env, rsa_key):
-    now = time.time()
-    claims = jwt.decode(
-        github_app.app_jwt(app_env, now), rsa_key.public_key(), algorithms=["RS256"]
-    )
-    assert claims["iss"] == "12345"
-    assert claims["exp"] - claims["iat"] <= 600 and claims["iat"] <= now
 
 
 @pytest.mark.parametrize(
@@ -129,26 +111,22 @@ def test_parse_repo(url, expected):
 
 def test_private_repository_readable_by_the_user_gets_a_narrow_token(app_env):
     gh = FakeGitHub()
-    assert github_app.private_repo_token(gh, app_env, "acme", "secret", "alice") == TOKEN
-    created = next(c for c in gh.calls if c[1].endswith("/access_tokens"))
-    # One repository, read only: never the whole installation.
-    assert created[3] == {
-        "repositories": ["secret"],
-        "permissions": {"contents": "read", "metadata": "read"},
-    }
+    assert github_app.private_repo_token(gh, app_env, "acme", "secret", "alice", gh) == TOKEN
+    # The broker is asked for one repository only; what the token may do is fixed by the broker.
+    assert ("POST", "/token", "", {"owner": "acme", "repo": "secret"}) in gh.calls
     assert ("GET", "/repos/acme/secret/collaborators/alice/permission") in gh.paths()
     assert not gh.revoked()
 
 
 def test_app_not_installed_means_an_anonymous_clone(app_env):
     gh = FakeGitHub(installed=False)
-    assert github_app.private_repo_token(gh, app_env, "acme", "secret", "alice") is None
-    assert not any(p.endswith("/access_tokens") for _, p in gh.paths())
+    assert github_app.private_repo_token(gh, app_env, "acme", "secret", "alice", gh) is None
+    assert gh.paths() == [("POST", "/token")]  # nothing else was asked of GitHub
 
 
 def test_public_repository_with_the_app_installed_needs_no_token(app_env):
     gh = FakeGitHub(private=False)
-    assert github_app.private_repo_token(gh, app_env, "acme", "public", "alice") is None
+    assert github_app.private_repo_token(gh, app_env, "acme", "public", "alice", gh) is None
     assert gh.revoked()
     assert not any(p.endswith("/permission") for _, p in gh.paths())
 
@@ -157,21 +135,21 @@ def test_public_repository_with_the_app_installed_needs_no_token(app_env):
 def test_user_without_access_on_github_is_refused(app_env, permission):
     gh = FakeGitHub(permission=permission)
     with pytest.raises(github_app.RepoAccessDeniedError):
-        github_app.private_repo_token(gh, app_env, "acme", "secret", "mallory")
+        github_app.private_repo_token(gh, app_env, "acme", "secret", "mallory", gh)
     assert gh.revoked()  # the token that was created for the check is not left valid
 
 
 def test_github_errors_are_not_mistaken_for_access(app_env):
     gh = FakeGitHub(fail="/permission")
     with pytest.raises(github_app.GitHubAppError):
-        github_app.private_repo_token(gh, app_env, "acme", "secret", "alice")
+        github_app.private_repo_token(gh, app_env, "acme", "secret", "alice", gh)
     assert gh.revoked()
 
 
 def test_a_bad_login_never_reaches_github(app_env):
     gh = FakeGitHub()
     with pytest.raises(github_app.RepoAccessDeniedError):
-        github_app.private_repo_token(gh, app_env, "acme", "secret", "dev-a/../x")
+        github_app.private_repo_token(gh, app_env, "acme", "secret", "dev-a/../x", gh)
     assert gh.calls == []
 
 
@@ -195,6 +173,7 @@ def _submit(client, env, url=REPO):
 def test_private_scan_hands_the_token_to_the_fetcher_only(client, env, app_env, monkeypatch):
     gh = FakeGitHub()
     monkeypatch.setattr(github_app, "client", lambda: gh)
+    monkeypatch.setattr(github_app, "broker_client", lambda: gh)
     _login(client)
     res = _submit(client, env)
     assert res.status_code == 303
@@ -211,7 +190,9 @@ def test_private_scan_hands_the_token_to_the_fetcher_only(client, env, app_env, 
 
 
 def test_private_scan_refused_when_the_user_cannot_read_it(client, env, app_env, monkeypatch):
-    monkeypatch.setattr(github_app, "client", lambda: FakeGitHub(permission="none"))
+    gh = FakeGitHub(permission="none")
+    monkeypatch.setattr(github_app, "client", lambda: gh)
+    monkeypatch.setattr(github_app, "broker_client", lambda: gh)
     _login(client)
     res = _submit(client, env)
     assert res.status_code == 404 and "cannot read it" in res.text
@@ -219,7 +200,9 @@ def test_private_scan_refused_when_the_user_cannot_read_it(client, env, app_env,
 
 
 def test_github_down_is_a_temporary_refusal(client, env, app_env, monkeypatch):
-    monkeypatch.setattr(github_app, "client", lambda: FakeGitHub(fail="/installation"))
+    gh = FakeGitHub(fail="/token")
+    monkeypatch.setattr(github_app, "client", lambda: gh)
+    monkeypatch.setattr(github_app, "broker_client", lambda: gh)
     _login(client)
     res = _submit(client, env)
     assert res.status_code == 503 and res.headers["retry-after"] == "60"
@@ -231,6 +214,7 @@ def test_other_hosts_never_ask_github(client, env, app_env, monkeypatch):
         raise AssertionError("GitHub must not be asked")
 
     monkeypatch.setattr(github_app, "client", boom)
+    monkeypatch.setattr(github_app, "broker_client", boom)
     _login(client)
     assert _submit(client, env, "https://gitlab.com/acme/secret").status_code == 303
     assert "token" not in json.loads(env.lpop(web.QUEUE))
@@ -262,3 +246,39 @@ def test_expired_tokens_are_dropped_without_calling_github(env, monkeypatch):
     env.hset("analysis:cccc:gh", "issued", str(int(time.time()) - 4000))
     assert github_app.revoke_used(env, gh) == 1
     assert gh.calls == [] and env.zrange(github_app.ISSUED_INDEX, 0, -1) == []
+
+
+# --- the broker's answers ---------------------------------------------------------------------
+
+
+class _Broker:
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+
+    def request(self, method, url, *, headers, data=None):
+        return self.status, self.body
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (404, b'{"error": "not_found"}'),  # a wrong address is not "not installed"
+        (404, b"<html>"),
+        (503, b'{"error": "disabled"}'),
+        (429, b'{"error": "rate_limited"}'),
+        (403, b'{"error": "owner_not_allowed"}'),
+        (200, b'{"token": "not-a-token"}'),
+        (200, b"[]"),
+        (200, b""),
+    ],
+)
+def test_only_the_brokers_not_installed_answer_means_anonymous(app_env, status, body):
+    with pytest.raises(github_app.GitHubAppError):
+        github_app.mint_token(_Broker(status, body), app_env, "acme", "secret")
+
+
+def test_not_installed_and_a_good_token(app_env):
+    broker = _Broker(404, b'{"error": "not_installed"}')
+    assert github_app.mint_token(broker, app_env, "acme", "secret") is None
+    good = _Broker(200, json.dumps({"token": TOKEN}).encode())
+    assert github_app.mint_token(good, app_env, "acme", "secret") == TOKEN

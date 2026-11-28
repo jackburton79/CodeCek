@@ -24,12 +24,13 @@ jobs:
       - run: pip install -r api/requirements-dev.txt
       - run: ruff check .
       - run: pytest
-      - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app egress-proxy/egress_proxy
+      - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app egress-proxy/egress_proxy token-broker/broker_app
       # Audited separately: each service has its own image and its own dependency set.
       - run: pip-audit -r api/requirements.txt
       # worker: audited on the installed packages of its image (see the images job), because
       # semgrep's own pins are overridden in the Dockerfile.
       - run: pip-audit -r fetcher/requirements.txt
+      - run: pip-audit -r token-broker/requirements.txt
 
   secrets:
     runs-on: ubuntu-latest
@@ -127,7 +128,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [api, worker, fetcher, egress-proxy]
+        service: [api, worker, fetcher, egress-proxy, token-broker]
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
@@ -161,6 +162,35 @@ jobs:
               print(raw.split(b"\r\n")[0].decode(), "->", got)
               assert code in got, got
           PY
+      # SEC-016: the image starts as its own user with the production constraints, issues nothing
+      # without an App, and refuses malformed requests before anything is sent to GitHub.
+      - name: Smoke test the token broker
+        if: matrix.service == 'token-broker'
+        run: |
+          set -eu
+          docker run -d --name broker --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true --tmpfs /tmp:size=64m,mode=1777 \
+            codecheck-token-broker:ci
+          sleep 3
+          [ "$(docker exec broker id -u)" = 10005 ]
+          docker exec -i broker python - <<'PY'
+          import http.client
+          import json
+
+          def call(method, path, body=None):
+              c = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+              c.request(method, path, body, {"Content-Type": "application/json"})
+              r = c.getresponse()
+              return r.status, r.read().decode()
+
+          assert call("GET", "/health")[0] == 200
+          assert call("POST", "/token", json.dumps({"owner": "a", "repo": "b"}))[0] == 503
+          assert call("POST", "/token", json.dumps({"owner": "a/b", "repo": "c"}))[0] == 400
+          assert call("GET", "/token")[0] == 404
+          PY
+      - name: Show the broker log
+        if: matrix.service == 'token-broker' && always()
+        run: docker logs broker || true
       - name: Show the proxy log
         if: matrix.service == 'egress-proxy' && always()
         run: docker logs egress || true
