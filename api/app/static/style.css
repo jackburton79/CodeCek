@@ -252,3 +252,21 @@ details.group summary { cursor: pointer; display: flex; flex-wrap: wrap; align-i
 details.group summary .gname { font-weight: 600; overflow-wrap: anywhere; }
 details.group summary .push { margin-left: auto; font-size: .85rem; }
 details.group .more { padding: .6rem 1.25rem; }
+
+/* Ignored issues */
+.finding.ignored { background: var(--surface-2); }
+.finding.ignored .msg { color: var(--muted); text-decoration: line-through; }
+.finding .tags a { margin-left: auto; }
+.finding .ign { display: flex; flex-wrap: wrap; gap: .4rem .75rem; align-items: center; margin-top: .5rem; font-size: .85rem; }
+.finding .ign form { margin-left: auto; }
+.ignrule { grid-template-columns: minmax(0, 1fr) auto; }
+.ignore-target { display: grid; gap: .35rem; max-width: 46rem; }
+form.ignore-form { display: grid; gap: 1.25rem; max-width: 46rem; }
+form.ignore-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: .25rem; }
+form.ignore-form legend { font-weight: 600; padding: 0; margin-bottom: .35rem; }
+form.ignore-form label.block { display: grid; gap: .3rem; font-weight: 600; }
+form.ignore-form label.block .muted { font-weight: 400; }
+form.ignore-form textarea, form.ignore-form input[type=date] { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; width: 100%; }
+form.ignore-form label.narrow { max-width: 16rem; }
+form.ignore-form .note { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .9rem; color: var(--fg-2); font-size: .9rem; }
+form.ignore-form .actions { display: flex; gap: 1rem; align-items: center; }

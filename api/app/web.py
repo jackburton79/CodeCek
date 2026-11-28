@@ -6,6 +6,7 @@ import logging
 import math
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, NamedTuple
@@ -27,6 +28,7 @@ from app import (
     history,
     membership,
     store,
+    suppressions,
 )
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
@@ -309,6 +311,23 @@ def create_analysis(
     return RedirectResponse(f"/analyses/{job_id}", status_code=303)
 
 
+NOTICES = {
+    "ignored": "Saved. It applies to this scan and the ones after it; earlier scans are unchanged.",
+    "reactivated": "Reactivated. It counts again in this scan and in the ones after it.",
+}
+
+
+def _float(value: str | None) -> float:
+    try:
+        return float(value) if value else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _flag(value: str | None) -> bool:
+    return value == "1"
+
+
 def _int(value: str | None, default: int) -> int:
     try:
         return int(value) if value is not None else default
@@ -349,6 +368,8 @@ def analysis_detail(
     tool: str | None = None,
     rule: str | None = None,
     group: str | None = None,
+    ignored: str | None = None,
+    notice: str | None = None,
     page: str | None = None,
     per_page: str | None = None,
     sess: dict[str, str] = Depends(current_session),
@@ -358,7 +379,14 @@ def analysis_detail(
     size = _int(per_page, DEFAULT_PAGE_SIZE)
     if size not in PAGE_SIZES:
         size = DEFAULT_PAGE_SIZE
-    findings = history.load_findings(r, str(job_id))
+    stored = history.load_findings(r, str(job_id))
+    # What the owner chose to ignore applies from the scan it was made from onwards
+    # (suppressions.py); the stored findings are never changed.
+    started = int(_float(data.get("created")))
+    rules = suppressions.for_scan(data["project"], started) if stored else []
+    live, pairs = suppressions.split([{**f, "idx": i} for i, f in enumerate(stored)], rules)
+    muted = [{**f, "ign": s} for f, s in pairs]
+    findings = live + muted if _flag(ignored) else live
     offered = findings_view.options(findings)
     flt = findings_view.Filters.parse(
         severity=severity,
@@ -367,6 +395,7 @@ def analysis_detail(
         tool=tool,
         rule=rule,
         group=group,
+        ignored=ignored,
         known_tools=set(offered["tools"]),
     )
     filtered = findings_view.apply(findings, flt)
@@ -375,13 +404,13 @@ def analysis_detail(
     def url(change: dict[str, str | None] | None = None, number: int = 1) -> str:
         return _results_url(jid, flt.replace(**(change or {})).query(), size, number)
 
+    can_manage = data.get("role") == "owner" and data.get("status") == "completed"
     groups = findings_view.group(filtered, flt.group) if flt.group else []
     for g in groups:
-        g.url = url(
-            {"path": g.key, "group": None}
-            if flt.group == "file"
-            else {"rule": g.key, "group": None}
-        )
+        target = {"path": g.key} if flt.group == "file" else {"rule": g.key}
+        g.url = url({**target, "group": None})
+        if can_manage:
+            g.ignore_url = f"/analyses/{job_id}/ignore?{urlencode(target)}"
     findings_view.open_groups(groups)
     items = groups if flt.group else filtered
     total = len(items)
@@ -389,6 +418,9 @@ def analysis_detail(
     current = min(max(_int(page, 1), 1), pages)
     first = (current - 1) * size
     shown = items[first : first + size]
+    counted = Counter(f["severity"] for f in live)
+    if muted:  # the totals count what is not ignored
+        data = {**data, **{f"findings_{s}": counted.get(s, 0) for s in SEVERITIES}}
     return templates.TemplateResponse(
         request,
         "analysis.html",
@@ -406,8 +438,12 @@ def analysis_detail(
             },
             "tool_options": [(t, catalog.label(t)) for t in offered["tools"]],
             "rule_options": offered["rules"],
-            "issue_total": len(filtered),
-            "file_total": len({f["file"] for f in filtered}),
+            "issue_total": sum(1 for f in filtered if not f.get("ign")),
+            "file_total": len({f["file"] for f in filtered if not f.get("ign")}),
+            "ignored_total": len(muted),
+            "ignored_rules": [(s, suppressions.describe(s)) for s in rules],
+            "manage": {"job": jid, "csrf": sess["csrf"]} if can_manage else None,
+            "notice": NOTICES.get(notice or ""),
             "unit": "Groups" if flt.group else "Rows",
             "languages": _pairs(data.get("languages")),
             "unsupported": _pairs(data.get("unsupported")),

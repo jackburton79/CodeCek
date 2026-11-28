@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Ignore · CodeCek{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="back" href="/analyses/{{ job_id }}">&larr; Back to the scan</a>
+    <h1>Ignore {{ 'an issue' if target.kind == 'finding' else 'issues' }}</h1>
+    <div class="meta"><span>{{ data.repo_url | replace("https://", "") }}</span></div>
+  </div>
+</div>
+
+{% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+
+<section class="card pad ignore-target" aria-label="What this is about">
+  {% if target.kind == "finding" %}
+  <div><span class="badge {{ first.severity }}">{{ first.severity }}</span> <span class="mono">{{ first.rule }}</span></div>
+  <div class="msg">{{ first.message }}</div>
+  <div class="mono small muted">{{ first.file }}:{{ first.line }}</div>
+  {% elif target.kind == "file" %}
+  <div>All {{ count }} issue{{ 's' if count != 1 }} in <span class="mono">{{ target.path }}</span></div>
+  {% else %}
+  <div>All {{ count }} issue{{ 's' if count != 1 }} of the rule <span class="mono">{{ target.rule }}</span>, in every file</div>
+  {% endif %}
+</section>
+
+<form class="card pad ignore-form" method="post" action="/analyses/{{ job_id }}/ignore">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  {% if target.seq %}<input type="hidden" name="seq" value="{{ target.seq }}">{% endif %}
+  {% if target.path %}<input type="hidden" name="path" value="{{ target.path }}">{% endif %}
+  {% if target.rule %}<input type="hidden" name="rule" value="{{ target.rule }}">{% endif %}
+
+  <fieldset>
+    <legend>What to ignore</legend>
+    {% for scope, text, n in scopes %}
+    <label class="check"><input type="radio" name="scope" value="{{ scope }}"{{ ' checked' if values.scope == scope or (scopes | length == 1) }}> <span>{{ text }} <span class="muted small">({{ n }} in this scan)</span></span></label>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset>
+    <legend>Why</legend>
+    <label class="check"><input type="radio" name="status" value="false_positive"{{ ' checked' if values.status != 'accepted_risk' }}> <span>False positive <span class="muted small">&mdash; the tool is wrong: this is not a problem</span></span></label>
+    {% if not secret %}
+    <label class="check"><input type="radio" name="status" value="accepted_risk"{{ ' checked' if values.status == 'accepted_risk' }}> <span>Accepted risk <span class="muted small">&mdash; it is a real problem and we accept it for now</span></span></label>
+    {% endif %}
+  </fieldset>
+
+  <label class="block">Reason (required)
+    <textarea name="reason" rows="4" maxlength="{{ max_reason }}" required>{{ values.reason }}</textarea>
+    <span class="muted small">At most {{ max_reason }} characters. Everyone who can see this project will read it: no secrets or personal data.</span>
+  </label>
+
+  <label class="block narrow">Review by (optional)
+    <input type="date" name="expires" value="{{ values.expires }}">
+    <span class="muted small">After this day the issue counts again in new scans.</span>
+  </label>
+
+  <p class="note">Applies to this scan and to the ones after it. Earlier scans are not changed.{% if secret %} Committed secrets can only be marked as false positives: a real one has to be revoked.{% endif %}</p>
+
+  <div class="actions">
+    <button type="submit">Ignore</button>
+    <a href="/analyses/{{ job_id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -51,14 +51,27 @@
 </svg>
 {%- endmacro %}
 
-{% macro finding_row(f, extra_class="", link=none, show_file=true) -%}
-<div class="row finding {{ extra_class }}">
+{% macro finding_row(f, extra_class="", link=none, show_file=true, manage=none) -%}
+<div class="row finding {{ extra_class }}{{ ' ignored' if f.ign }}">
   <span class="badge {{ f.severity }}">{{ f.severity }}</span>
   <div>
     {% set where = (f.file ~ ":" ~ f.line) if show_file else ("line " ~ f.line) %}
     <div class="loc">{% if link %}<a href="{{ link }}" rel="noopener noreferrer" target="_blank">{{ where }}</a>{% else %}{{ where }}{% endif %}</div>
     <div class="msg">{{ f.message }}</div>
-    <div class="tags"><span class="mono">{{ f.rule }}</span>{% if f.cwe %}<span class="tagbox">{{ f.cwe }}</span>{% endif %}{% if f.category %}<span>{{ f.category }}</span>{% endif %}</div>
+    <div class="tags"><span class="mono">{{ f.rule }}</span>{% if f.cwe %}<span class="tagbox">{{ f.cwe }}</span>{% endif %}{% if f.category %}<span>{{ f.category }}</span>{% endif %}{% if manage and not f.ign %}<a href="/analyses/{{ manage.job }}/ignore?seq={{ f.idx }}">Ignore&hellip;</a>{% endif %}</div>
+    {% if f.ign %}
+    <div class="ign">
+      <span class="tagbox ok">{{ f.ign.status | status_label }}</span>
+      <span class="reason">&ldquo;{{ f.ign.reason }}&rdquo;</span>
+      <span class="muted small">{{ f.ign.created_by }} &middot; {{ f.ign.created | utc }}{% if f.ign.expires %} &middot; review by {{ f.ign.expires | day }}{% endif %}</span>
+      {% if manage %}
+      <form method="post" action="/analyses/{{ manage.job }}/ignored/{{ f.ign.id }}/reactivate">
+        <input type="hidden" name="csrf_token" value="{{ manage.csrf }}">
+        <button class="secondary" type="submit">Reactivate</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
 </div>
 {%- endmacro %}

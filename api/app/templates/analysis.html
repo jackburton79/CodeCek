@@ -56,10 +56,12 @@
   <p class="alert error" role="alert">No file is in a language covered by the current rules (Python, JavaScript/TypeScript, C/C++, private keys). Zero issues here does not mean the code is safe.</p>
   {% endif %}
 
+  {% if notice %}<p class="alert ok" role="status">{{ notice }}</p>{% endif %}
+
   <section class="grid" aria-label="Issues by severity">
     <div class="card stat donut">
       {{ donut(data.findings_high, data.findings_medium, data.findings_low) }}
-      <div><div class="label">Total issues</div><div class="hint">select a severity to filter</div></div>
+      <div><div class="label">Total issues</div><div class="hint">{% if ignored_total %}{{ ignored_total }} ignored, not counted{% else %}select a severity to filter{% endif %}</div></div>
     </div>
     {% for sev, hint in (("high", "fix before release"), ("medium", "review"), ("low", "hygiene")) %}
     <a class="card stat sev{{ ' current' if severity == sev }}" href="{{ filter_urls[sev] }}"{% if severity == sev %} aria-current="true"{% endif %}>
@@ -107,6 +109,7 @@
           {% for value in rule_options %}<option value="{{ value }}"{{ ' selected' if flt.rule == value }}>{{ value }}</option>{% endfor %}
         </select>
       </label>
+      {% if ignored_total %}<label class="check"><input type="checkbox" name="ignored" value="1"{{ ' checked' if flt.ignored }}> Show ignored ({{ ignored_total }})</label>{% endif %}
       <button type="submit">Apply filters</button>
       {% if flt.narrowed %}<a href="{{ clear_url }}">Clear</a>{% endif %}
     </form>
@@ -130,7 +133,7 @@
 
     {% if findings %}
     <div class="card">
-      {% for f in findings %}{{ finding_row(f, link=source_url(data, f)) }}{% endfor %}
+      {% for f in findings %}{{ finding_row(f, link=source_url(data, f), manage=manage) }}{% endfor %}
     </div>
     {% elif groups %}
     {% for g in groups %}
@@ -139,9 +142,11 @@
         <span class="mono gname">{{ g.key }}</span>
         {% for sev in ("high", "medium", "low") %}{% if g.counts[sev] %}<span class="badge {{ sev }}">{{ g.counts[sev] }} {{ sev }}</span>{% endif %}{% endfor %}
         <span class="chip">{{ g.total }} issue{{ 's' if g.total != 1 }}</span>
+        {% if g.ignored %}<span class="chip ok">{{ g.ignored }} ignored</span>{% endif %}
         <a class="push" href="{{ g.url }}">All issues {{ 'in this file' if group == 'file' else 'of this rule' }}</a>
+        {% if g.ignore_url %}<a href="{{ g.ignore_url }}">Ignore all&hellip;</a>{% endif %}
       </summary>
-      {% for f in g.rows %}{{ finding_row(f, link=source_url(data, f), show_file=(group != 'file')) }}{% endfor %}
+      {% for f in g.rows %}{{ finding_row(f, link=source_url(data, f), show_file=(group != 'file'), manage=manage) }}{% endfor %}
       {% if g.hidden %}<div class="more muted small">{{ g.hidden }} more not shown. <a href="{{ g.url }}">Show all</a></div>{% endif %}
     </details>
     {% endfor %}
@@ -173,6 +178,28 @@
     <div class="card empty">No issues found with this filter.</div>
     {% endif %}
   </section>
+
+  {% if ignored_rules %}
+  <section class="card" aria-label="Ignored in this project">
+    <div class="section-head pad"><h2>Ignored in this project ({{ ignored_rules | length }})</h2></div>
+    {% for s, text in ignored_rules %}
+    <div class="row ignrule">
+      <div>
+        <span class="mono">{{ text }}</span>
+        <div class="muted small">{{ s.status | status_label }} &middot; {{ s.created_by }} &middot; {{ s.created | utc }}{% if s.expires %} &middot; review by {{ s.expires | day }}{% endif %}</div>
+        <div class="small">&ldquo;{{ s.reason }}&rdquo;</div>
+      </div>
+      {% if manage %}
+      <form method="post" action="/analyses/{{ job_id }}/ignored/{{ s.id }}/reactivate">
+        <input type="hidden" name="csrf_token" value="{{ manage.csrf }}">
+        <button class="secondary" type="submit">Reactivate</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  <p class="muted small">What is ignored applies to this scan and the ones after it; earlier scans are not changed.</p>
+  {% endif %}
 {% endif %}
 
 {% if data.status in ("completed", "failed") and data.role == "owner" %}
