@@ -11,7 +11,7 @@
     "maxAcceptDays": 90,
     "criticalAcceptable": false
   },
-  "nextId": 27,
+  "nextId": 28,
   "runs": [
     {
       "id": "R1",
@@ -107,6 +107,33 @@
         {
           "name": "pytest",
           "version": "locale"
+        }
+      ],
+      "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
+      "gate": "failed"
+    },
+    {
+      "id": "R6",
+      "date": "2026-11-28",
+      "commit": "c69680a",
+      "type": "audit (delta since R5, con strumenti disponibili)",
+      "coverage": "Reduced",
+      "tools": [
+        {
+          "name": "ruff (regole S e B, equivalente di bandit)",
+          "version": "0.16.9"
+        },
+        {
+          "name": "grep (segreti, albero e storia git)",
+          "version": "locale"
+        },
+        {
+          "name": "docker compose config (controllo hardening)",
+          "version": "locale"
+        },
+        {
+          "name": "mypy",
+          "version": "2.3.1 (non eseguito)"
         }
       ],
       "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
@@ -439,8 +466,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -574,8 +601,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -635,8 +662,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -812,8 +839,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -907,8 +934,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1002,8 +1029,8 @@
         "date": "2026-11-27"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1057,8 +1084,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": "La chiave privata della App era montata nel container API (esposto a internet) e l'API stessa firmava i JWT: chi comprometteva l'API poteva usare la chiave per creare token su qualunque installazione.",
       "fixNote": "Nuovo servizio token-broker (rete internal condivisa solo con l'API, nessuna porta pubblicata, utente 10005) che solo lui monta la chiave e ha GITHUB_APP_ID: emette token di sola lettura per un solo repository, rivalida owner/repo, allowlist opzionale (GITHUB_APP_ALLOWED_OWNERS), 60 token/min, mai chiave o JWT nelle risposte. L'API non ha più chiave, id App, PyJWT né cryptography e fa solo il controllo collaboratore e la revoca. Test: token-broker/tests/test_broker.py (22) e api/tests/test_github_app.py (test_the_api_holds_no_app_key); smoke test del container in CI. Limite residuo: un'API compromessa può chiedere token al broker per i repository con l'App installata finché dura la compromissione; non può più esfiltrare né usare offline la chiave. Non verificato: flusso reale con GitHub e container in esecuzione.",
@@ -1110,8 +1137,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1155,8 +1182,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1200,8 +1227,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1255,8 +1282,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1300,8 +1327,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": "tarfile legge per intero in memoria gli header GNU longname/PAX e la dimensione che dichiarano non è limitata; il limite di 25 MiB era sul file compresso, quindi un archivio piccolo poteva far allocare gigabyte al fetcher (limite 512 MB).",
       "fixNote": "extract() esegue l'estrazione in un processo figlio (fetcher_app.unpack) con RLIMIT_AS di 320 MiB e limite di tempo di 330 s: l'allocazione fallisce con MemoryError nel figlio, che esce con codice 2 e un motivo breve; il fetcher (29 MiB nella prova) non è toccato. Provato con l'archivio di 600 MiB dichiarati: picco del figlio 290 MiB. Test in fetcher/tests/test_archive.py (archivio ostile, uscita del figlio, motivo del rifiuto). Non provato: il container reale con il suo limite di memoria; il test del fetcher che richiede redis gira solo in CI.",
@@ -1345,20 +1372,20 @@
       "impact": "Un utente invitato può occupare la coda e l'unico worker (come in SEC-010, verificato per il percorso web) e rendere il servizio lento o 503 per gli altri.",
       "fix": "Contare attive e upload per utente che ha creato il token (created_by) o per progetto, oltre che per token; limitare i token attivi per utente e il numero di progetti con token; includere le scansioni CI nel budget orario dell'owner.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R5",
         "commit": "3b58d30",
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
-      "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "rootCause": "Le scansioni da CI risultavano avviate da 'ci-<id token>' e i limiti (scansioni in corso, upload orari) erano per token: più token e più progetti moltiplicavano le quote di un solo utente.",
+      "fixNote": "Il proprietario di una scansione da CI è l'utente che ha creato il token (uploads.owner_key), quindi condivide con il web il limite di 2 scansioni in corso; budget orario per utente (30 upload/h su tutti i token) oltre al limite per token (20/h); tetto di 10 token attivi per utente in tutti i progetti. Test in api/tests/test_ci_uploads.py (girano in CI). Mergiato in #68.",
+      "fixCommit": "cc3bb7a",
       "verification": null,
       "secret": null,
       "falsePositive": null,
@@ -1398,20 +1425,20 @@
       "impact": "Un utente invitato può riempire il disco dell'host con upload interrotti: il database SQLite e gli altri volumi smettono di scrivere, e il servizio si ferma per tutti.",
       "fix": "Gestire ClientDisconnect (e ogni eccezione) con un finally che elimina il temporaneo; tetto alla dimensione totale della cartella uploads (rifiuto 503 oltre soglia) e controllo dello spazio libero; timeout totale e velocità minima per il body; abbreviare ORPHAN_SECONDS per i .tmp.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R5",
         "commit": "3b58d30",
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
-      "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "rootCause": "upload() cancellava il temporaneo solo per alcuni errori (non per ClientDisconnect o annullamento), non c'era un tempo massimo per il body né un tetto allo spazio della cartella uploads.",
+      "fixNote": "_store() elimina il temporaneo in ogni caso (finally), asyncio.timeout di 600 s (408), has_room() rifiuta con 503 oltre 1 GiB nella cartella o con meno di 2 GiB liberi, i .tmp orfani sono tolti dopo 15 minuti. Test in api/tests/test_ci_uploads.py (girano in CI); la logica di _store è stata provata in isolamento. Mergiato in #69. Non provato su un host reale.",
+      "fixCommit": "200fd75",
       "verification": null,
       "secret": null,
       "falsePositive": null,
@@ -1451,8 +1478,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1496,8 +1523,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1541,8 +1568,53 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R5",
-        "commit": "3b58d30"
+        "run": "R6",
+        "commit": "c69680a"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-027",
+      "title": "I token di upload della CI restano validi quando chi li ha creati viene bloccato o lascia il progetto",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "owasp": "A01:2025",
+      "cwe": "CWE-613",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/uploads.py",
+          "line": 140,
+          "symbol": "authenticate",
+          "fingerprint": "d05dc03f6855f469",
+          "fpInput": "CWE-613|api/app/uploads.py|authenticate|SELECT id, project, name, created_by FROM upload_tokens",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "authenticate() accetta un token se l'hash c'è e non è revocato, senza controllare che l'account che lo ha creato (created_by) sia ancora attivo né che sia ancora membro del progetto. Bloccare un account (manage block, pagina admin) chiude le sessioni ma non tocca i suoi token; lo stesso vale per la rimozione dal progetto o l'uscita (leave). Dopo la correzione di SEC-022 le scansioni di quel token contano pure contro i limiti dell'account bloccato. Verificato leggendo uploads.py, ci.py, projects.py e db.py: nessun codice revoca i token in questi casi.",
+      "impact": "Un account bloccato per abuso, o un ex membro, può continuare a far partire scansioni (con le sue quote) finché un owner non revoca i token a mano; chi non sa che esistono non lo fa.",
+      "fix": "In authenticate() rifiutare se l'account creatore è bloccato o non è più membro (con ruolo almeno scanner) del progetto; oppure revocare i suoi token in blocco quando viene bloccato, rimosso o esce. Mostrare agli owner chi ha creato ogni token.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R6",
+        "commit": "c69680a",
+        "date": "2026-11-28"
+      },
+      "lastSeen": {
+        "run": "R6",
+        "commit": "c69680a"
       },
       "rootCause": null,
       "fixNote": null,
