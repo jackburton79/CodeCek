@@ -9,6 +9,7 @@ a refused request costs nothing), then the body is streamed to a temporary file 
 size limit and renamed into place only once complete, and only then is the job queued.
 """
 
+import asyncio
 import json
 import os
 import re
@@ -56,16 +57,14 @@ def _check(r: redis.Redis, pid: str, authorization: str, commit: str, branch: st
     owner = uploads.owner_key(token)
     if _active_jobs(r, owner) >= MAX_ACTIVE_PER_USER:
         return None, _error(429, "scans from this token are already running", 60)
-    if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
+    if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL or not uploads.has_room():
         return None, _error(503, "the service is busy, try again in a few minutes", 120)
     if not allow(r, f"rl:upload:{token.id}", uploads.UPLOADS_PER_HOUR, 3600):
         return None, _error(429, f"limit of {uploads.UPLOADS_PER_HOUR} uploads per hour", 600)
     return token, None
 
 
-def _queue(
-    r: redis.Redis, token: uploads.Token, job_id: str, commit: str, branch: str
-) -> None:
+def _queue(r: redis.Redis, token: uploads.Token, job_id: str, commit: str, branch: str) -> None:
     project = membership.get_by_id(token.project)
     # Revoked, or the project deleted, while the archive was arriving.
     if project is None or not uploads.is_active(token.id):
@@ -97,6 +96,35 @@ def _queue(
     )  # fmt: skip
 
 
+async def _store(request: Request, temp, final) -> int:
+    """Stream the body into `temp` and move it to `final` once complete. Returns its size.
+
+    Whatever goes wrong (too big, not gzip, too slow, the sender gone, the task cancelled), the
+    temporary file does not stay behind (SEC-023).
+    """
+    size = 0
+    done = False
+    try:
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "wb") as out:
+            async with asyncio.timeout(uploads.UPLOAD_SECONDS):
+                async for chunk in request.stream():
+                    if size == 0 and chunk and not chunk.startswith(_GZIP[: len(chunk)]):
+                        raise ValueError("not gzip")
+                    size += len(chunk)
+                    if size > uploads.MAX_UPLOAD_BYTES:
+                        raise OverflowError
+                    out.write(chunk)
+        if size < len(_GZIP):
+            raise ValueError("empty")
+        os.replace(temp, final)
+        done = True
+        return size
+    finally:
+        if not done:
+            temp.unlink(missing_ok=True)
+
+
 @router.post("/api/projects/{pid}/uploads")
 async def upload(pid: str, request: Request, r: redis.Redis = Depends(get_redis)) -> JSONResponse:
     commit = request.headers.get("x-commit", "").strip().lower()
@@ -109,29 +137,14 @@ async def upload(pid: str, request: Request, r: redis.Redis = Depends(get_redis)
     job_id = str(uuid.uuid4())
     final = uploads.archive_path(job_id)
     temp = final.with_name(f".tmp-{job_id}")
-    size = 0
     try:
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-        with os.fdopen(fd, "wb") as out:
-            async for chunk in request.stream():
-                if size == 0 and chunk and not chunk.startswith(_GZIP[: len(chunk)]):
-                    raise ValueError("not gzip")
-                size += len(chunk)
-                if size > uploads.MAX_UPLOAD_BYTES:
-                    raise OverflowError
-                out.write(chunk)
-        if size < len(_GZIP):
-            raise ValueError("empty")
-        os.replace(temp, final)
+        await _store(request, temp, final)
     except OverflowError:
-        temp.unlink(missing_ok=True)
         return _error(413, f"archive larger than {uploads.MAX_UPLOAD_BYTES // 2**20} MiB")
     except ValueError:
-        temp.unlink(missing_ok=True)
         return _error(400, "expected a .tar.gz archive (git archive --format=tar.gz HEAD)")
-    except OSError:
-        temp.unlink(missing_ok=True)
-        raise
+    except TimeoutError:
+        return _error(408, f"the archive did not arrive within {uploads.UPLOAD_SECONDS} seconds")
     try:
         await run_in_threadpool(_queue, r, token, job_id, commit, branch)
     except LookupError:

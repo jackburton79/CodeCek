@@ -209,3 +209,79 @@ def test_tokens_go_with_their_project(env, ci):
         conn.commit()
     assert membership.get_by_id(PID) is None
     assert _upload(token).status_code == 401
+
+
+class _FakeRequest:
+    """A request whose body arrives as `chunks`, then fails or stalls as the test says."""
+
+    def __init__(self, chunks, then=None):
+        self.chunks, self.then = chunks, then
+
+    async def stream(self):
+        for chunk in self.chunks:
+            yield chunk
+        if self.then is not None:
+            await self.then()
+
+
+def _store(tmp_path, request):
+    import asyncio
+
+    from app import ci
+
+    temp, final = tmp_path / ".tmp-x", tmp_path / "x.tar.gz"
+    try:
+        asyncio.run(ci._store(request, temp, final))
+    finally:
+        assert not temp.exists()  # SEC-023: never left behind, whatever happened
+    return final
+
+
+def test_a_sender_that_disconnects_leaves_no_file(tmp_path):
+    from starlette.requests import ClientDisconnect
+
+    async def gone():
+        raise ClientDisconnect
+
+    with pytest.raises(ClientDisconnect):
+        _store(tmp_path, _FakeRequest([b"\x1f\x8b" + b"a" * 1000], gone))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_stalled_sender_times_out_and_leaves_no_file(tmp_path, monkeypatch):
+    import asyncio
+
+    async def stall():
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(uploads, "UPLOAD_SECONDS", 0.05)
+    with pytest.raises(TimeoutError):
+        _store(tmp_path, _FakeRequest([b"\x1f\x8b" + b"a"], stall))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_complete_body_is_kept(tmp_path):
+    final = _store(tmp_path, _FakeRequest([b"\x1f\x8b", b"rest"]))
+    assert final.read_bytes() == b"\x1f\x8brest"
+
+
+def test_uploads_wait_when_the_folder_is_full(env, ci, monkeypatch):
+    _, token, folder = ci
+    monkeypatch.setattr(uploads, "MAX_DIR_BYTES", 10)
+    (folder / "something").write_bytes(b"x" * 100)
+    res = _upload(token)
+    assert res.status_code == 503 and not [p for p in folder.iterdir() if p.name.startswith(".")]
+
+
+def test_uploads_wait_when_the_disk_is_nearly_full(env, ci, monkeypatch):
+    _, token, _ = ci
+    monkeypatch.setattr(uploads, "MIN_FREE_BYTES", 2**62)
+    assert _upload(token).status_code == 503
+
+
+def test_cleaner_removes_stale_partial_uploads_sooner(env, ci):
+    _, _, folder = ci
+    (folder / ".tmp-abc").write_bytes(b"x")
+    assert uploads.clean(env) == 0 and (folder / ".tmp-abc").exists()  # a recent one may be live
+    uploads.clean(env, now=time.time() + uploads.TMP_ORPHAN_SECONDS + 1)
+    assert not (folder / ".tmp-abc").exists()
