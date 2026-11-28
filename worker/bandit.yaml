@@ -1,0 +1,3 @@
+# Bandit configuration used by the worker. A configuration inside the scanned repository is not read.
+# B101 (assert_used): asserts are how tests are written, so it would flag nearly every test file.
+skips: ["B101"]

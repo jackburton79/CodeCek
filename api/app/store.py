@@ -207,6 +207,7 @@ STAGE_LABELS = {
     "unpack": "Unpacking the archive sent by the CI",
     "semgrep": "Running Semgrep",
     "gitleaks": "Running gitleaks",
+    "bandit": "Running Bandit",
     "cppcheck": "Running cppcheck",
 }
 WAITING_LABELS = {
@@ -258,7 +259,7 @@ def progress(data: dict[str, str], now: float | None = None) -> dict[str, Any] |
         size, files = _seconds(data.get("bytes")), _seconds(data.get("files"))
         if size is not None:
             detail = f"{_size(size)} downloaded" + (f", {files} files" if files else "")
-    elif stage in ("semgrep", "cppcheck", "prepare") and data.get("files_supported"):
+    elif stage in ("semgrep", "bandit", "cppcheck", "prepare") and data.get("files_supported"):
         detail = f"{data['files_supported']} of {data.get('files_total', '?')} files covered"
     step = ""
     if data.get("stage_index") and data.get("stage_total"):

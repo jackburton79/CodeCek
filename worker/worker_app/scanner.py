@@ -248,6 +248,80 @@ def _drop_duplicate_secrets(findings: list[dict]) -> list[dict]:
     ]
 
 
+BANDIT_TIMEOUT_SECONDS = 300
+BANDIT_BIN = os.environ.get("BANDIT_BIN", "/venv/bin/bandit")
+# Our own configuration. Bandit only reads a configuration given with -c, and "# nosec" comments
+# are ignored (--ignore-nosec), so a repository cannot switch the scanner off for its own code.
+BANDIT_CONFIG = os.environ.get("BANDIT_CONFIG", "/srv/bandit.yaml")
+_BANDIT_SEVERITY = {"HIGH": "high", "MEDIUM": "medium", "LOW": "low"}
+
+
+def parse_bandit(output: str, root: Path) -> list[dict]:
+    """Normalize Bandit's JSON report. The "code" excerpt is never read: it may hold a secret."""
+    data = json.loads(output)
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+        raise ValueError("unexpected report")
+    findings = []
+    for item in data["results"]:
+        if not isinstance(item, dict):
+            continue
+        severity = _BANDIT_SEVERITY.get(str(item.get("issue_severity", "")).upper())
+        if severity is None:
+            continue
+        test_id = re.sub(r"[^A-Za-z0-9_.-]", "-", str(item.get("test_id", "")))[:50] or "unknown"
+        line = int(item.get("line_number") or 0)
+        line_range = item.get("line_range")
+        end = line
+        if isinstance(line_range, list) and line_range and isinstance(line_range[-1], int):
+            end = max(line, line_range[-1])
+        cwe = item.get("issue_cwe")
+        cwe_id = cwe.get("id") if isinstance(cwe, dict) else None
+        findings.append(
+            {
+                "rule": f"bandit.{test_id}",
+                "tool": "bandit:python",
+                "severity": severity,
+                "category": "security",
+                "cwe": f"CWE-{cwe_id}" if isinstance(cwe_id, int) and cwe_id > 0 else None,
+                "file": _clean_path(str(item.get("filename", "")), root),
+                "line": line,
+                "end_line": end,
+                "message": str(item.get("issue_text", ""))[:MAX_MESSAGE_CHARS],
+            }
+        )
+    return findings
+
+
+def run_bandit(root: Path, scratch: Path) -> list[dict]:
+    cmd = [
+        BANDIT_BIN,
+        "-r",
+        str(root),
+        "-c",
+        BANDIT_CONFIG,
+        "--ignore-nosec",
+        "-f",
+        "json",
+        "-q",
+        "--exit-zero",
+    ]
+    env = {
+        "PATH": "/venv/bin:/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(scratch),
+        "TMPDIR": str(scratch),
+    }
+    try:
+        returncode, stdout, _ = run_in_own_group(cmd, env, BANDIT_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise ScanError("scan timed out") from exc
+    if returncode != 0:
+        raise ScanError(f"exited with code {returncode}")
+    try:
+        return parse_bandit(stdout, root)
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        raise ScanError("unparseable bandit output") from exc
+
+
 CPPCHECK_TIMEOUT_SECONDS = 900
 CPPCHECK_BIN = "/usr/bin/cppcheck"
 _C_FAMILY = {"C", "C++", "C/C++"}
@@ -346,6 +420,8 @@ def scan(root: Path, on_stage: StageCallback | None = None, selection: object = 
         )
     if chosen.gitleaks:
         runners.append(("gitleaks", chosen.gitleaks, run_gitleaks))
+    if chosen.bandit:
+        runners.append(("bandit", chosen.bandit, run_bandit))
     if chosen.cppcheck:
         runners.append(("cppcheck", chosen.cppcheck, run_cppcheck))
     if not runners:

@@ -16,7 +16,8 @@ def test_api_and_worker_use_the_same_catalog_file():
 def test_ids_are_tool_and_pack_in_catalog_order():
     ids = catalog.all_ids()
     assert ids[0] == "semgrep:python" and "cppcheck:c-cpp" in ids
-    assert catalog.default_ids() == ids  # everything is on by default for now
+    # everything is on by default except Bandit, which overlaps with the Semgrep Python pack
+    assert catalog.default_ids() == [i for i in ids if i != "bandit:python"]
 
 
 def test_a_valid_selection_comes_back_in_catalog_order_without_duplicates():
@@ -50,11 +51,13 @@ def test_the_form_groups_mark_what_is_selected():
     groups = catalog.groups(["semgrep:python"])
     checked = {p["id"] for g in groups for p in g["packs"] if p["checked"]}
     assert checked == {"semgrep:python"}
-    assert {g["id"] for g in groups} == {"semgrep", "gitleaks", "cppcheck"}
+    assert {g["id"] for g in groups} == {"semgrep", "gitleaks", "bandit", "cppcheck"}
     assert all(g["summary"] and g["cost"] for g in groups)
     assert all(p["languages"] for g in groups for p in g["packs"])
     everything = catalog.groups()
-    assert all(p["checked"] for g in everything for p in g["packs"])
+    unchecked = {p["id"] for g in everything for p in g["packs"] if not p["checked"]}
+    assert unchecked == {"bandit:python"}  # optional: not selected unless asked for
+    assert all(p["checked"] for g in catalog.groups(catalog.all_ids()) for p in g["packs"])
 
 
 def test_labels_and_skipped_notes_are_readable():

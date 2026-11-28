@@ -239,9 +239,17 @@ def _scan_form(client, env, **fields):
 def test_the_form_offers_every_tool_with_its_languages_and_purpose(client, env):
     _login(client)
     page = client.get("/").text
-    for item in ("semgrep:python", "semgrep:secrets", "gitleaks:secrets", "cppcheck:c-cpp"):
+    for item in (
+        "semgrep:python",
+        "semgrep:secrets",
+        "gitleaks:secrets",
+        "bandit:python",
+        "cppcheck:c-cpp",
+    ):
         assert f'value="{item}"' in page
     assert "C, C++" in page and "Bugs, undefined behavior" in page
+    assert 'value="bandit:python" form="scanform">' in page  # offered, but not ticked by default
+    assert 'value="semgrep:python" form="scanform" checked>' in page
 
 
 def test_a_scan_uses_the_tools_chosen_in_the_form(client, env):

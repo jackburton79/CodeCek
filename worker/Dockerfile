@@ -11,7 +11,8 @@ RUN pip --python /venv/bin/python install -r requirements.txt
 # The opentelemetry-* packages must move together, so upgrade every installed one.
 RUN otel="$(/venv/bin/python -c "import importlib.metadata as m; print(' '.join(sorted({d.metadata['Name'] for d in m.distributions() if d.metadata['Name'].startswith('opentelemetry-')})))")" \
  && pip --python /venv/bin/python install --upgrade mcp==1.30.0 wcmatch==11.2 "opentelemetry-api>=1.45.2" $otel \
- && SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off /venv/bin/semgrep --version
+ && SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off /venv/bin/semgrep --version \
+ && /venv/bin/bandit --version
 
 # gitleaks: built from the release tag instead of using the published binary, which is built with
 # an old Go toolchain and old dependencies and fails the image scan (Go standard library, x/crypto,
@@ -43,5 +44,6 @@ WORKDIR /srv
 COPY worker_app ./worker_app
 COPY rules ./rules
 COPY gitleaks.toml /srv/gitleaks.toml
+COPY bandit.yaml /srv/bandit.yaml
 USER 10002:10002
 CMD ["python", "-m", "worker_app.main"]

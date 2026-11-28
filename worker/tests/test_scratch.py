@@ -245,6 +245,7 @@ def test_analyzers_get_the_private_directory_as_home_and_tmpdir(tmp_path, monkey
     monkeypatch.setattr(scanner, "run_in_own_group", fake)
     assert scanner.run_semgrep(tmp_path, tmp_path / "job") == []
     assert scanner.run_cppcheck(tmp_path, tmp_path / "job") == []
+    assert scanner.run_bandit(tmp_path, tmp_path / "job") == []
     for env in seen:
         assert env["HOME"] == env["TMPDIR"] == str(tmp_path / "job")
 
