@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, status_pill, finding_row %}
-{% block title %}Project · Codecek{% endblock %}
+{% block title %}Project · CodeCek{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -180,17 +180,17 @@
     </label>
     <button type="submit">Add member</button>
   </form>
-  <p class="muted small">Only people who have already signed in to Code Check can be added.</p>
+  <p class="muted small">Only people who have already signed in to CodeCek can be added.</p>
   {% endif %}
 </section>
 
 {% if is_owner %}
 <section class="stack" id="ci">
   <h2>Scans from CI</h2>
-  <p class="muted small">A CI pipeline (for example Forgejo Actions on Codeberg) can send the code to scan with <code>git archive</code>, so Code Check needs no access to the repository host. A token can only send scans to this project: it cannot read anything. The commit and branch it reports are not verified, and its scans are marked "from CI". See docs/ci-uploads.md.</p>
+  <p class="muted small">A CI pipeline (for example Forgejo Actions on Codeberg) can send the code to scan with <code>git archive</code>, so CodeCek needs no access to the repository host. A token can only send scans to this project: it cannot read anything. The commit and branch it reports are not verified, and its scans are marked "from CI". See docs/ci-uploads.md.</p>
   {% if new_token %}
   <div class="alert" role="status">
-    <p><strong>Copy this token now: it will not be shown again.</strong> Store it as the secret <code>CODECHECK_TOKEN</code> of the repository.</p>
+    <p><strong>Copy this token now: it will not be shown again.</strong> Store it as the secret <code>CODECEK_TOKEN</code> of the repository.</p>
     <p><code class="token">{{ new_token }}</code></p>
     <p class="muted small">Upload address: <code>{{ upload_url }}</code></p>
   </div>
@@ -223,7 +223,7 @@
     <button type="submit">Create upload token</button>
   </form>
   <details>
-    <summary>Example: Forgejo Actions workflow (<code>.forgejo/workflows/codecheck.yml</code>)</summary>
+    <summary>Example: Forgejo Actions workflow (<code>.forgejo/workflows/codecek.yml</code>)</summary>
 <pre><code>on: [push]
 jobs:
   codecheck:
@@ -233,7 +233,7 @@ jobs:
       - run: |
           git archive --format=tar.gz -o /tmp/src.tar.gz HEAD
           curl --fail-with-body -sS -X POST \
-            -H "Authorization: Bearer {% raw %}${{ secrets.CODECHECK_TOKEN }}{% endraw %}" \
+            -H "Authorization: Bearer {% raw %}${{ secrets.CODECEK_TOKEN }}{% endraw %}" \
             -H "X-Commit: {% raw %}${{ github.sha }}{% endraw %}" \
             -H "X-Branch: {% raw %}${{ github.ref_name }}{% endraw %}" \
             --data-binary @/tmp/src.tar.gz \

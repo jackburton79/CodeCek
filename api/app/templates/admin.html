@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Administration · Codecek{% endblock %}
+{% block title %}Administration · CodeCek{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Administration</h1><p class="muted">Invitations and accounts.</p></div><a class="button secondary" href="/admin/log">Event log</a></div>
 {% if notice %}<p class="alert {{ 'error' if notice_kind == 'error' else 'ok' }}" role="status">{{ notice }}</p>{% endif %}

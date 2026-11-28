@@ -1,8 +1,8 @@
 # Scans from CI (Forgejo Actions, GitHub Actions, GitLab CI...)
 
-A CI pipeline can send the code of a repository to Code Check instead of Code Check cloning it.
+A CI pipeline can send the code of a repository to CodeCek instead of CodeCek cloning it.
 This is the way to scan **private repositories on Codeberg** (or on any Forgejo, GitLab or
-self-hosted forge): Code Check never needs a credential for the repository host.
+self-hosted forge): CodeCek never needs a credential for the repository host.
 
 The pipeline runs `git archive --format=tar.gz HEAD` and POSTs the archive to the project's
 upload address with an **upload token**. The scan then shows up in the project like any other,
@@ -15,10 +15,10 @@ for all its members, marked **from CI**.
    existing project. You must be an **owner** of the project.
 2. **Create an upload token**: on the project page, section *Scans from CI*, give it a name
    (for example `codeberg-actions`) and click *Create upload token*. Copy the token: it is shown
-   only once (Code Check keeps only a hash). The page also shows the upload address.
+   only once (CodeCek keeps only a hash). The page also shows the upload address.
 3. **Store the token as a secret** of the repository on Codeberg: *Settings → Actions →
-   Secrets*, name `CODECHECK_TOKEN`.
-4. **Add the workflow** `.forgejo/workflows/codecheck.yml` (replace the address with the one
+   Secrets*, name `CODECEK_TOKEN`.
+4. **Add the workflow** `.forgejo/workflows/codecek.yml` (replace the address with the one
    shown on the project page, and `docker` with a label of your runner):
 
    ```yaml
@@ -26,19 +26,19 @@ for all its members, marked **from CI**.
      push:
        branches: [main]
    jobs:
-     codecheck:
+     codecek:
        runs-on: docker
        steps:
          - uses: actions/checkout@v4
-         - name: Send the code to Code Check
+         - name: Send the code to CodeCek
            run: |
              git archive --format=tar.gz -o /tmp/src.tar.gz HEAD
              curl --fail-with-body -sS -X POST \
-               -H "Authorization: Bearer ${{ secrets.CODECHECK_TOKEN }}" \
+               -H "Authorization: Bearer ${{ secrets.CODECEK_TOKEN }}" \
                -H "X-Commit: ${{ github.sha }}" \
                -H "X-Branch: ${{ github.ref_name }}" \
                --data-binary @/tmp/src.tar.gz \
-               https://codechecker.duckdns.org/api/projects/<project id>/uploads
+               https://<your-host>/api/projects/<project id>/uploads
    ```
 
    The job's image needs `git` and `curl` (the `node` images commonly used by runners usually have both).
@@ -60,7 +60,7 @@ and the branch).
 - Owners see the tokens of the project (name, created, last used) and **revoke** them there; a
   revoked token stops working at once. Revoke a token as soon as it may have leaked.
 - **What the pipeline reports is not verified.** The commit and branch come from the CI, and
-  whoever holds the token can send any code. Code Check marks these scans "from CI" and the
+  whoever holds the token can send any code. CodeCek marks these scans "from CI" and the
   commit "(reported)". A leaked token cannot read anything, but it can add misleading scans to
   the project's history until it is revoked.
 

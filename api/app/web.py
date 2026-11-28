@@ -142,7 +142,7 @@ def submit_analysis(
 
 _NO_ACCESS = Refusal(
     "Repository not found, or your GitHub account cannot read it. For a private repository, "
-    "install the Code Check GitHub App on it.",
+    "install the CodeCek GitHub App on it.",
     404,
 )
 _GITHUB_DOWN = Refusal("GitHub could not be reached: try again in a few minutes.", 503, 60)

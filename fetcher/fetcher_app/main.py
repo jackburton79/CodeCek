@@ -1,4 +1,4 @@
-"""Codecek fetcher: clones repositories into the shared workspace volume.
+"""CodeCek fetcher: clones repositories into the shared workspace volume.
 
 The only service with internet access. Also owns deletion of workspaces.
 It never executes code from the repositories.
