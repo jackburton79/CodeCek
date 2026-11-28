@@ -9,10 +9,17 @@ devices, FIFOs. Each name goes through tarfile's "data" filter (no absolute path
 escape from the destination), files are written with fixed permissions, and the number of
 files and the bytes written are capped while unpacking, so a small archive cannot expand into
 something huge (a "zip bomb").
+
+tarfile reads the headers it cannot stream (GNU long names, PAX) whole into memory, and the size
+a header declares is not limited, so a tiny archive can ask for gigabytes (SEC-021). For that the
+unpacking runs in a child process (fetcher_app.unpack) with a cap on its address space and a
+wall-clock limit: whatever the archive does, it can only kill the child, never the fetcher.
 """
 
 import os
 import shutil
+import subprocess  # nosec B404 - fixed argv, no shell
+import sys
 import tarfile
 import time
 import zlib
@@ -23,6 +30,8 @@ from fetcher_app.git_ops import MAX_FILES, MAX_TOTAL_BYTES, FetchError
 
 MAX_MEMBERS = 2 * MAX_FILES  # entries looked at, skipped ones included
 MAX_SECONDS = 300
+WALL_SECONDS = MAX_SECONDS + 30  # the child is killed after this, whatever it is doing
+EXIT_REFUSED = 2  # the child's exit code for an archive it refuses (message on stderr)
 _CHUNK = 1024 * 1024
 
 
@@ -40,7 +49,39 @@ def _copy(source: BinaryIO, target: Path, budget: int) -> int:
 
 
 def extract(archive: Path, dest: Path) -> None:
-    """Unpack a .tar.gz into `dest` (which must not exist yet). FetchError on anything wrong."""
+    """Unpack a .tar.gz into `dest` (which must not exist yet). FetchError on anything wrong.
+
+    Runs extract_here() in a child process with a memory cap (see the module docstring).
+    """
+    if not archive.is_file() or archive.is_symlink():
+        raise FetchError("the uploaded archive is missing")
+    package_parent = Path(__file__).resolve().parent.parent
+    try:
+        proc = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, paths from the job id
+            [sys.executable, "-m", "fetcher_app.unpack", str(archive), str(dest)],
+            cwd=package_parent,
+            env={"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=WALL_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise FetchError("repository too large") from None
+    if proc.returncode == 0:
+        return
+    shutil.rmtree(dest, ignore_errors=True)
+    if proc.returncode == EXIT_REFUSED:
+        message = proc.stderr.decode("ascii", "replace").strip().splitlines()[:1]
+        raise FetchError((message[0] if message else "invalid archive")[:100])
+    # Killed (out of memory, a signal) or crashed: the archive asked for too much.
+    raise FetchError("invalid archive (too large to unpack)")
+
+
+def extract_here(archive: Path, dest: Path) -> None:
+    """The unpacking itself, in this process (called by fetcher_app.unpack)."""
     if not archive.is_file() or archive.is_symlink():
         raise FetchError("the uploaded archive is missing")
     dest.mkdir(mode=0o755)
