@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import db, events, history
+from app import db, events, github_app, history
 from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
 from app.limits import BodySizeLimitMiddleware
@@ -32,11 +32,16 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     validate_auth_settings()  # refuses to start with a login that is open or half configured
+    github_app.validate_settings()  # private repositories: all or nothing
     db.init_db()
     # Copies finished scans into the database even when nobody opens their page.
-    stop_sweeper = history.start_sweeper(get_redis)
+    stoppers = [history.start_sweeper(get_redis)]
+    if github_app.app_config() is not None:
+        # Revokes each repository token as soon as its clone is over.
+        stoppers.append(github_app.start_revoker(get_redis))
     yield
-    stop_sweeper.set()
+    for stop in stoppers:
+        stop.set()
 
 
 app = FastAPI(title="CodeCheck", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)

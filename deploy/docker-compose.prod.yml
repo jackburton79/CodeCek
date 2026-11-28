@@ -13,6 +13,9 @@ services:
       PUBLIC_URL: https://${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in .env}
       # Only Caddy (fixed address below) may set X-Forwarded-For.
       FORWARDED_ALLOW_IPS: 172.30.0.250
+    volumes:
+      # Outside app/, which is replaced at every release (see docs/deployment.md).
+      - ${CODECHECK_SECRETS_DIR:-/opt/codecheck/secrets}:/run/codecheck-secrets:ro
   fetcher:
     image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-fetcher:${TAG:?}
   worker:

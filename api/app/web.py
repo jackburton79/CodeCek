@@ -2,6 +2,7 @@
 
 import hmac
 import json
+import logging
 import math
 import time
 import uuid
@@ -15,15 +16,16 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from app import catalog, db, events, history, store
+from app import catalog, db, events, github_app, history, store
 from app.auth_routes import clear_cookie
 from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
 from app.sessions import destroy_session, load_session
-from app.settings import auth_mode, cookie_name
+from app.settings import SettingsError, auth_mode, cookie_name
 from app.version import app_version
 
+log = logging.getLogger("codecheck.web")
 QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
 RESULT_TTL_SECONDS = 24 * 3600
@@ -46,6 +48,7 @@ templates.env.globals["tool_groups"] = catalog.groups
 templates.env.globals["tool_labels"] = catalog.labels
 templates.env.globals["tools_skipped"] = catalog.skipped
 templates.env.globals["source_url"] = store.source_url
+templates.env.globals["github_app_install_url"] = github_app.install_url
 router = APIRouter()
 
 
@@ -114,9 +117,13 @@ class Refusal(NamedTuple):
 def submit_analysis(
     r: redis.Redis, uid: str, repo_url: str, actor: str = "", tools: list[str] | None = None
 ) -> tuple[str | None, Refusal | None]:
-    """Queue a new analysis of an already validated URL: (job id, None) or (None, why not)."""
+    """Queue a new analysis of an already validated URL: (job id, None) or (None, why not).
+
+    `actor` is the signed-in GitHub login: for a private GitHub repository it is the account
+    whose access on GitHub is checked.
+    """
     tools = tools or catalog.default_ids()
-    job_id, refusal = _enqueue(r, uid, repo_url, tools)
+    job_id, refusal = _enqueue(r, uid, repo_url, tools, actor)
     if refusal:
         events.record("warning", "scan.refused", refusal.message, actor=actor)
     else:
@@ -124,8 +131,32 @@ def submit_analysis(
     return job_id, refusal
 
 
+_NO_ACCESS = Refusal(
+    "Repository not found, or your GitHub account cannot read it. For a private repository, "
+    "install the Code Check GitHub App on it.",
+    404,
+)
+_GITHUB_DOWN = Refusal("GitHub could not be reached: try again in a few minutes.", 503, 60)
+
+
+def _private_token(repo_url: str, login: str) -> tuple[str | None, Refusal | None]:
+    """A read-only token when the URL is a private GitHub repository the user can read."""
+    config = github_app.app_config()
+    target = github_app.parse_repo(repo_url)
+    if config is None or target is None:
+        return None, None
+    try:
+        return github_app.private_repo_token(github_app.client(), config, *target, login), None
+    except github_app.RepoAccessDeniedError as exc:
+        log.info("private repository refused: %s", exc)
+        return None, _NO_ACCESS
+    except (github_app.GitHubAppError, SettingsError) as exc:
+        log.warning("GitHub App lookup failed: %s", exc)
+        return None, _GITHUB_DOWN
+
+
 def _enqueue(
-    r: redis.Redis, uid: str, repo_url: str, tools: list[str]
+    r: redis.Redis, uid: str, repo_url: str, tools: list[str], login: str = ""
 ) -> tuple[str | None, Refusal | None]:
     # Capacity checks come before the hourly budget so a refused request does not use it up.
     # They are checked, then acted on, without a lock: under a burst the limits can be
@@ -138,6 +169,10 @@ def _enqueue(
         return None, Refusal("The service is busy: try again in a few minutes.", 503, 120)
     if not allow(r, f"rl:submit:{uid}", 10, 3600):
         return None, Refusal("Limit of 10 scans per hour reached.", 429)
+    # After the hourly budget, so it also bounds how often GitHub is asked.
+    token, refusal = _private_token(repo_url, login)
+    if refusal:
+        return None, refusal
     job_id = str(uuid.uuid4())
     key = f"analysis:{job_id}"
     data = {
@@ -146,12 +181,17 @@ def _enqueue(
         "tools": ",".join(tools),
         "owner": uid,
         "created": str(int(time.time())),
+        **({"private": "1"} if token else {}),
     }
     r.hset(key, mapping=data)
     r.expire(key, RESULT_TTL_SECONDS)
     # The row exists before the job is queued, so a scan can never finish unrecorded.
     history.record_queued(job_id, uid, repo_url, store.project_id(repo_url), data)
-    r.rpush(QUEUE, json.dumps({"id": job_id, "repo_url": repo_url, "tools": tools}))
+    job = {"id": job_id, "repo_url": repo_url, "tools": tools}
+    if token:
+        github_app.remember(r, job_id, token)
+        job["token"] = token  # read once by the fetcher (BLPOP removes it from the queue)
+    r.rpush(QUEUE, json.dumps(job))
     return job_id, None
 
 

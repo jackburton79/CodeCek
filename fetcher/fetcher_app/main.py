@@ -78,7 +78,10 @@ def fetch(r: redis.Redis, job: dict) -> None:
         with Heartbeat(
             r, key, {"stage": "clone", "stage_started": int(time.time())}, detail=downloaded
         ):
-            checkout = clone(str(job["repo_url"]), src)
+            token = job.get("token")
+            if token is not None and not isinstance(token, str):
+                raise FetchError("invalid credentials for this repository")
+            checkout = clone(str(job["repo_url"]), src, token)
     except (FetchError, OSError) as exc:
         shutil.rmtree(workdir, ignore_errors=True)
         r.hset(key, mapping={"status": "failed", "error": str(exc)[:200]})
