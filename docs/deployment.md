@@ -42,7 +42,7 @@ sudo chmod 600 /opt/codecheck/.env
 
 Generate the passwords with `openssl rand -base64 32 | tr -d '/+='`. Sign-in is GitHub only. Create an OAuth App (GitHub → Settings → Developers settings → OAuth Apps) with callback URL `<PUBLIC_URL>/auth/github/callback`, and put its client id and secret in `.env`. Access is **by invitation only**: put your own login in `ADMIN_LOGINS` in `.env` (comma separated for several), then invite others from the **Admin** page (or with `manage invite <login>`) (an invitation is used up by the first sign-in). `manage revoke <login>` and `manage block <login>` end their sessions on the next request. The app asks GitHub for no scopes (public identity only). **When upgrading from the open-registration version nobody is allowed any more**, including accounts that already signed in, until they are invited or listed in `ADMIN_LOGINS`: set it before deploying. After upgrading from the password version run `manage drop-legacy-users` once to delete the old `users` table.
 
-The upgrade adds the `egress-proxy-auth` service: reinstall `deploy/deploy.sh` on the VM (step 2) so it is included in the update.
+The upgrade adds the `egress-proxy-auth` and `token-broker` services (the latter takes over the GitHub App key: if you already installed it, run `sudo deploy/setup-vm.sh --github-app-key <file>` again so it is owned by 10005, the broker's user): reinstall `deploy/deploy.sh` on the VM (step 2) so it is included in the update.
 
 The API reaches GitHub only through `egress-proxy-auth` (allowlist `github.com`, `api.github.com`), but the `edge` network that publishes the port is a normal bridge, so the API container is not otherwise blocked from the internet. Add a host rule to close that (adapt the subnet if you changed it):
 
@@ -95,18 +95,18 @@ Code Check reads private GitHub repositories through a GitHub App. Its owner ins
    shred -u /tmp/<app>.*.private-key.pem                  # then delete both downloaded copies
    ```
 
-   The script refuses anything that is not a readable PEM private key, and installs it as `/opt/codecheck/secrets/github-app.pem`, owner 10001 (the user the API runs as), mode 400, in a directory owned by root. The file is replaced atomically, so the running API never reads a half-written key. Only the API container mounts this directory, read-only. Without the script:
+   The script refuses anything that is not a readable PEM private key, and installs it as `/opt/codecheck/secrets/github-app.pem`, owner 10005 (the user the `token-broker` container runs as), mode 400, in a directory owned by root. The file is replaced atomically, so the broker never reads a half-written key. Only the `token-broker` container mounts this directory, read-only: the API, which faces the internet, never has the key and asks the broker for a read-only token for one repository at a time. Without the script:
 
    ```sh
    sudo install -d -o root -g root -m 755 /opt/codecheck/secrets
-   sudo install -o 10001 -g 10001 -m 400 <app>.*.private-key.pem /opt/codecheck/secrets/github-app.pem
+   sudo install -o 10005 -g 10005 -m 400 <app>.*.private-key.pem /opt/codecheck/secrets/github-app.pem
    ```
-3. **Set in `/opt/codecheck/.env`** `GITHUB_APP_ID` (the numeric App ID) and `GITHUB_APP_SLUG` (the name in the App's URL, `github.com/apps/<slug>`), then deploy. With these set and the key missing or unreadable, the API refuses to start.
+3. **Set in `/opt/codecheck/.env`** `GITHUB_APP_ID` (the numeric App ID) and `GITHUB_APP_SLUG` (the name in the App's URL, `github.com/apps/<slug>`), then deploy. `GITHUB_APP_ID` is read only by the `token-broker`; with it set and the key missing or unreadable the broker refuses to start. Optionally set `GITHUB_APP_ALLOWED_OWNERS` (comma separated GitHub accounts): the broker then issues tokens only for installations on those accounts.
 4. **Install the App** on the repositories (the dashboard links to the installation page). Revoking access is uninstalling it, or removing a repository from it, on GitHub.
 
-Order matters: install the key **before** setting `GITHUB_APP_ID`/`GITHUB_APP_SLUG` and deploying. With them set and no key the API does not start, so the deploy fails its health check and rolls back to the previous release; `docker logs codecheck-api-1` says why. Re-running `setup-vm.sh` warns about this case.
+Order matters: install the key **before** setting `GITHUB_APP_ID`/`GITHUB_APP_SLUG` and deploying. With them set and no key the broker does not start, so the deploy fails its health check and rolls back to the previous release; `docker logs codecheck-token-broker-1` says why. Re-running `setup-vm.sh` warns about this case.
 
-**Rotating or replacing the key** (for example if it leaks): generate a new key on the App's page, install it with `setup-vm.sh --github-app-key`, then delete the old key on GitHub, which invalidates it at once. The API reads the file for every token it asks for, so no restart is needed.
+**Rotating or replacing the key** (for example if it leaks): generate a new key on the App's page, install it with `setup-vm.sh --github-app-key`, then delete the old key on GitHub, which invalidates it at once. The broker reads the file for every token it creates, so no restart is needed.
 
 ## Releasing
 

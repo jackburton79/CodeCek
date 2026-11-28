@@ -4,20 +4,23 @@ The owner of a repository installs the Code Check GitHub App on it (or on a whol
 organization) with two read-only permissions: Contents and Metadata. Nothing else is granted and
 nothing per user is stored here.
 
-For each scan of a github.com repository the API, and only the API, does this:
+The App's private key is NOT in this process. It belongs to the token broker (token-broker/), a
+small service on an internal network that only this API can reach. The API is the component
+exposed to the internet, so a compromise of it must not yield the key: at worst the attacker can
+ask the broker for short-lived read-only tokens while the compromise lasts, and the broker bounds
+how many and for which owners. The fetcher, which handles untrusted code, never talks to the
+broker, and the worker never sees any token.
 
-1. asks GitHub whether the App is installed on the repository (signed with the App's key);
-   if it is not, the scan goes on exactly as before, anonymously (public repositories);
-2. creates an installation token restricted to that one repository and to read access;
-3. if the repository is public, revokes the token and goes on anonymously;
-4. if it is private, checks that the signed-in user can read it on GitHub. This is the
+For each scan of a github.com repository the API does this:
+
+1. asks the broker for a token for that one repository; if the App is not installed there, the
+   scan goes on exactly as before, anonymously (public repositories);
+2. if the repository is public, revokes the token and goes on anonymously;
+3. if it is private, checks that the signed-in user can read it on GitHub. This is the
    authorization step: an installation on an organization must not let every Code Check user
    scan its private repositories, only those who already have access to them on GitHub;
-5. hands the token to the fetcher in the job and revokes it once the clone is done
+4. hands the token to the fetcher in the job and revokes it once the clone is done
    (start_revoker). A token that is never revoked expires on its own within one hour.
-
-The App's private key is read from a file mounted read-only into the API container. The fetcher,
-which handles untrusted code, never sees it, and the worker never sees any token.
 """
 
 import json
@@ -26,11 +29,10 @@ import os
 import re
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
-import jwt
 import redis
 
 from app.github_oauth import GitHubAuthError, HttpClient, UrllibClient
@@ -40,11 +42,9 @@ log = logging.getLogger("codecheck.github_app")
 
 API = "https://api.github.com"
 API_VERSION = "2022-11-28"
-DEFAULT_KEY_FILE = "/run/codecheck-secrets/github-app.pem"
-MAX_KEY_BYTES = 16 * 1024
+DEFAULT_BROKER_URL = "http://token-broker:8080"
 # Installation tokens: "ghs_" followed by letters and digits (GitHub documents the prefix).
 TOKEN_PATTERN = re.compile(r"ghs_[A-Za-z0-9_]{20,250}")
-_APP_ID = re.compile(r"[0-9]{1,12}")
 _SLUG = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?")
 _OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 _REPO = re.compile(r"[A-Za-z0-9._-]{1,100}")
@@ -69,55 +69,38 @@ class RepoAccessDeniedError(Exception):
 
 @dataclass(frozen=True)
 class AppConfig:
-    app_id: str
     slug: str
-    key_file: str
+    broker_url: str
 
 
 def app_config() -> AppConfig | None:
     """The App's settings, or None when private repositories are not configured."""
-    app_id = os.environ.get("GITHUB_APP_ID", "").strip()
     slug = os.environ.get("GITHUB_APP_SLUG", "").strip()
-    if not app_id and not slug:
+    if not slug:
         return None
-    key_file = os.environ.get("GITHUB_APP_PRIVATE_KEY_FILE", "").strip() or DEFAULT_KEY_FILE
-    return AppConfig(app_id, slug, key_file)
+    broker = os.environ.get("TOKEN_BROKER_URL", "").strip() or DEFAULT_BROKER_URL
+    return AppConfig(slug, broker.rstrip("/"))
 
 
 def validate_settings() -> None:
-    """At start-up: a half configured App must stop the API, not fail on the first scan."""
+    """At start-up: a malformed setting must stop the API, not fail on the first scan.
+
+    The key and the App id are checked by the broker, which refuses to start without them.
+    """
     config = app_config()
     if config is None:
         return
-    if not _APP_ID.fullmatch(config.app_id) or not _SLUG.fullmatch(config.slug):
-        raise SettingsError("GITHUB_APP_ID (digits) and GITHUB_APP_SLUG must both be set")
-    _private_key(config)
+    if not _SLUG.fullmatch(config.slug):
+        raise SettingsError("GITHUB_APP_SLUG must be the App's name as in github.com/apps/<slug>")
+    parsed = urllib.parse.urlparse(config.broker_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.path:
+        raise SettingsError("TOKEN_BROKER_URL must be an http(s) address without a path")
 
 
 def install_url() -> str | None:
     """Where a user installs the App on their repositories (shown on the dashboard)."""
     config = app_config()
     return f"https://github.com/apps/{config.slug}/installations/new" if config else None
-
-
-def _private_key(config: AppConfig) -> str:
-    try:
-        path = Path(config.key_file)
-        if path.stat().st_size > MAX_KEY_BYTES:
-            raise SettingsError("the GitHub App private key file is too large")
-        key = path.read_text(encoding="ascii")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise SettingsError(f"cannot read the GitHub App private key ({config.key_file})") from exc
-    if "PRIVATE KEY-----" not in key:
-        raise SettingsError("the GitHub App private key file is not a PEM private key")
-    return key
-
-
-def app_jwt(config: AppConfig, now: float | None = None) -> str:
-    """Short-lived token that identifies the App itself (RS256, at most 10 minutes)."""
-    issued = int(now if now is not None else time.time()) - 60  # GitHub allows for clock drift
-    payload = {"iat": issued, "exp": issued + 540, "iss": config.app_id}
-    return jwt.encode(payload, _private_key(config), algorithm="RS256")
 
 
 def parse_repo(repo_url: str) -> tuple[str, str] | None:
@@ -167,8 +150,46 @@ def revoke(http: HttpClient, token: str) -> None:
         raise GitHubAppError(f"revoke: HTTP {status}")
 
 
+def broker_client() -> HttpClient:
+    """The client for the token broker: plain http on the internal network, never a proxy."""
+    return UrllibClient(allow_http=True)
+
+
+def mint_token(broker: HttpClient, config: AppConfig, owner: str, repo: str) -> str | None:
+    """Ask the broker for a read-only token for one repository, or None if not installed."""
+    body = json.dumps({"owner": owner, "repo": repo}).encode()
+    try:
+        status, raw = broker.request(
+            "POST",
+            f"{config.broker_url}/token",
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            data=body,
+        )
+    except GitHubAuthError as exc:
+        raise GitHubAppError(f"token broker: {exc}") from exc
+    try:
+        parsed = json.loads(raw) if raw else {}
+    except (ValueError, UnicodeDecodeError):
+        parsed = {}
+    if not isinstance(parsed, dict):
+        parsed = {}
+    error = str(parsed.get("error", ""))[:30]
+    # Only the broker's own answer means "not installed": a 404 from a wrong address does not.
+    if status == 404 and error == "not_installed":
+        return None
+    token = parsed.get("token")
+    if status != 200 or not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
+        raise GitHubAppError(f"token broker: HTTP {status} {error}")
+    return token
+
+
 def private_repo_token(
-    http: HttpClient, config: AppConfig, owner: str, repo: str, login: str
+    http: HttpClient,
+    config: AppConfig,
+    owner: str,
+    repo: str,
+    login: str,
+    broker: HttpClient | None = None,
 ) -> str | None:
     """A read-only token for this one private repository, or None to clone anonymously.
 
@@ -178,23 +199,9 @@ def private_repo_token(
     """
     if not _OWNER.fullmatch(login):
         raise RepoAccessDeniedError("not a GitHub account")
-    app_token = app_jwt(config)
-    status, found = _call(http, "GET", f"/repos/{owner}/{repo}/installation", app_token)
-    if status == 404:
+    token = mint_token(broker or broker_client(), config, owner, repo)
+    if token is None:
         return None
-    installation = found.get("id")
-    if status != 200 or not isinstance(installation, int) or isinstance(installation, bool):
-        raise GitHubAppError(f"installation lookup: HTTP {status}")
-    status, issued = _call(
-        http,
-        "POST",
-        f"/app/installations/{installation}/access_tokens",
-        app_token,
-        {"repositories": [repo], "permissions": {"contents": "read", "metadata": "read"}},
-    )
-    token = issued.get("token")
-    if status != 201 or not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
-        raise GitHubAppError(f"token creation: HTTP {status}")
     try:
         status, info = _call(http, "GET", f"/repos/{owner}/{repo}", token)
         if status != 200 or not isinstance(info.get("private"), bool):
