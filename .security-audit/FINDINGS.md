@@ -1,10 +1,10 @@
 # Security findings: CodeCheck
 
-Last run R3 (quick) · commit e92316d · 2026-11-27 · Gate: PASSED (quick, copertura ridotta: serve una verifica completa con scanner prima del sign-off) · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
+Last run R4 (audit, delta since R3) · commit 3c1f705 · 2026-11-28 · Gate: FAILED · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 5 | 1 |
+| Open | 0 | 0 | 1 | 6 | 4 |
 | Fixed, awaiting verify | 0 | 0 | 0 | 0 | 0 |
 | Verified | 0 | 1 | 3 | 3 | 2 |
 
@@ -21,12 +21,12 @@ Last run R3 (quick) · commit e92316d · 2026-11-27 · Gate: PASSED (quick, cope
 - **Compliance:** Dati personali (GDPR, se in UE): definire retention dei log (da verificare con il responsabile)
 
 ### SEC-007 · Low · Immagini base e dipendenze non fissate per digest/hash; la CI controlla requirements.txt, non l'immagine che va in produzione
-- **Where:** api/Dockerfile:3 (FROM.builder), worker/Dockerfile:2 (FROM.builder), fetcher/Dockerfile:2 (FROM.builder), docker-compose.yml:60 (services.redis.image), .github/workflows/ci.yml:29 (jobs.test.pip-audit)
+- **Where:** api/Dockerfile:3 (FROM.builder), worker/Dockerfile:2 (FROM.builder), fetcher/Dockerfile:2 (FROM.builder), docker-compose.yml:60 (services.redis.image), .github/workflows/ci.yml:29 (jobs.test.pip-audit), worker/Dockerfile:25 (FROM.gitleaks)
 - **Category:** A03:2025 · CWE-1104 · Confidence: Confirmed
 - **Found by:** AI review
-- **What's wrong:** I tre Dockerfile hanno il TODO di fissare il digest dell'immagine; anche redis:7.4-alpine è solo per tag. pip installa da requirements.txt senza --require-hashes. Il worker sovrascrive mcp con mcp==1.30.0 dopo l'installazione (worker/Dockerfile:9), ma la CI esegue pip-audit sul file requirements.txt (ci.yml:29), che non contiene quella correzione: il risultato dell'audit può non coincidere con ciò che gira davvero. Trivy sulle immagini copre in parte la lacuna. Non ho potuto controllare gli advisory delle dipendenze (nessuno scanner disponibile, rete spenta): i pacchetti sono tutti con versione fissata. La scelta di lasciare gli advisory transitivi di Semgrep non ignorati nel pip-audit del worker resta da riesaminare prima dell'esposizione.
+- **What's wrong:** I tre Dockerfile hanno il TODO di fissare il digest dell'immagine; anche redis:7.4-alpine è solo per tag. pip installa da requirements.txt senza --require-hashes. Il worker sovrascrive mcp con mcp==1.30.0 dopo l'installazione (worker/Dockerfile:9), ma la CI esegue pip-audit sul file requirements.txt (ci.yml:29), che non contiene quella correzione: il risultato dell'audit può non coincidere con ciò che gira davvero. Trivy sulle immagini copre in parte la lacuna. Non ho potuto controllare gli advisory delle dipendenze (nessuno scanner disponibile, rete spenta): i pacchetti sono tutti con versione fissata. La scelta di lasciare gli advisory transitivi di Semgrep non ignorati nel pip-audit del worker resta da riesaminare prima dell'esposizione. R4: la nuova immagine del worker compila gitleaks dal sorgente: clona il tag v8.30.1 (un tag è mobile, non un commit) e fa 'go get' di tre moduli e 'go mod tidy' a ogni build, quindi ciò che entra nell'immagine dipende da rete e registry al momento della build; go.sum verifica solo i moduli già noti. Trivy sull'immagine copre in parte il rischio.
 - **Impact:** Un tag spostato o un pacchetto sostituito sul registry cambia ciò che viene eseguito senza che il repository cambi; l'audit può dare un esito non rappresentativo dell'immagine rilasciata.
-- **How to fix:** Fissare le immagini per digest (Dependabot le aggiorna) e le dipendenze con --require-hashes (pip-compile --generate-hashes). Eseguire pip-audit sull'ambiente installato nell'immagine (pip freeze dal container) oltre che su requirements.txt.
+- **How to fix:** Fissare le immagini per digest (Dependabot le aggiorna) e le dipendenze con --require-hashes (pip-compile --generate-hashes). Eseguire pip-audit sull'ambiente installato nell'immagine (pip freeze dal container) oltre che su requirements.txt. Per gitleaks: clonare per commit SHA (git checkout <sha>) e committare go.mod/go.sum già aggiornati invece di eseguire 'go get' e 'go mod tidy' nella build.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R1
 
 ### SEC-008 · Low · Le GitHub Actions sono richiamate per tag e non per commit SHA
@@ -64,6 +64,53 @@ Last run R3 (quick) · commit e92316d · 2026-11-27 · Gate: PASSED (quick, cope
 - **Impact:** Chi riprende il login di un amministratore ottiene la pagina /admin: può invitare account e bloccare o revocare gli altri. Non vede analisi o codice di altri utenti. Serve che l'amministratore abbandoni il login.
 - **How to fix:** Documentare e preferire gli id numerici in ADMIN_LOGINS; meglio, rifiutare i login nelle voci di amministratore (solo id) oppure registrare l'id al primo accesso e ignorare il login da quel momento. Per gli inviti per login, consumarli al primo accesso (già fatto) e mostrarne la scadenza.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R3
+
+### SEC-016 · Medium · La chiave privata della GitHub App sta nel container API, quello esposto a internet: chi lo compromette legge tutti i repository privati su cui l'App è installata
+- **Where:** docker-compose.yml:43 (services.api.volumes), api/app/github_app.py:116 (app_jwt)
+- **Category:** A02:2025 · CWE-522 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** L'API monta in sola lettura /run/codecheck-secrets/github-app.pem e firma con essa i JWT che chiedono a GitHub token di installazione. Chi ottiene esecuzione di codice o lettura di file nell'API (l'unico componente raggiungibile da internet) può usare la chiave, da dentro il container, per creare token con permesso Contents: read su qualunque repository in cui l'App è installata, non solo su quelli richiesti dagli utenti. L'uscita verso api.github.com è consentita proprio all'API (egress-proxy-auth), quindi il filtro di rete non lo impedisce. La chiave è letta a ogni chiamata e non è protetta da altro che dai permessi del file (mode 400, utente 10001, lo stesso del processo). Il resto è fatto bene: fetcher e worker non la vedono, il token è per un solo repository e di sola lettura.
+- **Impact:** Compromesso l'API, il codice privato di chiunque abbia installato l'App (con 'Any account' anche di terzi) è leggibile fino a quando la chiave non viene revocata.
+- **How to fix:** Separare chi firma da chi è esposto: un piccolo servizio interno (nessuna porta pubblicata, solo sulla rete backend, utente Redis o canale proprio) che tiene la chiave e dà all'API un token per un solo repository, dopo che l'API ha fatto il controllo dell'accesso; il servizio rifiuta ogni richiesta che non sia (owner, repo) con installazione presente e limita la frequenza. In alternativa o in aggiunta: installare l'App solo su repository scelti e 'Only on this account', ruotare la chiave a scadenza fissa e valutare l'accettazione del rischio con queste misure.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
+- **Compliance:** Dati personali o riservati di terzi (codice privato): da verificare con il responsabile (da verificare con il responsabile)
+
+### SEC-017 · Low · Il registro eventi mescola le azioni degli amministratori con eventi che qualunque account GitHub può generare, ed è potato per numero di righe
+- **Where:** api/app/events.py:24 (_prune), api/app/auth_routes.py:172 (github_callback)
+- **Category:** A09:2025 · CWE-779 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** Ogni accesso con GitHub di un account non invitato scrive un evento 'login_denied' (auth_routes), e ogni eccezione non gestita un 'server_error'. Il registro tiene al massimo 10.000 righe e 30 giorni (events.py): oltre il tetto vengono cancellate le più vecchie, comprese le azioni 'admin.*' (inviti, blocchi). Il limite di 60 passi OAuth ogni 10 minuti per IP rallenta ma non impedisce di riempire il registro da più indirizzi o più giorni. La documentazione del modulo afferma che il traffico anonimo non può riempire il registro: vale per le richieste senza accesso a GitHub, non per chi ha un account.
+- **Impact:** Un attaccante con un account GitHub qualsiasi può spingere fuori dal registro le tracce delle azioni amministrative recenti, cioè rendere meno utile l'audit dopo un incidente.
+- **How to fix:** Dare al registro amministrativo una conservazione propria (le righe 'admin.*' non si potano per numero, solo per età) e limitare gli eventi che un account non fidato può causare (un solo 'login_denied' per login nell'ora, contatore invece di riga). Valutare anche l'invio dei log fuori dal container (vedi SEC-005).
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
+
+### SEC-018 · Info · Il rifiuto immediato per un repository privato con l'App installata rivela a un utente invitato che quel repository esiste
+- **Where:** api/app/web.py:134 (_private_token)
+- **Category:** A01:2025 · CWE-204 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** Se l'App è installata sul repository e questo è privato, un utente senza accesso riceve subito 'Repository not found, or your GitHub account cannot read it' (404). Se l'App non è installata, o il repository non esiste, l'analisi viene creata e fallisce dopo, al clone. La differenza di comportamento permette a un utente invitato di scoprire se un repository privato esiste ed è coperto dall'App, provando URL.
+- **Impact:** Fuga del solo nome di repository privati con l'App installata, a utenti già invitati; il limite di 10 scansioni all'ora rallenta l'enumerazione.
+- **How to fix:** Uniformare: per i repository privati senza accesso creare comunque l'analisi e farla fallire con lo stesso messaggio del repository inesistente (senza consumare chiamate a GitHub), oppure rifiutare allo stesso modo anche quando l'App non è installata.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
+
+### SEC-019 · Info · L'accesso ai repository privati è controllato con il login GitHub della sessione, non con l'id dell'account
+- **Where:** api/app/github_app.py:206 (private_repo_token)
+- **Category:** A01:2025 · CWE-639 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** private_repo_token chiede a GitHub i permessi di /collaborators/{login}, con il login salvato nella sessione (fino a 8 ore). Un login GitHub può essere liberato e riassegnato. Se un utente invitato rinomina il proprio account e un secondo account (di un complice) prende il vecchio login, la sessione ancora aperta supera il controllo con i permessi del complice. Serve la collusione di due titolari di account; l'identità interna usa invece l'id numerico.
+- **Impact:** Un utente invitato può far scansionare il repository privato che legge un complice, senza averne diritto con il proprio account. Solo con collusione; il complice avrebbe potuto comunque condividere i risultati.
+- **How to fix:** Prima del controllo risolvere l'id numerico in login attuale (GET /user/{id}) e rifiutare se non coincide con quello in sessione, oppure verificare il permesso con un percorso basato sull'id.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
+
+### SEC-020 · Info · Gli URL dei repository privati restano nel registro eventi (30 giorni) e i risultati nello storico senza scadenza, anche nei backup
+- **Where:** api/app/web.py:130 (submit_analysis), api/app/history.py:31 (MAX_SCANS_PER_PROJECT)
+- **Category:** A02:2025 · CWE-532 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** submit_analysis scrive in events l'URL del repository per ogni scansione, anche privata, e la pagina /admin/log lo mostra agli amministratori per 30 giorni. Lo storico (SQLite) conserva risultati e commit fino a 100 scansioni per progetto senza scadenza temporale; l'utente può cancellarli uno a uno. I comandi di backup della guida copiano il database intero. I risultati non contengono codice sorgente né valori dei segreti (gitleaks è eseguito con --redact e il valore non è letto), ma contengono nomi di repository, percorsi di file e regole.
+- **Impact:** I nomi dei repository privati e cosa vi è stato trovato restano a disposizione degli amministratori e dei backup oltre il necessario.
+- **How to fix:** Non scrivere l'URL dei repository privati nel registro eventi (usare l'id del progetto), prevedere una scadenza configurabile dello storico e dichiarare retention e finalità. Cifrare i backup (già consigliato nella guida).
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
+- **Compliance:** Dati personali (GDPR, se in UE): definire retention e informativa (da verificare con il responsabile) (da verificare con il responsabile)
 
 ## Fixed, awaiting verification
 
