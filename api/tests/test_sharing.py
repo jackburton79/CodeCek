@@ -64,7 +64,8 @@ def test_nothing_is_shared_without_an_invitation(env, team):
     assert bob.get(f"/projects/{PID}").status_code == 404
     assert bob.get(f"/analyses/{job_id}").status_code == 404
     assert bob.get(f"/api/analyses/{job_id}/findings").status_code == 404
-    assert "acme/widgets" not in bob.get("/").text and "acme/widgets" not in bob.get("/projects").text
+    for page in ("/", "/projects"):
+        assert "acme/widgets" not in bob.get(page).text
 
 
 def test_viewer_sees_the_history_but_cannot_scan_or_delete(env, team):
