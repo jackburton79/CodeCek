@@ -239,3 +239,4 @@ details.tools summary { cursor: pointer; font-weight: 600; }
 details.tools fieldset { border: 0; margin: .8rem 0 0; padding: 0; }
 details.tools legend { font-weight: 600; padding: 0; }
 .check { display: flex; gap: .5rem; align-items: center; margin: .25rem 0; }
+code.token { word-break: break-all; }

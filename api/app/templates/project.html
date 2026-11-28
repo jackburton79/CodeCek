@@ -183,4 +183,63 @@
   <p class="muted small">Only people who have already signed in to Code Check can be added.</p>
   {% endif %}
 </section>
+
+{% if is_owner %}
+<section class="stack" id="ci">
+  <h2>Scans from CI</h2>
+  <p class="muted small">A CI pipeline (for example Forgejo Actions on Codeberg) can send the code to scan with <code>git archive</code>, so Code Check needs no access to the repository host. A token can only send scans to this project: it cannot read anything. The commit and branch it reports are not verified, and its scans are marked "from CI". See docs/ci-uploads.md.</p>
+  {% if new_token %}
+  <div class="alert" role="status">
+    <p><strong>Copy this token now: it will not be shown again.</strong> Store it as the secret <code>CODECHECK_TOKEN</code> of the repository.</p>
+    <p><code class="token">{{ new_token }}</code></p>
+    <p class="muted small">Upload address: <code>{{ upload_url }}</code></p>
+  </div>
+  {% endif %}
+  {% if tokens %}
+  <div class="card rows">
+    <table>
+      <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+      <tbody>
+      {% for t in tokens %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td class="nowrap">{{ t.created | utc }}</td>
+          <td class="nowrap">{% if t.last_used %}{{ t.last_used | utc }}{% else %}<span class="muted">never</span>{% endif %}</td>
+          <td>
+            <form class="inline-form" method="post" action="/projects/{{ project.pid }}/tokens/{{ t.id }}/revoke">
+              <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+              <button class="link danger" type="submit">Revoke</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <form class="inline" method="post" action="/projects/{{ project.pid }}/tokens">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    <label>Token name <input type="text" name="name" required maxlength="40" placeholder="codeberg-actions" autocomplete="off"></label>
+    <button type="submit">Create upload token</button>
+  </form>
+  <details>
+    <summary>Example: Forgejo Actions workflow (<code>.forgejo/workflows/codecheck.yml</code>)</summary>
+<pre><code>on: [push]
+jobs:
+  codecheck:
+    runs-on: docker   # a label of your runner
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git archive --format=tar.gz -o /tmp/src.tar.gz HEAD
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer {% raw %}${{ secrets.CODECHECK_TOKEN }}{% endraw %}" \
+            -H "X-Commit: {% raw %}${{ github.sha }}{% endraw %}" \
+            -H "X-Branch: {% raw %}${{ github.ref_name }}{% endraw %}" \
+            --data-binary @/tmp/src.tar.gz \
+            {{ upload_url }}
+</code></pre>
+  </details>
+</section>
+{% endif %}
 {% endblock %}

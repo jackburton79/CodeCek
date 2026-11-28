@@ -13,9 +13,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import db, events, github_app, history
+from app import db, events, github_app, history, uploads
 from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
+from app.ci import UPLOAD_PATH
+from app.ci import router as ci_router
 from app.limits import BodySizeLimitMiddleware
 from app.projects import router as projects_router
 from app.redis_client import get_redis
@@ -35,7 +37,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     github_app.validate_settings()  # private repositories: all or nothing
     db.init_db()
     # Copies finished scans into the database even when nobody opens their page.
-    stoppers = [history.start_sweeper(get_redis)]
+    stoppers = [history.start_sweeper(get_redis), uploads.start_cleaner(get_redis)]
     if github_app.app_config() is not None:
         # Revokes each repository token as soon as its clone is over.
         stoppers.append(github_app.start_revoker(get_redis))
@@ -50,8 +52,13 @@ app.include_router(auth_router)
 app.include_router(router)
 app.include_router(projects_router)
 app.include_router(admin_router)
+app.include_router(ci_router)
 # Oversized bodies are refused before any route or form parsing (SEC-004).
-app.add_middleware(BodySizeLimitMiddleware)
+# The CI upload route is the one exception: it takes an archive (and checks it again itself).
+app.add_middleware(
+    BodySizeLimitMiddleware,
+    exceptions=((UPLOAD_PATH, "POST", uploads.MAX_UPLOAD_BYTES + 64 * 1024),),
+)
 
 
 @app.exception_handler(NotAuthenticatedError)
@@ -80,7 +87,10 @@ async def security_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     # CSRF defense in depth: state-changing requests must come from this very host.
-    if request.method in _UNSAFE_METHODS:
+    # The CI upload route is exempt: it is authenticated by a bearer token only and never reads
+    # the session cookie, so a cross-site request cannot borrow a browser's credentials there.
+    exempt = request.method == "POST" and UPLOAD_PATH.fullmatch(request.url.path)
+    if request.method in _UNSAFE_METHODS and not exempt:
         source = request.headers.get("origin") or request.headers.get("referer")
         if not source or urlparse(source).netloc != request.headers.get("host"):
             return PlainTextResponse("Forbidden", status_code=403)

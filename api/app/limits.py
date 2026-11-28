@@ -6,6 +6,8 @@ app is a few hundred bytes, so anything larger is refused up front, with or with
 Content-Length header.
 """
 
+import re
+
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_BODY_BYTES = 16 * 1024
@@ -16,19 +18,33 @@ class BodyTooLargeError(Exception):
 
 
 class BodySizeLimitMiddleware:
-    def __init__(self, app: ASGIApp, max_bytes: int = MAX_BODY_BYTES) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        max_bytes: int = MAX_BODY_BYTES,
+        exceptions: tuple[tuple[re.Pattern[str], str, int], ...] = (),
+    ) -> None:
+        """`exceptions`: (path pattern, method, limit) for the few routes that take files."""
         self.app = app
         self.max_bytes = max_bytes
+        self.exceptions = exceptions
+
+    def _limit(self, scope: Scope) -> int:
+        for pattern, method, limit in self.exceptions:
+            if scope.get("method") == method and pattern.fullmatch(scope.get("path", "")):
+                return limit
+        return self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit = self._limit(scope)
 
         declared = dict(scope["headers"]).get(b"content-length")
         if declared is not None:
             try:
-                too_big = int(declared) > self.max_bytes
+                too_big = int(declared) > limit
             except ValueError:
                 too_big = True
             if too_big:
@@ -44,7 +60,7 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > limit:
                     raise BodyTooLargeError
             return message
 
