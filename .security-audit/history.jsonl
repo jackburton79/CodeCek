@@ -42,3 +42,10 @@
 {"ts": "2026-11-27T18:01:58Z", "id": "SEC-014", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R3)", "commit": "e92316d"}
 {"ts": "2026-11-27T18:01:58Z", "id": "SEC-013", "event": "note", "by": "claude (security-verify R3)", "note": "deploy/setup-vm.sh installa un servizio systemd con regole DOCKER-USER (DROP dei NEW da 172.30.0.0/24, ACCEPT per Caddy 172.30.0.250). Risolto nel repository ma non marcato Fixed e non provato su un host: attende conferma tramite security-fix."}
 {"ts": "2026-11-27T18:01:58Z", "id": "SEC-015", "event": "created", "by": "claude (security-verify R3)", "severity": "Low"}
+{"ts": "2026-11-28T07:43:17Z", "id": "SEC-016", "event": "created", "by": "claude (security-audit R4)", "severity": "Medium"}
+{"ts": "2026-11-28T07:43:17Z", "id": "SEC-017", "event": "created", "by": "claude (security-audit R4)", "severity": "Low"}
+{"ts": "2026-11-28T07:43:17Z", "id": "SEC-018", "event": "created", "by": "claude (security-audit R4)", "severity": "Info"}
+{"ts": "2026-11-28T07:43:17Z", "id": "SEC-019", "event": "created", "by": "claude (security-audit R4)", "severity": "Info"}
+{"ts": "2026-11-28T07:43:17Z", "id": "SEC-020", "event": "created", "by": "claude (security-audit R4)", "severity": "Info"}
+{"ts": "2026-11-28T07:43:17Z", "id": "SEC-005", "event": "note", "by": "claude (security-audit R4)", "note": "Parzialmente affrontato: ora esiste un registro eventi (login, login negati, rifiuti, azioni admin, errori 500) in api/app/events.py. Restano: nessun invio fuori dal container né allarmi, e il registro è potabile da eventi non fidati (SEC-017)."}
+{"ts": "2026-11-28T07:43:17Z", "id": "SEC-007", "event": "note", "by": "claude (security-audit R4)", "note": "Aggiunta la build di gitleaks da sorgente nel Dockerfile del worker (tag mobile, go get/mod tidy a ogni build)."}
