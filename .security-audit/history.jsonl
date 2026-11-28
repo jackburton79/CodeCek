@@ -51,3 +51,11 @@
 {"ts": "2026-11-28T07:43:17Z", "id": "SEC-007", "event": "note", "by": "claude (security-audit R4)", "note": "Aggiunta la build di gitleaks da sorgente nel Dockerfile del worker (tag mobile, go get/mod tidy a ogni build)."}
 {"ts": "2026-11-28T07:54:39Z", "id": "SEC-016", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79"}
 {"ts": "2026-11-28T07:54:39Z", "id": "SEC-016", "event": "status", "from": "Open", "to": "Fixed", "commit": "55d0b8d", "by": "claude, su richiesta di jackburton79"}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-021", "event": "created", "by": "claude (security-audit R5)", "severity": "Medium", "run": "R5", "commit": "3b58d30"}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-022", "event": "created", "by": "claude (security-audit R5)", "severity": "Low", "run": "R5", "commit": "3b58d30"}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-023", "event": "created", "by": "claude (security-audit R5)", "severity": "Low", "run": "R5", "commit": "3b58d30"}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-024", "event": "created", "by": "claude (security-audit R5)", "severity": "Info", "run": "R5", "commit": "3b58d30"}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-025", "event": "created", "by": "claude (security-audit R5)", "severity": "Info", "run": "R5", "commit": "3b58d30"}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-026", "event": "created", "by": "claude (security-audit R5)", "severity": "Low", "run": "R5", "commit": "3b58d30"}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-010", "event": "note", "by": "claude (security-audit R5)", "note": "Il percorso CI (token di upload) aggira i limiti per utente: vedi SEC-022."}
+{"ts": "2026-11-28T09:17:47Z", "id": "SEC-016", "event": "note", "by": "claude (security-audit R5)", "note": "Rivisto in R5: il broker è nel main (merge #57); resta da verificare con security-verify. Il token del broker è usato anche da access.github_allows via can_read (percorso con login della sessione)."}

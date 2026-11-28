@@ -1,10 +1,10 @@
 # Security findings: CodeCheck
 
-Last run R4 (audit, delta since R3) · commit 3c1f705 · 2026-11-28 · Gate: FAILED · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
+Last run R5 (audit, delta since R4) · commit 3b58d30 · 2026-11-28 · Gate: FAILED · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 6 | 4 |
+| Open | 0 | 0 | 1 | 9 | 6 |
 | Fixed, awaiting verify | 0 | 0 | 1 | 0 | 0 |
 | Verified | 0 | 1 | 3 | 3 | 2 |
 
@@ -101,6 +101,60 @@ Last run R4 (audit, delta since R3) · commit 3c1f705 · 2026-11-28 · Gate: FAI
 - **How to fix:** Non scrivere l'URL dei repository privati nel registro eventi (usare l'id del progetto), prevedere una scadenza configurabile dello storico e dichiarare retention e finalità. Cifrare i backup (già consigliato nella guida).
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
 - **Compliance:** Dati personali (GDPR, se in UE): definire retention e informativa (da verificare con il responsabile) (da verificare con il responsabile)
+
+### SEC-021 · Medium · Un archivio caricato dalla CI può far esaurire la memoria del fetcher (header tar GNU/PAX senza limite) e fermare le scansioni di tutti
+- **Where:** fetcher/fetcher_app/archive.py:52 (extract)
+- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** extract() apre l'archivio con tarfile in streaming e limita membri, file, byte scritti e tempo, ma tarfile legge per intero in memoria gli header di tipo GNU longname/longlink e PAX, la cui dimensione dichiarata non ha alcun tetto. Ho provato un archivio .tar.gz di 400 KB con un solo header longname dichiarato da 400 MiB: extract() ha raggiunto un picco di circa 1 GB di memoria prima di fallire. Il fetcher ha mem_limit 512m, quindi il kernel lo uccide. Il limite di 25 MiB sull'upload è sul file compresso: lo stesso schema comprime a ~1000:1. Il limite di tempo è controllato solo tra un membro e l'altro. Il percorso del clone con git non è interessato.
+- **Impact:** Chi ha un token di upload (qualunque utente invitato può crearne uno: basta scansionare un repository per diventare owner di un progetto) può ripetere l'invio, 20 volte all'ora per token, e tenere il fetcher, unico e condiviso, in crash-loop: le scansioni di tutti gli utenti restano ferme o falliscono. Nessuna lettura di dati altrui.
+- **How to fix:** Contare i byte decompressi con un lettore che interrompe oltre MAX_TOTAL_BYTES più un margine per gli header, ed eseguire l'estrazione in un processo figlio con RLIMIT_AS (per esempio 256 MiB) e timeout totale, così un MemoryError o un overrun uccide solo il figlio. In alternativa analizzare gli header con un parser proprio che rifiuta i tipi L, K, x, g oltre 64 KiB. Aggiungere un test con l'archivio descritto (dimensione dichiarata grande, archivio piccolo).
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
+
+### SEC-022 · Low · I limiti sulle scansioni da CI sono per token, non per utente: chi crea più token aggira l'equità e il budget orario
+- **Where:** api/app/ci.py:47 (_check), api/app/uploads.py:44 (MAX_TOKENS_PER_PROJECT)
+- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** Dopo il fix di SEC-010 un utente ha al massimo 2 scansioni attive e 10 all'ora. Il percorso CI usa invece come proprietario 'ci-<id token>' (owner_key) e conta attive e upload per token: 2 attive e 20 all'ora ciascuno. Ogni progetto ammette 10 token attivi e un utente può avere più progetti (uno per repository scansionato), quindi un solo utente invitato può avere centinaia di upload all'ora e riempire da solo MAX_QUEUED_TOTAL (20 in coda) e il worker, a scapito degli altri. Anche il budget orario per utente di _enqueue non si applica.
+- **Impact:** Un utente invitato può occupare la coda e l'unico worker (come in SEC-010, verificato per il percorso web) e rendere il servizio lento o 503 per gli altri.
+- **How to fix:** Contare attive e upload per utente che ha creato il token (created_by) o per progetto, oltre che per token; limitare i token attivi per utente e il numero di progetti con token; includere le scansioni CI nel budget orario dell'owner.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
+
+### SEC-023 · Low · Upload interrotti o lenti: file temporanei che restano fino a 2 ore, nessun tetto allo spazio del volume uploads e nessun timeout complessivo
+- **Where:** api/app/ci.py:116 (upload), api/app/uploads.py:50 (clean)
+- **Category:** A06:2025 · CWE-400 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** upload() cancella il file temporaneo per OverflowError, ValueError e OSError, ma non se il client si disconnette a metà (starlette solleva ClientDisconnect, che esce dal try): .tmp-<id> resta finché clean() non lo elimina dopo ORPHAN_SECONDS (2 ore). Il contatore di upload per token è già consumato, ma con 10 token per progetto e più progetti si arriva a molti GB; il volume uploads non ha quota e condivide il disco dell'host con il database. Non c'è un tempo massimo per la lettura del body né un controllo dello spazio libero prima di accettarlo. Non provato su un host reale.
+- **Impact:** Un utente invitato può riempire il disco dell'host con upload interrotti: il database SQLite e gli altri volumi smettono di scrivere, e il servizio si ferma per tutti.
+- **How to fix:** Gestire ClientDisconnect (e ogni eccezione) con un finally che elimina il temporaneo; tetto alla dimensione totale della cartella uploads (rifiuto 503 oltre soglia) e controllo dello spazio libero; timeout totale e velocità minima per il body; abbreviare ORPHAN_SECONDS per i .tmp.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
+
+### SEC-024 · Info · I link ai sorgenti delle scansioni da CI usano il commit dichiarato dalla CI, non verificato
+- **Where:** api/app/store.py:42 (source_url)
+- **Category:** A08:2025 · CWE-345 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** source_url() costruisce il link alla riga del risultato all'host del repository con lo SHA del commit; la docstring dice che è letto dal fetcher, ma per le scansioni da CI (source=ci) è l'header X-Commit inviato dal chiamante, validato solo nella forma. Chi ha il token può fare puntare i link a un commit diverso dal codice scansionato. L'interfaccia scrive '(reported)' e 'from CI' ma il link ai file è presentato come per le altre scansioni.
+- **Impact:** Link fuorvianti nei risultati; nessun accesso a dati. Il rischio è di fiducia, non di riservatezza.
+- **How to fix:** Per source=ci non generare i link ai sorgenti (o mostrarli con un'etichetta esplicita) e correggere la docstring.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
+
+### SEC-025 · Info · Un progetto alimentato solo da CI non è marcato privato: i membri vedono i risultati senza avere accesso al repository su GitHub
+- **Where:** api/app/ci.py:87 (_queue)
+- **Category:** A01:2025 · CWE-863 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** La protezione dei repository privati (ogni membro deve poter leggere il repository su GitHub) scatta solo se il progetto ha private=1, che è impostato quando una scansione dal sito ottiene un token dell'App. Un progetto che riceve solo upload da CI (per esempio per un repository privato su Codeberg o su GitHub senza l'App) non è mai marcato privato: l'owner decide chi aggiungere, ma Code Check non verifica che i membri abbiano diritto di leggere il codice.
+- **Impact:** Elenco di debolezze di un repository privato visibile a chi l'owner ha aggiunto, anche se non ha accesso al repository. Scelta dell'owner, ma non c'è un modo di imporre il vincolo.
+- **How to fix:** Dare all'owner un'opzione esplicita 'progetto privato' (solo owner e membri scelti, nessun controllo su GitHub) e dichiarare nella documentazione che per le scansioni da CI l'accesso ai risultati dipende solo dall'elenco dei membri.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
+
+### SEC-026 · Low · Aggiungere un membro per login può scegliere l'account sbagliato se due account hanno lo stesso login memorizzato
+- **Where:** api/app/membership.py:216 (add)
+- **Category:** A01:2025 · CWE-639 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** add() cerca l'account per login in accounts, dove login non è univoco e si aggiorna solo al successivo accesso di quell'account. Se un utente rinomina il proprio account GitHub e qualcun altro riprende il vecchio login ed entra, restano due righe con lo stesso login; la query usa fetchone senza ordinamento e restituisce in pratica la più vecchia, cioè l'ex titolare. L'owner pensa di aggiungere il nuovo titolare e dà accesso al progetto all'altro account. Per i repository privati il controllo su GitHub con il login della sessione resta, quindi il danno è limitato ai progetti pubblici o da CI.
+- **Impact:** Un account non voluto vede lo storico dei risultati di un progetto.
+- **How to fix:** Se la ricerca per login trova più account, rifiutare e chiedere l'id numerico (come per gli inviti), oppure preferire l'accesso più recente (last_login_at); mostrare all'owner l'id dell'account scelto.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
 
 ## Fixed, awaiting verification
 
