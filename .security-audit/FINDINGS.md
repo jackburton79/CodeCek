@@ -4,8 +4,8 @@ Last run R5 (audit, delta since R4) · commit 3b58d30 · 2026-11-28 · Gate: FAI
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 1 | 9 | 6 |
-| Fixed, awaiting verify | 0 | 0 | 1 | 0 | 0 |
+| Open | 0 | 0 | 0 | 9 | 6 |
+| Fixed, awaiting verify | 0 | 0 | 2 | 0 | 0 |
 | Verified | 0 | 1 | 3 | 3 | 2 |
 
 ## Open
@@ -102,15 +102,6 @@ Last run R5 (audit, delta since R4) · commit 3b58d30 · 2026-11-28 · Gate: FAI
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R4
 - **Compliance:** Dati personali (GDPR, se in UE): definire retention e informativa (da verificare con il responsabile) (da verificare con il responsabile)
 
-### SEC-021 · Medium · Un archivio caricato dalla CI può far esaurire la memoria del fetcher (header tar GNU/PAX senza limite) e fermare le scansioni di tutti
-- **Where:** fetcher/fetcher_app/archive.py:52 (extract)
-- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** extract() apre l'archivio con tarfile in streaming e limita membri, file, byte scritti e tempo, ma tarfile legge per intero in memoria gli header di tipo GNU longname/longlink e PAX, la cui dimensione dichiarata non ha alcun tetto. Ho provato un archivio .tar.gz di 400 KB con un solo header longname dichiarato da 400 MiB: extract() ha raggiunto un picco di circa 1 GB di memoria prima di fallire. Il fetcher ha mem_limit 512m, quindi il kernel lo uccide. Il limite di 25 MiB sull'upload è sul file compresso: lo stesso schema comprime a ~1000:1. Il limite di tempo è controllato solo tra un membro e l'altro. Il percorso del clone con git non è interessato.
-- **Impact:** Chi ha un token di upload (qualunque utente invitato può crearne uno: basta scansionare un repository per diventare owner di un progetto) può ripetere l'invio, 20 volte all'ora per token, e tenere il fetcher, unico e condiviso, in crash-loop: le scansioni di tutti gli utenti restano ferme o falliscono. Nessuna lettura di dati altrui.
-- **How to fix:** Contare i byte decompressi con un lettore che interrompe oltre MAX_TOTAL_BYTES più un margine per gli header, ed eseguire l'estrazione in un processo figlio con RLIMIT_AS (per esempio 256 MiB) e timeout totale, così un MemoryError o un overrun uccide solo il figlio. In alternativa analizzare gli header con un parser proprio che rifiuta i tipi L, K, x, g oltre 64 KiB. Aggiungere un test con l'archivio descritto (dimensione dichiarata grande, archivio piccolo).
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
-
 ### SEC-022 · Low · I limiti sulle scansioni da CI sono per token, non per utente: chi crea più token aggira l'equità e il budget orario
 - **Where:** api/app/ci.py:47 (_check), api/app/uploads.py:44 (MAX_TOKENS_PER_PROJECT)
 - **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
@@ -157,6 +148,18 @@ Last run R5 (audit, delta since R4) · commit 3b58d30 · 2026-11-28 · Gate: FAI
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
 
 ## Fixed, awaiting verification
+
+### SEC-021 · Medium · Un archivio caricato dalla CI può far esaurire la memoria del fetcher (header tar GNU/PAX senza limite) e fermare le scansioni di tutti
+- **Where:** fetcher/fetcher_app/archive.py:52 (extract)
+- **Category:** A06:2025 · CWE-770 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** extract() apre l'archivio con tarfile in streaming e limita membri, file, byte scritti e tempo, ma tarfile legge per intero in memoria gli header di tipo GNU longname/longlink e PAX, la cui dimensione dichiarata non ha alcun tetto. Ho provato un archivio .tar.gz di 400 KB con un solo header longname dichiarato da 400 MiB: extract() ha raggiunto un picco di circa 1 GB di memoria prima di fallire. Il fetcher ha mem_limit 512m, quindi il kernel lo uccide. Il limite di 25 MiB sull'upload è sul file compresso: lo stesso schema comprime a ~1000:1. Il limite di tempo è controllato solo tra un membro e l'altro. Il percorso del clone con git non è interessato.
+- **Impact:** Chi ha un token di upload (qualunque utente invitato può crearne uno: basta scansionare un repository per diventare owner di un progetto) può ripetere l'invio, 20 volte all'ora per token, e tenere il fetcher, unico e condiviso, in crash-loop: le scansioni di tutti gli utenti restano ferme o falliscono. Nessuna lettura di dati altrui.
+- **How to fix:** Contare i byte decompressi con un lettore che interrompe oltre MAX_TOTAL_BYTES più un margine per gli header, ed eseguire l'estrazione in un processo figlio con RLIMIT_AS (per esempio 256 MiB) e timeout totale, così un MemoryError o un overrun uccide solo il figlio. In alternativa analizzare gli header con un parser proprio che rifiuta i tipi L, K, x, g oltre 64 KiB. Aggiungere un test con l'archivio descritto (dimensione dichiarata grande, archivio piccolo).
+- **Root cause (dichiarata):** tarfile legge per intero in memoria gli header GNU longname/PAX e la dimensione che dichiarano non è limitata; il limite di 25 MiB era sul file compresso, quindi un archivio piccolo poteva far allocare gigabyte al fetcher (limite 512 MB).
+- **Fix:** extract() esegue l'estrazione in un processo figlio (fetcher_app.unpack) con RLIMIT_AS di 320 MiB e limite di tempo di 330 s: l'allocazione fallisce con MemoryError nel figlio, che esce con codice 2 e un motivo breve; il fetcher (29 MiB nella prova) non è toccato. Provato con l'archivio di 600 MiB dichiarati: picco del figlio 290 MiB. Test in fetcher/tests/test_archive.py (archivio ostile, uscita del figlio, motivo del rifiuto). Non provato: il container reale con il suo limite di memoria; il test del fetcher che richiede redis gira solo in CI.
+- **Fix commit:** c5a096a (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R5
 
 ### SEC-016 · Medium · La chiave privata della GitHub App sta nel container API, quello esposto a internet: chi lo compromette legge tutti i repository privati su cui l'App è installata
 - **Where:** docker-compose.yml:43 (services.api.volumes), api/app/github_app.py:116 (app_jwt)

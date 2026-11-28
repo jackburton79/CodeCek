@@ -1292,8 +1292,8 @@
       "impact": "Chi ha un token di upload (qualunque utente invitato può crearne uno: basta scansionare un repository per diventare owner di un progetto) può ripetere l'invio, 20 volte all'ora per token, e tenere il fetcher, unico e condiviso, in crash-loop: le scansioni di tutti gli utenti restano ferme o falliscono. Nessuna lettura di dati altrui.",
       "fix": "Contare i byte decompressi con un lettore che interrompe oltre MAX_TOTAL_BYTES più un margine per gli header, ed eseguire l'estrazione in un processo figlio con RLIMIT_AS (per esempio 256 MiB) e timeout totale, così un MemoryError o un overrun uccide solo il figlio. In alternativa analizzare gli header con un parser proprio che rifiuta i tipi L, K, x, g oltre 64 KiB. Aggiungere un test con l'archivio descritto (dimensione dichiarata grande, archivio piccolo).",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R5",
         "commit": "3b58d30",
@@ -1303,9 +1303,9 @@
         "run": "R5",
         "commit": "3b58d30"
       },
-      "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "rootCause": "tarfile legge per intero in memoria gli header GNU longname/PAX e la dimensione che dichiarano non è limitata; il limite di 25 MiB era sul file compresso, quindi un archivio piccolo poteva far allocare gigabyte al fetcher (limite 512 MB).",
+      "fixNote": "extract() esegue l'estrazione in un processo figlio (fetcher_app.unpack) con RLIMIT_AS di 320 MiB e limite di tempo di 330 s: l'allocazione fallisce con MemoryError nel figlio, che esce con codice 2 e un motivo breve; il fetcher (29 MiB nella prova) non è toccato. Provato con l'archivio di 600 MiB dichiarati: picco del figlio 290 MiB. Test in fetcher/tests/test_archive.py (archivio ostile, uscita del figlio, motivo del rifiuto). Non provato: il container reale con il suo limite di memoria; il test del fetcher che richiede redis gira solo in CI.",
+      "fixCommit": "c5a096a",
       "verification": null,
       "secret": null,
       "falsePositive": null,
