@@ -120,7 +120,7 @@
           {% if a.status == "completed" %}
           <td class="num t-high">{{ a.findings_high }}</td><td class="num t-medium">{{ a.findings_medium }}</td><td class="num t-low">{{ a.findings_low }}</td>
           {% else %}<td></td><td></td><td></td>{% endif %}
-          <td><a href="/analyses/{{ a.id }}">Open</a></td>
+          <td><a href="/analyses/{{ a.id }}">Open</a>{% if a.findings_ignored %} <span class="muted small" title="Not counted: ignored by the owner">+{{ a.findings_ignored }} ignored</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

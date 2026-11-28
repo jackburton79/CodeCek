@@ -240,7 +240,7 @@ def _dashboard(
     visible = access.visible(r, sess)
     items = [
         {**it, "role": visible[it["project"]].role}
-        for it in store.user_analyses(r, sess["uid"], MAX_LISTED)
+        for it in store.with_ignored(r, store.user_analyses(r, sess["uid"], MAX_LISTED))
         if it.get("project") in visible
     ]
     response = templates.TemplateResponse(
@@ -476,19 +476,40 @@ def api_analysis(
 ) -> dict:
     data = _load_scan(r, job_id, sess)
     data.pop("owner", None)
-    return {"id": str(job_id), **data}
+    # Counts leave out what the owner ignored; findings_ignored says how many that was.
+    [counted] = store.with_ignored(r, [{**data, "id": str(job_id)}])
+    return {"findings_ignored": "0", **counted}
 
 
 @router.get("/api/analyses/{job_id}/findings")
 def api_findings(
     job_id: uuid.UUID,
+    ignored: str | None = None,
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> list[dict]:
-    _load_scan(r, job_id, sess)
+    """The findings that count. With ?ignored=1 the ignored ones follow, each with an
+    `ignored` object (status, reason, by, created, review_by)."""
+    data = _load_scan(r, job_id, sess)
     if not history.has_findings(r, str(job_id)):
         raise HTTPException(status_code=404, detail="findings not available")
-    return history.load_findings(r, str(job_id))
+    rules = suppressions.for_scan(data["project"], store.started(data))
+    live, muted = suppressions.split(history.load_findings(r, str(job_id)), rules)
+    if not _flag(ignored):
+        return live
+    return live + [
+        {
+            **f,
+            "ignored": {
+                "status": s.status,
+                "reason": s.reason,
+                "by": s.created_by,
+                "created": s.created,
+                "review_by": suppressions.review_day(s.expires) or None,
+            },
+        }
+        for f, s in muted
+    ]
 
 
 @router.post("/analyses/{job_id}/delete")

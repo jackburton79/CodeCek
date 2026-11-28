@@ -14,7 +14,7 @@ from urllib.parse import quote, urlparse
 
 import redis
 
-from app import history
+from app import history, suppressions
 
 MAX_LISTED = 50  # scans shown on the dashboard
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -96,6 +96,35 @@ def _count(item: dict[str, str], severity: str) -> int:
         return 0
 
 
+def with_ignored(r: redis.Redis, scans: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The scans with their counts leaving out what the owner ignored (suppressions.py), and
+    `findings_ignored` saying how many that was. Scans of projects that ignore nothing, and
+    scans that start before the first entry, are returned as they are and cost nothing."""
+    done = [s for s in scans if s.get("status") == "completed" and s.get("project")]
+    entries = suppressions.for_projects({s["project"] for s in done})
+    if not entries:
+        return scans
+    adjusted = []
+    for scan in scans:
+        rules = suppressions.in_force(entries.get(scan.get("project", ""), []), started(scan))
+        if scan.get("status") != "completed" or not rules:
+            adjusted.append(scan)
+            continue
+        live, ignored = suppressions.split(load_findings(r, scan["id"]), rules)
+        if not ignored:
+            adjusted.append(scan)
+            continue
+        counts = Counter(f.get("severity") for f in live)
+        adjusted.append(
+            {
+                **scan,
+                **{f"findings_{s}": str(counts.get(s, 0)) for s in SEVERITY_ORDER},
+                "findings_ignored": str(len(ignored)),
+            }
+        )
+    return adjusted
+
+
 def project_analyses(r: redis.Redis, pid: str) -> list[dict[str, str]]:
     """The analyses of one project, newest first. Callers check access first (access.py)."""
     return history.project_scans(r, pid)
@@ -135,7 +164,7 @@ def summarize(
 def list_projects(r: redis.Redis, uid: str, visible: dict) -> list[dict[str, Any]]:
     """The projects in `visible` (access.visible), the one with the newest scan first."""
     groups: dict[str, list[dict[str, str]]] = {}
-    for a in user_analyses(r, uid):  # newest first, so each group keeps that order
+    for a in with_ignored(r, user_analyses(r, uid)):  # newest first, so each group keeps that order
         if a.get("project") in visible:
             groups.setdefault(a["project"], []).append(a)
     rows = [
