@@ -23,6 +23,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -51,6 +52,10 @@ UPLOADS_PER_HOUR = 20  # per token, inside the per-user limit above
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,100}")
 CLEAN_SECONDS = 60
+UPLOAD_SECONDS = 600  # the whole body must arrive within this time (a slow or stalled sender)
+TMP_ORPHAN_SECONDS = 15 * 60  # a half-written file nobody is writing any more (> UPLOAD_SECONDS)
+MAX_DIR_BYTES = 1024 * 1024 * 1024  # archives waiting for the fetcher, and partial uploads
+MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024  # free space the disk must keep for the database
 ORPHAN_SECONDS = 2 * 3600  # an archive nobody fetched within this time is deleted anyway
 _NEEDED_BY_FETCHER = {"queued", "fetching"}
 _FILE = re.compile(r"([0-9a-f-]{36})\.tar\.gz")
@@ -69,6 +74,17 @@ class Token(NamedTuple):
 
 def uploads_dir() -> Path:
     return Path(os.environ.get("UPLOADS_DIR", "/uploads"))
+
+
+def has_room() -> bool:
+    """False when the uploads folder is full or the disk is nearly (SEC-023): new uploads wait."""
+    folder = uploads_dir()
+    try:
+        used = sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        return False
+    return used < MAX_DIR_BYTES and free > MIN_FREE_BYTES
 
 
 def archive_path(job_id: str) -> Path:
@@ -194,7 +210,14 @@ def clean(r: redis.Redis, now: float | None = None) -> int:
     for path in entries:
         match = _FILE.fullmatch(path.name)
         if match is None:
-            if path.name.startswith(".tmp-") and now - path.stat().st_mtime > ORPHAN_SECONDS:
+            try:
+                stale = (
+                    path.name.startswith(".tmp-")
+                    and now - path.stat().st_mtime > TMP_ORPHAN_SECONDS
+                )
+            except OSError:
+                continue
+            if stale:
                 path.unlink(missing_ok=True)
             continue
         status = r.hget(f"analysis:{match.group(1)}", "status")
