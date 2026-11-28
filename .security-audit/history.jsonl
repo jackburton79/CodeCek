@@ -66,3 +66,7 @@
 {"ts": "2026-11-28T09:32:54Z", "id": "SEC-022", "event": "status", "from": "Open", "to": "Fixed", "commit": "cc3bb7a", "by": "claude, su richiesta di jackburton79"}
 {"ts": "2026-11-28T09:32:54Z", "id": "SEC-023", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79"}
 {"ts": "2026-11-28T09:32:54Z", "id": "SEC-023", "event": "status", "from": "Open", "to": "Fixed", "commit": "200fd75", "by": "claude, su richiesta di jackburton79"}
+{"ts": "2026-11-28T09:37:36Z", "id": "SEC-016", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R7)", "commit": "c69680a"}
+{"ts": "2026-11-28T09:37:36Z", "id": "SEC-021", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R7)", "commit": "c69680a"}
+{"ts": "2026-11-28T09:37:36Z", "id": "SEC-022", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R7)", "commit": "c69680a"}
+{"ts": "2026-11-28T09:37:36Z", "id": "SEC-023", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R7)", "commit": "c69680a"}
