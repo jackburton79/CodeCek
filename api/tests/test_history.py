@@ -233,3 +233,26 @@ def test_source_links_are_built_only_from_safe_values():
         assert store.source_url(ok, {"file": bad, "line": 1}) is None
     quoted = store.source_url(ok, {"file": 'a"><script>.py', "line": 1})
     assert '"' not in quoted and "<" not in quoted
+
+
+def test_export_downloads_the_findings_with_the_filters(client, env):
+    _login(client)
+    job_id = _create(client, env)
+    _complete(env, job_id, [_finding("sql", "high"), _finding("style", "low")])
+    res = client.get(f"/analyses/{job_id}/export.md")
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/markdown")
+    assert res.headers["content-disposition"].startswith('attachment; filename="codecek-')
+    assert "`sql`" in res.text and "`style`" in res.text
+    only = client.get(f"/analyses/{job_id}/export.md?severity=high").text
+    assert "`sql`" in only and "`style`" not in only
+    assert "Filters: severity high" in only
+
+
+def test_export_is_for_members_only(client, env):
+    _login(client)
+    job_id = _create(client, env)
+    _complete(env, job_id, [_finding()])
+    other = TestClient(app, follow_redirects=False)
+    _login(other, "dev-b")
+    assert other.get(f"/analyses/{job_id}/export.md").status_code == 404
