@@ -365,4 +365,7 @@ def test_the_list_shows_the_name_and_the_full_address_is_on_the_project_page(cli
     assert ">one/same</a>" in listing and ">two/same</a>" in listing  # a shared name gets its owner
     assert ">github.com/owner/alpha</a>" not in listing
     pid = store.project_id("https://github.com/owner/alpha")
-    assert "github.com/owner/alpha" in client.get(f"/projects/{pid}").text
+    page = client.get(f"/projects/{pid}").text
+    assert '<h1 class="repo">alpha</h1>' in page  # the title is the name too
+    assert "github.com/owner/alpha" in page  # the full address stays in the details
+    assert "<title>alpha · CodeCek</title>" in page
