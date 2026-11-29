@@ -42,9 +42,14 @@ cleanup() {
 trap cleanup EXIT
 
 compose() { # <project dir> <tag> <compose args...>
-  local dir="$1" t="$2"
+  local dir="$1" t="$2" acl=""
   shift 2
-  (cd "$dir" && TAG="$t" docker compose --env-file "$BASE/.env" -p codecheck \
+  # Redis reads its ACL rules from entrypoint.sh when it starts. Compose recreates a container
+  # only when its configuration changes, not when a mounted file does, so the file's hash is part
+  # of Redis's configuration: new rules restart Redis, otherwise it keeps running with the old ones
+  # and the services of the new release are refused (NOPERM).
+  [[ -f "$dir/infra/redis/entrypoint.sh" ]] && acl="$(sha256sum "$dir/infra/redis/entrypoint.sh" | cut -c1-16)"
+  (cd "$dir" && REDIS_ACL_REV="$acl" TAG="$t" docker compose --env-file "$BASE/.env" -p codecheck \
     -f docker-compose.yml -f deploy/docker-compose.prod.yml "$@")
 }
 

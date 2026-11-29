@@ -171,6 +171,9 @@ services:
     volumes:
       - ./infra/redis/entrypoint.sh:/entrypoint.sh:ro
     environment:
+      # Set by deploy.sh to the hash of entrypoint.sh: a change recreates this container (the
+      # file is only read at start, and Compose does not notice a changed bind-mounted file).
+      REDIS_ACL_REV: ${REDIS_ACL_REV:-}
       REDIS_API_PASSWORD: ${REDIS_API_PASSWORD:?set REDIS_API_PASSWORD in .env}
       REDIS_FETCHER_PASSWORD: ${REDIS_FETCHER_PASSWORD:?set REDIS_FETCHER_PASSWORD in .env}
       REDIS_WORKER_PASSWORD: ${REDIS_WORKER_PASSWORD:?set REDIS_WORKER_PASSWORD in .env}
