@@ -1,10 +1,10 @@
 # Security findings: CodeCheck
 
-Last run R7 (quick verify) · commit c69680a · 2026-11-28 · Gate: PASSED (quick verify, copertura ridotta: manca la verifica completa per il sign-off) · Coverage: Reduced (nessuno scanner disponibile: segreti, codice, dipendenze, infrastruttura e CI coperti solo dalla revisione manuale)
+Last run R8 (full verify, revisione manuale) · commit 1a3c403 · 2026-11-29 · Gate: PASSED · Sign-off: jackburton79 (Product Owner), 2026-11-29, copertura ridotta · Coverage: Reduced
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 8 | 6 |
+| Open | 0 | 0 | 0 | 9 | 7 |
 | Fixed, awaiting verify | 0 | 0 | 0 | 0 | 0 |
 | Verified | 0 | 1 | 5 | 5 | 2 |
 
@@ -137,6 +137,24 @@ Last run R7 (quick verify) · commit c69680a · 2026-11-28 · Gate: PASSED (quic
 - **Impact:** Un account bloccato per abuso, o un ex membro, può continuare a far partire scansioni (con le sue quote) finché un owner non revoca i token a mano; chi non sa che esistono non lo fa.
 - **How to fix:** In authenticate() rifiutare se l'account creatore è bloccato o non è più membro (con ruolo almeno scanner) del progetto; oppure revocare i suoi token in blocco quando viene bloccato, rimosso o esce. Mostrare agli owner chi ha creato ogni token.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R6
+
+### SEC-028 · Low · Il repository analizzato può escludere il proprio codice dall'analisi con i suoi file di configurazione e i commenti di soppressione (Semgrep, Bandit)
+- **Where:** worker/worker_app/scanner.py:103 (run_semgrep); worker/worker_app/scanner.py:293 (run_bandit)
+- **Category:** A06:2025 · CWE-693 · Confidence: Likely
+- **Found by:** AI review
+- **What's wrong:** run_semgrep non passa --disable-nosem né ignora .semgrepignore: un '# nosemgrep' nel codice analizzato spegne la regola su quella riga e un .semgrepignore nella radice esclude interi file. run_bandit passa -c, --ignore-nosec e usa un config proprio, ma non passa --ini: Bandit cerca da solo un file .bandit dentro la cartella analizzata e ne usa skips/exclude (da verificare sulla versione 1.9.4: Bandit non è installabile qui). Gitleaks invece è già blindato (--ignore-gitleaks-allow, --gitleaks-ignore-path vuoto) e il commento in scanner.py (riga 253) dichiara che un repository non deve poter spegnere lo scanner: la protezione è incompleta.
+- **Impact:** Chi controlla il repository (un repo di terzi analizzato da un utente invitato, o un contributore) può far risultare pulito codice che non lo è. Il proprietario del repository può comunque ignorare i risultati; il rischio è per chi legge l'esito senza essere l'autore del codice.
+- **How to fix:** Semgrep: aggiungere --disable-nosem e non leggere .semgrepignore (--x-ignore-semgrepignore-files, da verificare per versione) oppure passare un --exclude controllato da noi; Bandit: passare --ini con un file vuoto nostro (o -c e controllare che .bandit non venga letto). Aggiungere nei test del worker un repository con '# nosemgrep', .semgrepignore e .bandit che deve produrre comunque i risultati.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R8
+
+### SEC-029 · Info · Input non validato in due rotte nuove: cifre Unicode in 'seq' del form di esclusione danno un errore 500; 'cwe' e 'tool' entrano nell'export Markdown fuori da un code span
+- **Where:** api/app/ignore_routes.py:48 (_target); api/app/export.py:58 (_line)
+- **Category:** A10:2025 · CWE-20 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** _target usa seq.isdigit() e poi int(seq): str.isdigit() è vero anche per '²' e simili, int('²') solleva ValueError e la pagina risponde 500 (verificato in locale con Python). Serve la sessione del proprietario del progetto. In export._line i campi 'tool' e 'cwe' sono scritti come testo semplice tra parentesi, mentre rule, file e messaggio sono in un code span; oggi i valori vengono dai nostri normalizzatori e dalle nostre regole, non dal repository, quindi non è sfruttabile.
+- **Impact:** Solo un errore 500 per un utente già autorizzato, e un'incoerenza che un cambiamento futuro del worker potrebbe rendere un problema di Markdown nel file esportato.
+- **How to fix:** Usare seq.isascii() and seq.isdigit() (o try/except ValueError su int) e mettere tool e cwe nel code span dell'export.
+- **Owner:** n/d · **Ticket:** n/d · **First seen:** R8
 
 ## Fixed, awaiting verification
 
