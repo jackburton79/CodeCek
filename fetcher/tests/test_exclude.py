@@ -28,17 +28,67 @@ FILES = ["a.cpp", "src/b.cpp", "src/b.py", "lib/x.c", "lib/deep/y.c", "src/lib/z
 @pytest.mark.parametrize(
     ("patterns", "left"),
     [
-        (["*.cpp"], ["README.md", "gen/o.py", "lib/deep/y.c", "lib/x.c", "src/b.py",
-                     "src/gen/o.py", "src/lib/z.c"]),  # fmt: skip
-        (["lib/*"], ["README.md", "a.cpp", "gen/o.py", "src/b.cpp", "src/b.py", "src/gen/o.py",
-                     "src/lib/z.c"]),  # fmt: skip
-        (["/lib"], ["README.md", "a.cpp", "gen/o.py", "src/b.cpp", "src/b.py", "src/gen/o.py",
-                    "src/lib/z.c"]),  # fmt: skip
+        (
+            ["*.cpp"],
+            [
+                "README.md",
+                "gen/o.py",
+                "lib/deep/y.c",
+                "lib/x.c",
+                "src/b.py",
+                "src/gen/o.py",
+                "src/lib/z.c",
+            ],
+        ),  # fmt: skip
+        (
+            ["lib/*"],
+            [
+                "README.md",
+                "a.cpp",
+                "gen/o.py",
+                "src/b.cpp",
+                "src/b.py",
+                "src/gen/o.py",
+                "src/lib/z.c",
+            ],
+        ),  # fmt: skip
+        (
+            ["/lib"],
+            [
+                "README.md",
+                "a.cpp",
+                "gen/o.py",
+                "src/b.cpp",
+                "src/b.py",
+                "src/gen/o.py",
+                "src/lib/z.c",
+            ],
+        ),  # fmt: skip
         (["lib/"], ["README.md", "a.cpp", "gen/o.py", "src/b.cpp", "src/b.py", "src/gen/o.py"]),
-        (["**/gen/"], ["README.md", "a.cpp", "lib/deep/y.c", "lib/x.c", "src/b.cpp", "src/b.py",
-                       "src/lib/z.c"]),  # fmt: skip
-        (["src/*.py", "README.md"], ["a.cpp", "gen/o.py", "lib/deep/y.c", "lib/x.c", "src/b.cpp",
-                                      "src/gen/o.py", "src/lib/z.c"]),  # fmt: skip
+        (
+            ["**/gen/"],
+            [
+                "README.md",
+                "a.cpp",
+                "lib/deep/y.c",
+                "lib/x.c",
+                "src/b.cpp",
+                "src/b.py",
+                "src/lib/z.c",
+            ],
+        ),  # fmt: skip
+        (
+            ["src/*.py", "README.md"],
+            [
+                "a.cpp",
+                "gen/o.py",
+                "lib/deep/y.c",
+                "lib/x.c",
+                "src/b.cpp",
+                "src/gen/o.py",
+                "src/lib/z.c",
+            ],
+        ),  # fmt: skip
         ([], sorted(FILES)),
     ],
 )
