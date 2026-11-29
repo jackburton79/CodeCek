@@ -370,3 +370,70 @@ def test_the_list_shows_the_name_and_the_full_address_is_on_the_project_page(cli
     assert '<h1 class="repo">alpha</h1>' in page  # the title is the name too
     assert "github.com/owner/alpha" in page  # the full address stays in the details
     assert "<title>alpha · CodeCek</title>" in page
+
+
+def test_the_scan_form_takes_paths_to_leave_out(client, env):
+    _login(client)
+    assert 'name="exclude"' in client.get("/").text
+    res = _scan_form(client, env, exclude="# generated\n*.cpp\nlib/\n*.cpp")
+    assert res.status_code == 303
+    job = _queued_job(env)
+    assert job["exclude"] == ["*.cpp", "lib/"]
+    assert env.hget(f"analysis:{job['id']}", "exclude") == "*.cpp\nlib/"
+    page = client.get(f"/analyses/{job['id']}").text
+    assert "Left out of this scan" in page and "<code>lib/</code>" in page
+
+
+def test_a_bad_path_pattern_is_refused_and_kept_in_the_form(client, env):
+    _login(client)
+    res = _scan_form(client, env, exclude="ok/\n../etc")
+    assert res.status_code == 422
+    assert "Line 2" in res.text and "../etc" in res.text
+    assert env.llen("analysis:jobs") == 0
+
+
+def test_a_scan_without_paths_has_no_exclude_field(client, env):
+    _login(client)
+    _scan_form(client, env)
+    job = _queued_job(env)
+    assert "exclude" not in job
+    assert env.hget(f"analysis:{job['id']}", "exclude") is None
+
+
+def _set_exclusions(client, env, pid, text):
+    data = {"csrf_token": _csrf_of(env, _uid(env)), "patterns": text}
+    return client.post(f"/projects/{pid}/exclusions", data=data, headers=ORIGIN)
+
+
+def test_the_owner_sets_the_paths_every_scan_of_the_project_leaves_out(client, env, monkeypatch):
+    monkeypatch.setattr("app.web.MAX_ACTIVE_PER_USER", 10)  # three scans in a row here
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    _seed(env, uid, repo, 1000, [_finding("r1")])
+    pid = store.project_id(repo)
+    res = _set_exclusions(client, env, pid, "vendor/\n*.min.js")
+    assert res.status_code == 303
+    assert "vendor/" in client.get(f"/projects/{pid}").text
+    # Rescan and a scan with its own paths: the project's come first, then the scan's.
+    assert _rescan(client, env, uid, pid).status_code == 303
+    assert _queued_job(env)["exclude"] == ["vendor/", "*.min.js"]
+    env.delete(f"rl:submit:{uid}")
+    _scan_form(client, env, exclude="docs/\nvendor/")
+    assert _queued_job(env)["exclude"] == ["vendor/", "*.min.js", "docs/"]
+    assert _set_exclusions(client, env, pid, "").status_code == 303  # clearing the list
+    env.delete(f"rl:submit:{uid}")
+    _rescan(client, env, uid, pid)
+    assert "exclude" not in _queued_job(env)
+
+
+def test_a_bad_project_list_is_refused(client, env):
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    _seed(env, uid, repo, 1000, [_finding("r1")])
+    pid = store.project_id(repo)
+    res = _set_exclusions(client, env, pid, "a/../b")
+    assert res.status_code == 422 and "Line 1" in res.text
+    res = client.post(f"/projects/{pid}/exclusions", data={"patterns": "x"}, headers=ORIGIN)
+    assert res.status_code == 422  # no CSRF token

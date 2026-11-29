@@ -112,13 +112,14 @@ def fetch(
             if upload:
                 # The name comes from the validated job id, never from the job's content.
                 extract(UPLOADS / f"{job_id}.tar.gz", src)
-                sanitize_tree(src)
-                checkout: dict[str, str] = {}  # commit and branch were reported by the CI
+                excluded = sanitize_tree(src, job.get("exclude"))
+                # Commit and branch were reported by the CI.
+                checkout: dict[str, str] = {"excluded": str(excluded)} if job.get("exclude") else {}
             else:
                 token = job.get("token")
                 if token is not None and not isinstance(token, str):
                     raise FetchError("invalid credentials for this repository")
-                checkout = clone(str(job["repo_url"]), src, token)
+                checkout = clone(str(job["repo_url"]), src, token, job.get("exclude"))
     except (FetchError, OSError) as exc:
         with finishing():
             shutil.rmtree(workdir, ignore_errors=True)

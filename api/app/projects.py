@@ -10,7 +10,17 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from pydantic import ValidationError
 
-from app import access, catalog, events, github_app, membership, store, suppressions, uploads
+from app import (
+    access,
+    catalog,
+    events,
+    exclusions,
+    github_app,
+    membership,
+    store,
+    suppressions,
+    uploads,
+)
 from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
@@ -171,6 +181,8 @@ def _project_page(
             not_compared=sorted(store.tools_of(older) ^ store.tools_of(newer))
             if common is not None
             else [],
+            # Files left out in one scan and not in the other show up as new or resolved.
+            exclusions_differ=older.get("exclude", "") != newer.get("exclude", ""),
         )
     response = templates.TemplateResponse(
         request,
@@ -180,6 +192,8 @@ def _project_page(
             "project": summary,
             "name": store.repo_name(project.repo_url),
             "analyses": analyses,
+            "exclusions": exclusions.of_project(pid),
+            "exclusion_help": exclusions.HELP,
             "diff": diff,
             "error": error,
             "running": bool(analyses) and analyses[0].get("status") in ACTIVE_STATUSES,
@@ -243,6 +257,35 @@ def rescan(
             retry_after=refusal.retry_after,
         )
     return RedirectResponse(f"/analyses/{job_id}", status_code=303)
+
+
+@router.post("/projects/{pid}/exclusions")
+def set_exclusions(
+    request: Request,
+    pid: str,
+    csrf_token: str = Form(max_length=200),
+    patterns: str = Form(default="", max_length=exclusions.MAX_PATTERNS * 210),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """The paths left out of every scan of this project (owner only). Scans already made keep
+    what they show; the list applies from the next scan."""
+    _check_csrf(sess, csrf_token)
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    project = access.require(r, sess, pid, "owner")
+    try:
+        parsed = exclusions.parse(patterns)
+    except exclusions.ExclusionError as exc:
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+    exclusions.set_project(pid, parsed, sess["login"])
+    events.record(
+        "info",
+        "project.exclusions",
+        f"{project.repo_url}: {len(parsed)} excluded pattern(s)",
+        actor=sess["login"],
+    )
+    return RedirectResponse(f"/projects/{pid}#exclusions", status_code=303)
 
 
 def _members_change(

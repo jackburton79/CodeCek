@@ -24,6 +24,7 @@ from app import (
     catalog,
     db,
     events,
+    exclusions,
     export,
     findings_view,
     github_app,
@@ -179,6 +180,7 @@ def submit_analysis(
     actor: str = "",
     tools: list[str] | None = None,
     project: str | None = None,
+    exclude: list[str] | None = None,
 ) -> tuple[str | None, Refusal | None]:
     """Queue a new analysis of an already validated URL: (job id, None) or (None, why not).
 
@@ -187,7 +189,7 @@ def submit_analysis(
     the user may scan; without it the scan goes to membership.for_new_scan().
     """
     tools = tools or catalog.default_ids()
-    job_id, refusal = _enqueue(r, uid, repo_url, tools, actor, project)
+    job_id, refusal = _enqueue(r, uid, repo_url, tools, actor, project, exclude or [])
     if refusal:
         events.record("warning", "scan.refused", refusal.message, actor=actor)
     else:
@@ -226,6 +228,7 @@ def _enqueue(
     tools: list[str],
     login: str = "",
     project: str | None = None,
+    exclude: list[str] | None = None,
 ) -> tuple[str | None, Refusal | None]:
     # Capacity checks come before the hourly budget so a refused request does not use it up.
     # They are checked, then acted on, without a lock: under a burst the limits can be
@@ -237,7 +240,7 @@ def _enqueue(
     if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
         return None, Refusal("The service is busy: try again in a few minutes.", 503, 120)
     if not allow(r, f"rl:submit:{uid}", SCANS_PER_HOUR, 3600):
-        return None, Refusal("Limit of 10 scans per hour reached.", 429)
+        return None, Refusal(f"Limit of {SCANS_PER_HOUR} scans per hour reached.", 429)
     # After the hourly budget, so it also bounds how often GitHub is asked.
     token, refusal = _private_token(repo_url, login)
     if refusal:
@@ -248,6 +251,9 @@ def _enqueue(
         membership.mark_private(project)
     job_id = str(uuid.uuid4())
     key = f"analysis:{job_id}"
+    # The project's list (set by its owner) and the scan's own; kept on the scan so the history
+    # says what was left out.
+    patterns = exclusions.for_scan(project, exclude)
     data = {
         "status": "queued",
         "repo_url": repo_url,
@@ -256,12 +262,15 @@ def _enqueue(
         "by": login,  # shown to the other members of the project
         "created": str(int(time.time())),
         **({"private": "1"} if token else {}),
+        **({"exclude": "\n".join(patterns)} if patterns else {}),
     }
     r.hset(key, mapping=data)
     r.expire(key, RESULT_TTL_SECONDS)
     # The row exists before the job is queued, so a scan can never finish unrecorded.
     history.record_queued(job_id, uid, repo_url, project, data)
-    job = {"id": job_id, "repo_url": repo_url, "tools": tools}
+    job: dict[str, object] = {"id": job_id, "repo_url": repo_url, "tools": tools}
+    if patterns:
+        job["exclude"] = patterns
     if token:
         github_app.remember(r, job_id, token)
         job["token"] = token  # read once by the fetcher (BLPOP removes it from the queue)
@@ -278,6 +287,7 @@ def _dashboard(
     status_code: int = 200,
     retry_after: int | None = None,
     selected: list[str] | None = None,
+    exclude_text: str = "",
 ) -> Response:
     visible = access.visible(r, sess)
     items = [
@@ -288,7 +298,14 @@ def _dashboard(
     response = templates.TemplateResponse(
         request,
         "dashboard.html",
-        {"sess": sess, "items": items, "error": error, "selected": selected},
+        {
+            "sess": sess,
+            "items": items,
+            "error": error,
+            "selected": selected,
+            "exclude_text": exclude_text,
+            "exclusion_help": exclusions.HELP,
+        },
         status_code=status_code,
     )
     if retry_after is not None:
@@ -325,10 +342,18 @@ def create_analysis(
     csrf_token: str = Form(max_length=200),
     tools: Annotated[list[str] | None, Form()] = None,
     tools_form: str = Form(default="", max_length=5),
+    exclude: str = Form(default="", max_length=exclusions.MAX_PATTERNS * 210),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     _check_csrf(sess, csrf_token)
+    try:
+        extra = exclusions.parse(exclude)
+    except exclusions.ExclusionError as exc:
+        return _dashboard(
+            request, r, sess, error=str(exc), status_code=422, selected=tools or [],
+            exclude_text=exclude,
+        )  # fmt: skip
     try:
         req = AnalysisRequest(repo_url=repo_url)
     except ValidationError as exc:
@@ -340,7 +365,9 @@ def create_analysis(
         selection = catalog.parse(tools or []) if tools_form else catalog.default_ids()
     except ValueError as exc:
         return _dashboard(request, r, sess, error=str(exc), status_code=422, selected=tools or [])
-    job_id, refusal = submit_analysis(r, sess["uid"], req.repo_url, sess["login"], selection)
+    job_id, refusal = submit_analysis(
+        r, sess["uid"], req.repo_url, sess["login"], selection, exclude=extra
+    )
     if refusal:
         return _dashboard(
             request,

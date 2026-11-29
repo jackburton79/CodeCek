@@ -33,6 +33,12 @@
     {% endfor %}
     <p class="muted small">A tool is skipped, with a note in the result, when the repository has no files it can analyze.</p>
   </details>
+  <details class="tools">
+    <summary>Excluded paths <span class="muted">leave files out of this scan</span></summary>
+    <label for="scan-exclude" class="sr-only">Paths to leave out of this scan, one pattern per line</label>
+    <textarea id="scan-exclude" name="exclude" form="scanform" rows="4" maxlength="10500" spellcheck="false" placeholder="*.cpp&#10;lib/">{{ exclude_text or "" }}</textarea>
+    <p class="muted small">{{ exclusion_help }} They add to the ones the project owner has set, and apply to this scan only. Excluded files are not checked for secrets either.</p>
+  </details>
   <div class="chips">
     Supported hosts <span class="chip">github.com</span><span class="chip">gitlab.com</span><span class="chip">codeberg.org</span>
     <span class="push">The last 100 scans of each repository are kept</span>

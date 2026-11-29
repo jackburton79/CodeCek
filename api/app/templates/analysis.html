@@ -59,6 +59,9 @@
   <p class="alert error" role="alert">No file is in a language covered by the current rules (Python, JavaScript/TypeScript, C/C++, private keys). Zero issues here does not mean the code is safe.</p>
   {% endif %}
 
+  {% if data.exclude %}
+  <p class="alert warn small" role="status">Left out of this scan{% if data.excluded %} ({{ data.excluded }} path{{ "s" if data.excluded != "1" }} matched){% endif %}: {% for p in data.exclude.split("\n") %}<code>{{ p }}</code>{{ ", " if not loop.last }}{% endfor %}</p>
+  {% endif %}
   {% if notice %}<p class="alert ok" role="status">{{ notice }}</p>{% endif %}
 
   <section class="grid" aria-label="Issues by severity">
