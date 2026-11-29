@@ -36,7 +36,7 @@ from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
 from app.sessions import destroy_session, load_session
-from app.settings import SettingsError, auth_mode, cookie_name
+from app.settings import SettingsError, auth_mode, cookie_name, int_limit
 from app.version import app_version
 
 log = logging.getLogger("codecheck.web")
@@ -51,8 +51,11 @@ DEFAULT_PAGE_SIZE = 25
 MAX_LISTED = 50
 # Capacity limits (SEC-010): one worker processes jobs in sequence, so a few accepted jobs
 # per owner and a short global queue keep one user from starving the others.
-MAX_ACTIVE_PER_USER = 2  # analyses queued or running at the same time
-MAX_QUEUED_TOTAL = 20  # jobs waiting for the fetcher or the worker, all users together
+# Quotas: LIMIT_* in .env (see settings.int_limit); the ceilings are fixed here.
+SCANS_PER_HOUR = int_limit("LIMIT_SCANS_PER_HOUR", 10, 100)  # per user
+MAX_ACTIVE_PER_USER = int_limit("LIMIT_ACTIVE_SCANS_PER_USER", 2, 10)  # queued or running
+# Jobs waiting for the fetcher or the worker, all users together.
+MAX_QUEUED_TOTAL = int_limit("LIMIT_QUEUED_SCANS", 20, 200)
 # A job still "active" after this long is stuck (a service died mid-job), not working.
 ACTIVE_MAX_AGE_SECONDS = 3600
 
@@ -232,7 +235,7 @@ def _enqueue(
         )
     if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
         return None, Refusal("The service is busy: try again in a few minutes.", 503, 120)
-    if not allow(r, f"rl:submit:{uid}", 10, 3600):
+    if not allow(r, f"rl:submit:{uid}", SCANS_PER_HOUR, 3600):
         return None, Refusal("Limit of 10 scans per hour reached.", 429)
     # After the hourly budget, so it also bounds how often GitHub is asked.
     token, refusal = _private_token(repo_url, login)

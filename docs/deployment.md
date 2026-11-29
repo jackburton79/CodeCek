@@ -126,6 +126,10 @@ Production includes Caddy (`deploy/docker-compose.prod.yml`, never the developme
 
 For the very first deployment set `ACME_CA` to the staging directory (the browser will warn about the certificate, which is expected), check that Caddy gets a certificate (`docker logs codecheck-caddy-1`), then remove the line and redeploy. The API also stays bound to `127.0.0.1:8000` on the VM for an SSH tunnel in emergencies.
 
+## Quotas
+
+Six per-user and system quotas can be changed in `.env` on the VM (names, defaults and ceilings in `.env.example`: scans per hour, scans running at once, queued scans, new projects per hour, CI uploads per token and per user). After editing, run `docker compose up -d api` in `/opt/codecheck/app` to apply them. A value that is not a whole number between 1 and the ceiling stops the API at start-up with a message in `docker compose logs api`; the ceilings are in the code and cannot be raised from `.env`. Everything else (request size, scan timeouts, container memory, history length) stays fixed in the code or in the compose file.
+
 ## Residual risk
 
 - A key that can run `docker compose` is effectively root on the VM. The forced command, the root-owned script, the exact-content bundle check, the fixed registry (`IMAGE_PREFIX` lives on the VM) and the required approval limit what a compromised pipeline can do, but cannot remove the risk. Keep the VM dedicated to this application.

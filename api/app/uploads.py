@@ -36,6 +36,7 @@ from typing import NamedTuple
 import redis
 
 from app import db
+from app.settings import int_limit
 
 log = logging.getLogger("codecheck.uploads")
 
@@ -46,9 +47,11 @@ MAX_TOKENS_PER_PROJECT = 10
 # Limits follow the person who created a token, not the token (SEC-022): otherwise anyone could
 # multiply them by creating more tokens or more projects.
 MAX_TOKENS_PER_USER = 10  # active, across all projects
-UPLOADS_PER_USER_PER_HOUR = 30  # all of a user's tokens together
+# All of a user's tokens together.
+UPLOADS_PER_USER_PER_HOUR = int_limit("LIMIT_UPLOADS_PER_USER_PER_HOUR", 30, 300)
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # compressed; the fetcher bounds the unpacked size
-UPLOADS_PER_HOUR = 20  # per token, inside the per-user limit above
+# Per token, inside the per-user limit above.
+UPLOADS_PER_HOUR = int_limit("LIMIT_UPLOADS_PER_TOKEN_PER_HOUR", 20, 200)
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,100}")
 CLEAN_SECONDS = 60
