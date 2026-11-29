@@ -20,6 +20,9 @@
   </div>
   <div class="actions">
     <a class="button secondary" href="/projects/{{ pid }}">All scans of this repository</a>
+    {% if data.status == "completed" %}
+    <a class="button secondary" href="/analyses/{{ job_id }}/export.md{% if flt.narrowed %}?{{ flt.query() | urlencode }}{% endif %}" download title="Findings as a Markdown file, with the filters now applied">Export (Markdown)</a>
+    {% endif %}
     {% if data.status in ("completed", "failed") and data.role in ("scanner", "owner") %}
     <form method="post" action="/projects/{{ pid }}/rescan">
       <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">

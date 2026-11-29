@@ -24,6 +24,7 @@ from app import (
     catalog,
     db,
     events,
+    export,
     findings_view,
     github_app,
     history,
@@ -555,6 +556,41 @@ def api_findings(
         }
         for f, s in muted
     ]
+
+
+@router.get("/analyses/{job_id}/export.md")
+def export_findings(
+    job_id: uuid.UUID,
+    severity: str | None = None,
+    file: str | None = None,
+    path: str | None = None,
+    tool: str | None = None,
+    rule: str | None = None,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """The findings that count, with the filters of the page, as a Markdown download."""
+    data = _load_scan(r, job_id, sess)
+    if not history.has_findings(r, str(job_id)):
+        raise HTTPException(status_code=404, detail="findings not available")
+    rules = suppressions.for_scan(data["project"], store.started(data))
+    live, muted = suppressions.split(history.load_findings(r, str(job_id)), rules)
+    flt = findings_view.Filters.parse(
+        severity=severity,
+        file=file,
+        path=path,
+        tool=tool,
+        rule=rule,
+        group=None,
+        known_tools=set(findings_view.options(live)["tools"]),
+    )
+    body = export.markdown(data, findings_view.apply(live, flt), flt, len(muted))
+    name = export.file_name(data.get("repo_url", ""), data.get("commit", ""), store.started(data))
+    return Response(
+        body,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.post("/analyses/{job_id}/delete")
