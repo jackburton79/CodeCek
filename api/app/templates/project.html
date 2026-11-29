@@ -81,6 +81,7 @@
   {% if diff %}
   <p class="muted small">{{ diff.older.created | utc }} &rarr; {{ diff.newer.created | utc }}. Findings are matched by rule, file and message, so moving code does not count as a change.</p>
   {% if diff.not_compared %}<p class="alert warn small">Compared only on the tools both scans ran. Not compared: {{ tool_labels(diff.not_compared | join(",")) | join(", ") }}.</p>{% endif %}
+  {% if diff.exclusions_differ %}<p class="alert warn small">The two scans left out different paths, so files that were excluded in only one of them show up here as new or resolved.</p>{% endif %}
   <div class="summary">
     <span><strong>{{ diff.new | length }}</strong> new</span>
     <span><strong>{{ diff.resolved | length }}</strong> resolved</span>
@@ -127,6 +128,24 @@
       </tbody>
     </table>
   </div>
+</section>
+
+<section class="stack" id="exclusions">
+  <h2>Excluded paths</h2>
+  <p class="muted small">Files and directories left out of every scan of this project: they are removed from the checkout before any analyzer runs, so they are not checked for secrets either. The list applies from the next scan; earlier scans are unchanged. Anything in the repository itself (such as a <code>.semgrepignore</code>) has no effect.</p>
+  {% if is_owner %}
+  <form class="card pad stack" method="post" action="/projects/{{ project.pid }}/exclusions">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    <label for="excl-patterns" class="sr-only">Excluded paths, one pattern per line</label>
+    <textarea id="excl-patterns" name="patterns" rows="5" maxlength="10500" spellcheck="false" placeholder="*.cpp&#10;lib/&#10;docs/generated/">{{ exclusions | join("\n") }}</textarea>
+    <p class="muted small">{{ exclusion_help }}</p>
+    <div><button type="submit">Save the list</button></div>
+  </form>
+  {% elif exclusions %}
+  <div class="card pad"><ul class="plain">{% for p in exclusions %}<li class="mono">{{ p }}</li>{% endfor %}</ul></div>
+  {% else %}
+  <div class="card empty small">Nothing is excluded.</div>
+  {% endif %}
 </section>
 
 <section class="stack" id="members">

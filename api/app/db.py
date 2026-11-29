@@ -51,6 +51,7 @@ def invite_key(who: str) -> str:
 
 def init_db() -> None:
     from app import (
+        exclusions,
         history,
         membership,
         suppressions,
@@ -94,6 +95,7 @@ def init_db() -> None:
         history.init_schema(conn)
         membership.init_schema(conn)  # after the scans table: it moves old scans into projects
         suppressions.init_schema(conn)  # after projects: it refers to them
+        exclusions.init_schema(conn)
         uploads.init_schema(conn)
         conn.commit()
 

@@ -285,3 +285,13 @@ def test_removing_and_leaving_ask_first(env, team):
     res = _post(bob, env, f"/projects/{PID}/leave")
     assert res.status_code == 200 and "Leave this project?" in res.text
     assert bob.get(f"/analyses/{job_id}").status_code == 200
+
+
+def test_only_the_owner_sets_excluded_paths(env, team):
+    alice, bob, _, _ = team
+    _post(alice, env, f"/projects/{PID}/members", login="dev-bob", role="scanner")
+    assert _post(bob, env, f"/projects/{PID}/exclusions", patterns="lib/").status_code == 403
+    page = bob.get(f"/projects/{PID}").text
+    assert "Excluded paths" in page and 'name="patterns"' not in page
+    assert _post(alice, env, f"/projects/{PID}/exclusions", patterns="lib/").status_code == 303
+    assert "lib/" in bob.get(f"/projects/{PID}").text

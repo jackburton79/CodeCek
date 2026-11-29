@@ -201,7 +201,9 @@ def _fetch(monkeypatch, tmp_path, job):
 
     monkeypatch.setattr(main, "WORKSPACES", tmp_path)
     monkeypatch.setattr(main, "has_capacity", lambda _: True)
-    monkeypatch.setattr(main, "clone", lambda url, dest, token=None: dest.mkdir() or {})
+    monkeypatch.setattr(
+        main, "clone", lambda url, dest, token=None, exclude=None: dest.mkdir() or {}
+    )
     r = _Queue()
     main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/r", **job})
     return r.pushed
@@ -324,7 +326,7 @@ def test_the_scan_job_handed_to_the_worker_carries_no_token(tmp_path, monkeypatc
 
     seen = {}
 
-    def fake_clone(url, dest, token=None):
+    def fake_clone(url, dest, token=None, exclude=None):
         seen["token"] = token
         dest.mkdir()
         return {}
@@ -369,7 +371,9 @@ def test_a_retried_job_replaces_the_partial_checkout_of_the_crashed_attempt(monk
     (tmp_path / job_id / "src" / "half-cloned").write_text("x")
     monkeypatch.setattr(main, "WORKSPACES", tmp_path)
     monkeypatch.setattr(main, "has_capacity", lambda _: True)
-    monkeypatch.setattr(main, "clone", lambda url, dest, token=None: dest.mkdir() or {})
+    monkeypatch.setattr(
+        main, "clone", lambda url, dest, token=None, exclude=None: dest.mkdir() or {}
+    )
     r = _Queue()
     main.fetch(r, {"id": job_id, "repo_url": "https://github.com/o/r"})
     assert r.pushed and r.pushed[0][0] == main.SCAN_QUEUE
@@ -389,8 +393,30 @@ def test_nothing_is_written_once_the_job_was_handed_back(monkeypatch, tmp_path):
 
     monkeypatch.setattr(main, "WORKSPACES", tmp_path)
     monkeypatch.setattr(main, "has_capacity", lambda _: True)
-    monkeypatch.setattr(main, "clone", lambda url, dest, token=None: dest.mkdir() or {})
+    monkeypatch.setattr(
+        main, "clone", lambda url, dest, token=None, exclude=None: dest.mkdir() or {}
+    )
     r = _Queue()
     with pytest.raises(HandedBack):
         main.fetch(r, {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/r"}, handed_back)
     assert r.pushed == []
+
+
+def test_the_exclusions_reach_the_clone_and_the_count_is_recorded(monkeypatch, tmp_path):
+    from fetcher_app import main
+
+    seen = {}
+
+    def fake_clone(url, dest, token=None, exclude=None):
+        seen["exclude"] = exclude
+        dest.mkdir()
+        return {"commit": "abc", "excluded": "3"}
+
+    monkeypatch.setattr(main, "WORKSPACES", tmp_path)
+    monkeypatch.setattr(main, "has_capacity", lambda _: True)
+    monkeypatch.setattr(main, "clone", fake_clone)
+    r = _Queue()
+    job = {"id": str(uuid.uuid4()), "repo_url": "https://github.com/o/r", "exclude": ["*.cpp"]}
+    main.fetch(r, job)
+    assert seen["exclude"] == ["*.cpp"]
+    assert r.pushed  # the scan went on

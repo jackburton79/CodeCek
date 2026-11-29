@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from fetcher_app.exclude import remove_excluded
 from fetcher_app.workspaces import tree_usage
 
 ALLOWED_HOSTS = {"github.com", "gitlab.com", "codeberg.org"}
@@ -91,13 +92,21 @@ def head_info(root: Path) -> dict[str, str]:
     return {"commit": sha, "branch": branch} if _SHA.fullmatch(sha) else {"branch": branch}
 
 
-def sanitize_tree(root: Path) -> None:
-    """Remove .git and every symlink, then enforce size and file-count limits.
+def sanitize_tree(root: Path, exclude: object = None) -> int:
+    """Remove .git, the excluded paths and every symlink, then enforce size and file-count
+    limits. Returns how many paths the exclusions matched.
+
+    The exclusions go first, so a vendored directory the owner left out does not count against
+    the limits.
 
     Symlinks are removed because the tree is later read by another container,
     where a link could resolve to files that do not belong to the repository.
     """
     shutil.rmtree(root / ".git", ignore_errors=True)
+    try:
+        excluded = remove_excluded(root, exclude)
+    except ValueError as exc:
+        raise FetchError(str(exc)) from None
     total = 0
     files = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -113,6 +122,7 @@ def sanitize_tree(root: Path) -> None:
             total += p.stat().st_size
             if files > MAX_FILES or total > MAX_TOTAL_BYTES:
                 raise FetchError("repository too large")
+    return excluded
 
 
 # GitHub App installation tokens, as the API hands them out (see api/app/github_app.py).
@@ -140,7 +150,7 @@ def _auth_env(url: str, token: str | None) -> dict[str, str]:
     }
 
 
-def clone(url: str, dest: Path, token: str | None = None) -> dict[str, str]:
+def clone(url: str, dest: Path, token: str | None = None, exclude: object = None) -> dict[str, str]:
     """Clone, sanitize, and return what was checked out (see head_info).
 
     `token` is a read-only installation token for a private GitHub repository, or None.
@@ -189,8 +199,8 @@ def clone(url: str, dest: Path, token: str | None = None) -> dict[str, str]:
             # Private repositories without the GitHub App look exactly like missing ones.
             raise FetchError("clone failed: the repository does not exist, or it is private")
     info = head_info(dest)
-    sanitize_tree(dest)
-    return info
+    excluded = sanitize_tree(dest, exclude)
+    return {**info, **({"excluded": str(excluded)} if exclude else {})}
 
 
 def _wait_for_clone(proc: subprocess.Popen, dest: Path) -> None:
