@@ -8,6 +8,19 @@
     <p class="muted">A project is a repository and the history of its scans: the last 100 are kept, so you can follow how it changes over time. Its owners can share it with other CodeCek users.</p>
   </div>
 </div>
+<section class="card stack" aria-labelledby="add-project">
+  <h2 id="add-project">Add a project without scanning</h2>
+  <p class="muted small">For repositories that a CI pipeline sends to CodeCek (for example private repositories on Codeberg): the project is created empty, and on its page you can create the upload token for the pipeline. If you already have a project for the repository, you are taken to it.</p>
+  {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+  <form class="inline" method="post" action="/projects">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    <label class="urlfield">
+      <span class="sr-only">Repository URL</span>
+      <input type="text" name="repo_url" required maxlength="500" placeholder="https://codeberg.org/owner/repo">
+    </label>
+    <button type="submit">Add project</button>
+  </form>
+</section>
 {% if projects %}
 <div class="card rows">
   <div class="row head scan-row"><span>Repository</span><span>Last scan</span><span>Issues (last completed scan)</span><span class="row-actions">Change</span></div>
@@ -33,6 +46,6 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="card empty">No projects yet. <a href="/">Start a scan.</a></div>
+<div class="card empty">No projects yet. <a href="/">Start a scan</a>, or add a project above.</div>
 {% endif %}
 {% endblock %}
