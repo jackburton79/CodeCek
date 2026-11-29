@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, status_pill, finding_row %}
-{% block title %}Project · CodeCek{% endblock %}
+{% block title %}{{ name }} · CodeCek{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <a class="back" href="/projects">&larr; All projects</a>
-    <h1 class="repo">{{ project.repo_url | replace("https://", "") }}</h1>
+    <h1 class="repo">{{ name }}</h1>
     <div class="meta">
+      <span class="mono">{{ project.repo_url | replace("https://", "") }}</span>
       <span>{{ project.scans }} scan{{ "s" if project.scans != 1 }}</span>
       {% if private %}<span class="tagbox">private</span>{% endif %}
       <span>your role: {{ role }}</span>

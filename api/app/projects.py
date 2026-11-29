@@ -178,6 +178,7 @@ def _project_page(
         {
             "sess": sess,
             "project": summary,
+            "name": store.repo_name(project.repo_url),
             "analyses": analyses,
             "diff": diff,
             "error": error,
