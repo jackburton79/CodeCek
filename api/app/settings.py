@@ -76,5 +76,24 @@ def validate_auth_settings() -> None:
         raise SettingsError("PUBLIC_URL must be a bare origin such as https://codecek.example")
 
 
+def int_limit(name: str, default: int, ceiling: int) -> int:
+    """A quota the operator may change in `.env`, read once at start-up.
+
+    It must be a whole number from 1 to `ceiling`. Anything else (a typo, 0, a huge value that
+    would switch the protection off) stops the app from starting instead of being corrected
+    silently. The ceiling is in the code on purpose: .env can tune a quota, not remove it.
+    """
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise SettingsError(f"{name} must be a whole number, not {raw[:20]!r}") from None
+    if not 1 <= value <= ceiling:
+        raise SettingsError(f"{name} must be between 1 and {ceiling}, not {value}")
+    return value
+
+
 SESSION_TTL_SECONDS = 8 * 3600
 OAUTH_STATE_TTL_SECONDS = 600

@@ -25,6 +25,13 @@ services:
       REDIS_PASSWORD: ${REDIS_API_PASSWORD:?set REDIS_API_PASSWORD in .env}
       DB_PATH: /data/codecheck.db
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # Quotas (optional, see .env.example). Empty = the default; each has a ceiling in the code.
+      LIMIT_SCANS_PER_HOUR: ${LIMIT_SCANS_PER_HOUR:-}
+      LIMIT_ACTIVE_SCANS_PER_USER: ${LIMIT_ACTIVE_SCANS_PER_USER:-}
+      LIMIT_QUEUED_SCANS: ${LIMIT_QUEUED_SCANS:-}
+      LIMIT_NEW_PROJECTS_PER_HOUR: ${LIMIT_NEW_PROJECTS_PER_HOUR:-}
+      LIMIT_UPLOADS_PER_TOKEN_PER_HOUR: ${LIMIT_UPLOADS_PER_TOKEN_PER_HOUR:-}
+      LIMIT_UPLOADS_PER_USER_PER_HOUR: ${LIMIT_UPLOADS_PER_USER_PER_HOUR:-}
       # Sign in with GitHub. Fixed here on purpose: the fake development login is switched on only
       # by docker-compose.dev.yml, never by a value in .env.
       AUTH_MODE: github

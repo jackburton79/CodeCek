@@ -14,7 +14,7 @@ from app import access, catalog, events, github_app, membership, store, suppress
 from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
-from app.settings import public_url
+from app.settings import int_limit, public_url
 from app.web import (
     ACTIVE_STATUSES,
     CONFIRMED,
@@ -28,7 +28,8 @@ from app.web import (
 
 log = logging.getLogger("codecheck.projects")
 router = APIRouter()
-NEW_PROJECTS_PER_HOUR = 10  # per user: a project costs a row, and a GitHub lookup when private
+# Per user: a project costs a row, and a GitHub lookup when private.
+NEW_PROJECTS_PER_HOUR = int_limit("LIMIT_NEW_PROJECTS_PER_HOUR", 10, 100)
 LIST_LIMIT = 50  # findings listed per section of the comparison
 PID = re.compile(r"[0-9a-f]{16}")
 
