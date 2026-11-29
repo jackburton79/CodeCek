@@ -10,9 +10,12 @@ for all its members, marked **from CI**.
 
 ## Set it up
 
-1. **Create the project**: scan the repository's URL once from the dashboard (for a private
-   repository the scan fails: that is expected, the project is created anyway), or use an
-   existing project. You must be an **owner** of the project.
+1. **Create the project**: on the *Projects* page, section *Add a project without scanning*,
+   paste the repository's URL and click *Add project*. Nothing is scanned: the project is
+   created empty and you land on its page, where you are the **owner**. If you already have a
+   project for that repository you are taken to it instead (you must be its owner to create
+   tokens). For a private GitHub repository with the CodeCek App installed, your GitHub account
+   must be able to read it, and the project is marked private, as after a scan.
 2. **Create an upload token**: on the project page, section *Scans from CI*, give it a name
    (for example `codeberg-actions`) and click *Create upload token*. Copy the token: it is shown
    only once (CodeCek keeps only a hash). The page also shows the upload address.
@@ -63,6 +66,10 @@ and the branch).
   whoever holds the token can send any code. CodeCek marks these scans "from CI" and the
   commit "(reported)". A leaked token cannot read anything, but it can add misleading scans to
   the project's history until it is revoked.
+- **Who sees the results depends on the members you add.** CodeCek cannot ask Codeberg (or a
+  GitHub repository without the CodeCek App) who can read the repository, so for these projects
+  it does not check: every member sees the findings of the private code. Add only people who
+  should see them.
 
 ## How the archive is handled
 

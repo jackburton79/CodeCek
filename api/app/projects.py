@@ -1,27 +1,34 @@
 """Project view: all the scans of one repository, what changed between the last two, and the
 members who share it (see membership.py for the roles, access.py for the checks)."""
 
+import logging
 import re
 from datetime import UTC, datetime
 
 import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from pydantic import ValidationError
 
-from app import access, catalog, events, membership, store, suppressions, uploads
+from app import access, catalog, events, github_app, membership, store, suppressions, uploads
+from app.ratelimit import allow
 from app.redis_client import get_redis
+from app.schemas import AnalysisRequest
 from app.settings import public_url
 from app.web import (
     ACTIVE_STATUSES,
     CONFIRMED,
     _check_csrf,
+    _private_token,
     confirmation,
     current_session,
     submit_analysis,
     templates,
 )
 
+log = logging.getLogger("codecheck.projects")
 router = APIRouter()
+NEW_PROJECTS_PER_HOUR = 10  # per user: a project costs a row, and a GitHub lookup when private
 LIST_LIMIT = 50  # findings listed per section of the comparison
 PID = re.compile(r"[0-9a-f]{16}")
 
@@ -38,17 +45,92 @@ templates.env.globals["roles"] = membership.ROLES
 UID = re.compile(r"gh-?[0-9]{1,20}")  # sessions.user_key(); the dev login uses negative ids
 
 
+def _project_list(
+    request: Request,
+    r: redis.Redis,
+    sess: dict[str, str],
+    *,
+    error: str | None = None,
+    status_code: int = 200,
+    retry_after: int | None = None,
+) -> Response:
+    response = templates.TemplateResponse(
+        request,
+        "projects.html",
+        {
+            "sess": sess,
+            "projects": store.list_projects(r, sess["uid"], access.visible(r, sess)),
+            "error": error,
+        },
+        status_code=status_code,
+    )
+    if retry_after is not None:
+        response.headers["Retry-After"] = str(retry_after)
+    return response
+
+
 @router.get("/projects")
 def project_list(
     request: Request,
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
-    return templates.TemplateResponse(
-        request,
-        "projects.html",
-        {"sess": sess, "projects": store.list_projects(r, sess["uid"], access.visible(r, sess))},
-    )
+    return _project_list(request, r, sess)
+
+
+@router.post("/projects")
+def create_project(
+    request: Request,
+    repo_url: str = Form(max_length=500),
+    csrf_token: str = Form(max_length=200),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """A project for a repository, without scanning it: for repositories that only CI pipelines
+    send (docs/ci-uploads.md), whose project would otherwise not exist to create a token in.
+
+    Same rules as a first scan: the URL is validated the same way, an existing project of the
+    user for the repository is reused, and a private GitHub repository with the App installed
+    must be readable by the user on GitHub (the project is then marked private).
+    """
+    _check_csrf(sess, csrf_token)
+    try:
+        req = AnalysisRequest(repo_url=repo_url)
+    except ValidationError as exc:
+        message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
+        return _project_list(request, r, sess, error=message, status_code=422)
+    if not allow(r, f"rl:newproject:{sess['uid']}", NEW_PROJECTS_PER_HOUR, 3600):
+        return _project_list(
+            request,
+            r,
+            sess,
+            error=f"Limit of {NEW_PROJECTS_PER_HOUR} new projects per hour reached.",
+            status_code=429,
+        )
+    # Same check as a scan, and the same refusal, so this form tells nothing more about which
+    # private repositories exist. The token is only proof of access: it is revoked at once.
+    token, refusal = _private_token(req.repo_url, sess["login"])
+    if refusal:
+        events.record("warning", "project.refused", refusal.message, actor=sess["login"])
+        return _project_list(
+            request,
+            r,
+            sess,
+            error=refusal.message,
+            status_code=refusal.status_code,
+            retry_after=refusal.retry_after,
+        )
+    if token:
+        try:
+            github_app.revoke(github_app.client(), token)
+        except github_app.GitHubAppError:
+            log.warning("could not revoke a check token; it expires within 1 hour")
+    pid = membership.for_new_scan(sess["uid"], req.repo_url)
+    if token:
+        membership.mark_private(pid)
+    # The id, not the URL: the names of private repositories stay out of the log (SEC-020).
+    events.record("info", "project.added", f"project {pid}", actor=sess["login"])
+    return RedirectResponse(f"/projects/{pid}#ci", status_code=303)
 
 
 def _project_page(
