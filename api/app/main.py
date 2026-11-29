@@ -10,7 +10,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 
 from app import db, events, github_app, history, requeue, uploads
@@ -50,7 +56,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="CodeCek", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+_STATIC = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=str(_STATIC)), name="static")
 app.include_router(auth_router)
 app.include_router(router)
 app.include_router(projects_router)
@@ -79,6 +86,12 @@ async def _server_error(request: Request, exc: Exception) -> Response:
         "error", "server_error", f"{request.method} {request.url.path} {type(exc).__name__}"
     )
     return PlainTextResponse("Internal Server Error", status_code=500)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    # Browsers ask for /favicon.ico on their own, even with the <link rel="icon"> tags.
+    return FileResponse(_STATIC / "favicon.ico", media_type="image/x-icon")
 
 
 @app.get("/health")

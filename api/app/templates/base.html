@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% block head %}{% endblock %}
   <title>{% block title %}CodeCek{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/">{{ icon("logo", 26) }} CodeCek <span class="version">{{ app_version() }}</span></a>
+      <a class="brand" href="/"><img class="logo" src="/static/logo.svg" width="28" height="28" alt=""> CodeCek <span class="version">{{ app_version() }}</span></a>
       {% if sess %}
       {% set path = request.url.path %}
       <nav class="mainnav" aria-label="Main">

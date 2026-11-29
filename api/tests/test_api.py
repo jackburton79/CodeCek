@@ -42,6 +42,14 @@ def test_version_is_shown_next_to_the_app_name(client, monkeypatch):
     assert "dev" in client.get("/login").text
 
 
+def test_logo_and_favicons_are_served(client):
+    page = client.get("/login").text
+    assert 'src="/static/logo.svg"' in page and 'href="/static/favicon.svg"' in page
+    for path in ("/favicon.ico", "/static/favicon.svg", "/static/apple-touch-icon.png"):
+        assert client.get(path).status_code == 200, path
+    assert client.get("/favicon.ico").headers["content-type"] == "image/x-icon"
+
+
 def test_dashboard_requires_login(client):
     res = client.get("/")
     assert res.status_code == 303
