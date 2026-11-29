@@ -94,7 +94,8 @@ def test_projects_are_private_and_the_id_is_validated(client, env):
     other = type(client)(client.app, follow_redirects=False)
     _login(other, "dev-b")
     assert other.get(f"/projects/{pid}").status_code == 404
-    assert "owner/repo" not in other.get("/projects").text
+    # The project link, not the repository name: "owner/repo" is also in the form placeholder.
+    assert f"/projects/{pid}" not in other.get("/projects").text
     for bad in ("zzzz", "0" * 16, "../x", "A" * 16):
         assert client.get(f"/projects/{bad}").status_code == 404
 

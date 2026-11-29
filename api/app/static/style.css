@@ -47,7 +47,7 @@ p { margin: 0; }
 .topbar-inner { max-width: 72rem; margin: 0 auto; padding: .8rem 1.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.75rem; }
 .brand { display: flex; align-items: center; gap: .6rem; color: var(--fg); font-weight: 700; font-size: 1.05rem; }
 .brand:hover { color: var(--fg); text-decoration: none; }
-.brand svg { color: var(--accent); }
+.brand .logo { display: block; border-radius: 6px; }
 .version { font: 500 .7rem var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 .5rem; }
 .mainnav { display: flex; gap: .25rem; flex: 1 1 auto; }
 .mainnav a { color: var(--muted); padding: .35rem .75rem; border-radius: 8px; font-weight: 500; }
