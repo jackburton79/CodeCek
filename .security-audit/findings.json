@@ -11,7 +11,7 @@
     "maxAcceptDays": 90,
     "criticalAcceptable": false
   },
-  "nextId": 28,
+  "nextId": 30,
   "runs": [
     {
       "id": "R1",
@@ -157,6 +157,33 @@
       ],
       "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
       "gate": "passed (quick, copertura ridotta: sign-off non eseguito)"
+    },
+    {
+      "id": "R8",
+      "date": "2026-11-29",
+      "commit": "1a3c403",
+      "type": "full verify (revisione manuale delle modifiche dopo R7; nessuno scanner)",
+      "coverage": "Reduced",
+      "tools": [
+        {
+          "name": "ruff",
+          "version": "locale, nessun risultato"
+        },
+        {
+          "name": "deploy/test_backup.sh e test_deploy.sh",
+          "version": "locale, passano"
+        }
+      ],
+      "agent": "Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code",
+      "gate": "passed (copertura ridotta); sign-off confermato dal Product Owner",
+      "signoff": {
+        "approver": "jackburton79",
+        "role": "Product Owner",
+        "date": "2026-11-29",
+        "commit": "1a3c403",
+        "coverage": "Reduced",
+        "note": "confermato in chat dall'utente (nome come dichiarato)"
+      }
     }
   ],
   "findings": [
@@ -1607,8 +1634,8 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R7",
-        "commit": "c69680a"
+        "run": "R8",
+        "commit": "1a3c403"
       },
       "rootCause": null,
       "fixNote": null,
@@ -1652,8 +1679,114 @@
         "date": "2026-11-28"
       },
       "lastSeen": {
-        "run": "R7",
-        "commit": "c69680a"
+        "run": "R8",
+        "commit": "1a3c403"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-028",
+      "title": "Il repository analizzato può escludere il proprio codice dall'analisi con i suoi file di configurazione e i commenti di soppressione (Semgrep, Bandit)",
+      "severity": "Low",
+      "confidence": "Likely",
+      "owasp": "A06:2025",
+      "cwe": "CWE-693",
+      "llm": null,
+      "locations": [
+        {
+          "file": "worker/worker_app/scanner.py",
+          "line": 103,
+          "symbol": "run_semgrep",
+          "fingerprint": "e1b6f19cbbe091c9",
+          "fpInput": "CWE-693|worker/worker_app/scanner.py|run_semgrep|Il repository analizzato può escludere i",
+          "resolved": false
+        },
+        {
+          "file": "worker/worker_app/scanner.py",
+          "line": 293,
+          "symbol": "run_bandit",
+          "fingerprint": "f14fe56ecbe25996",
+          "fpInput": "CWE-693|worker/worker_app/scanner.py|run_bandit|Il repository analizzato può escludere i",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "run_semgrep non passa --disable-nosem né ignora .semgrepignore: un '# nosemgrep' nel codice analizzato spegne la regola su quella riga e un .semgrepignore nella radice esclude interi file. run_bandit passa -c, --ignore-nosec e usa un config proprio, ma non passa --ini: Bandit cerca da solo un file .bandit dentro la cartella analizzata e ne usa skips/exclude (da verificare sulla versione 1.9.4: Bandit non è installabile qui). Gitleaks invece è già blindato (--ignore-gitleaks-allow, --gitleaks-ignore-path vuoto) e il commento in scanner.py (riga 253) dichiara che un repository non deve poter spegnere lo scanner: la protezione è incompleta.",
+      "impact": "Chi controlla il repository (un repo di terzi analizzato da un utente invitato, o un contributore) può far risultare pulito codice che non lo è. Il proprietario del repository può comunque ignorare i risultati; il rischio è per chi legge l'esito senza essere l'autore del codice.",
+      "fix": "Semgrep: aggiungere --disable-nosem e non leggere .semgrepignore (--x-ignore-semgrepignore-files, da verificare per versione) oppure passare un --exclude controllato da noi; Bandit: passare --ini con un file vuoto nostro (o -c e controllare che .bandit non venga letto). Aggiungere nei test del worker un repository con '# nosemgrep', .semgrepignore e .bandit che deve produrre comunque i risultati.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R8",
+        "commit": "1a3c403",
+        "date": "2026-11-29"
+      },
+      "lastSeen": {
+        "run": "R8",
+        "commit": "1a3c403"
+      },
+      "rootCause": null,
+      "fixNote": null,
+      "fixCommit": null,
+      "verification": null,
+      "secret": null,
+      "falsePositive": null,
+      "acceptedRisk": null,
+      "ticket": null
+    },
+    {
+      "id": "SEC-029",
+      "title": "Input non validato in due rotte nuove: cifre Unicode in 'seq' del form di esclusione danno un errore 500; 'cwe' e 'tool' entrano nell'export Markdown fuori da un code span",
+      "severity": "Info",
+      "confidence": "Confirmed",
+      "owasp": "A10:2025",
+      "cwe": "CWE-20",
+      "llm": null,
+      "locations": [
+        {
+          "file": "api/app/ignore_routes.py",
+          "line": 48,
+          "symbol": "_target",
+          "fingerprint": "f9c8352ade07f5a5",
+          "fpInput": "CWE-20|api/app/ignore_routes.py|_target|Input non validato in due rotte nuove: c",
+          "resolved": false
+        },
+        {
+          "file": "api/app/export.py",
+          "line": 58,
+          "symbol": "_line",
+          "fingerprint": "cd2acb46b7a63cb7",
+          "fpInput": "CWE-20|api/app/export.py|_line|Input non validato in due rotte nuove: c",
+          "resolved": false
+        }
+      ],
+      "sources": [
+        "ai-review"
+      ],
+      "evidence": "_target usa seq.isdigit() e poi int(seq): str.isdigit() è vero anche per '²' e simili, int('²') solleva ValueError e la pagina risponde 500 (verificato in locale con Python). Serve la sessione del proprietario del progetto. In export._line i campi 'tool' e 'cwe' sono scritti come testo semplice tra parentesi, mentre rule, file e messaggio sono in un code span; oggi i valori vengono dai nostri normalizzatori e dalle nostre regole, non dal repository, quindi non è sfruttabile.",
+      "impact": "Solo un errore 500 per un utente già autorizzato, e un'incoerenza che un cambiamento futuro del worker potrebbe rendere un problema di Markdown nel file esportato.",
+      "fix": "Usare seq.isascii() and seq.isdigit() (o try/except ValueError su int) e mettere tool e cwe nel code span dell'export.",
+      "compliance": [],
+      "status": "Open",
+      "owner": null,
+      "firstSeen": {
+        "run": "R8",
+        "commit": "1a3c403",
+        "date": "2026-11-29"
+      },
+      "lastSeen": {
+        "run": "R8",
+        "commit": "1a3c403"
       },
       "rootCause": null,
       "fixNote": null,

@@ -70,3 +70,6 @@
 {"ts": "2026-11-28T09:37:36Z", "id": "SEC-021", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R7)", "commit": "c69680a"}
 {"ts": "2026-11-28T09:37:36Z", "id": "SEC-022", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R7)", "commit": "c69680a"}
 {"ts": "2026-11-28T09:37:36Z", "id": "SEC-023", "event": "status", "from": "Fixed", "to": "Verified", "by": "claude (security-verify R7)", "commit": "c69680a"}
+{"ts": "2026-11-29T00:00:00Z", "id": "SEC-028", "event": "created", "by": "claude (security-verify R8)", "commit": "1a3c403"}
+{"ts": "2026-11-29T00:00:00Z", "id": "SEC-029", "event": "created", "by": "claude (security-verify R8)", "commit": "1a3c403"}
+{"ts": "2026-11-29T00:00:00Z", "event": "signoff", "run": "R8", "by": "jackburton79 (Product Owner, stated)", "commit": "1a3c403", "coverage": "Reduced"}
