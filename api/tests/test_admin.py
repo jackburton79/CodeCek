@@ -205,6 +205,6 @@ def test_the_admin_page_shows_the_state_of_the_backup(admin, env):
     assert "Database backup" in page and "No backup has been reported" in page
     events.record("info", "backup", "copy made: a.db.gpg, 241 bytes, encrypted", source="backup")
     assert "Last copy made" in admin.get("/admin").text
-    events.record("error", "backup failed: gpg", source="backup")
+    events.record("error", "backup", "backup failed: gpg", source="backup")
     page = admin.get("/admin").text
     assert "The last backup failed" in page and "journalctl -u codecheck-backup" in page
