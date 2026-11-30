@@ -4,6 +4,19 @@
 <div class="page-head"><div><h1>Administration</h1><p class="muted">Invitations and accounts.</p></div><a class="button secondary" href="/admin/log">Event log</a></div>
 {% if notice %}<p class="alert {{ 'error' if notice_kind == 'error' else 'ok' }}" role="status">{{ notice }}</p>{% endif %}
 
+<section class="stack" id="backup">
+<h2>Database backup</h2>
+{% if backup.state == "ok" %}
+<p class="alert ok small" role="status">Last copy made {{ backup.good.ts | utc }} ({{ backup.age_hours }} h ago): {{ backup.good.message }}.</p>
+{% elif backup.state == "failed" %}
+<p class="alert error" role="alert">The last backup failed {{ backup.last.ts | utc }}: {{ backup.last.message }}.{% if backup.good %} The last good copy is from {{ backup.good.ts | utc }}.{% else %} No successful copy is recorded.{% endif %} See <code>journalctl -u codecheck-backup.service</code> on the server.</p>
+{% elif backup.state == "stale" %}
+<p class="alert error" role="alert">No backup has been made for {{ backup.age_hours }} hours (last: {{ backup.good.ts | utc }}). Check <code>systemctl status codecheck-backup.timer</code> on the server.</p>
+{% else %}
+<p class="alert error" role="alert">No backup has been reported. If the daily timer is on, run <code>systemctl start codecheck-backup.service</code> on the server and check <code>journalctl -u codecheck-backup.service</code>.</p>
+{% endif %}
+</section>
+
 <section class="card pad stack">
 <h2>Invite someone</h2>
 <form class="inline" method="post" action="/admin/invite">

@@ -150,7 +150,7 @@ The database (`/data/codecheck.db` in the `api` container, volume `appdata`) hol
 
 ### Automatic (installed by `setup-vm.sh`)
 
-`setup-vm.sh` installs `/usr/local/sbin/codecheck-backup` and a systemd timer, `codecheck-backup.timer`, that runs it every night at about 03:17. Each run asks the `api` container for a copy, checks it (`PRAGMA integrity_check`), stores it in `/opt/codecheck/backups` (folder `700`, files `600`, root only) and keeps the newest 14. A run that fails exits with an error and leaves the existing copies alone.
+`setup-vm.sh` installs `/usr/local/sbin/codecheck-backup` and a systemd timer, `codecheck-backup.timer`, that runs it every night at about 03:17. Each run asks the `api` container for a copy, checks it (`PRAGMA integrity_check`), stores it in `/opt/codecheck/backups` (folder `700`, files `600`, root only) and keeps the newest 14. A run that fails exits with an error and leaves the existing copies alone. Every run also reports its outcome to the application's event log (kind `backup`): the **Administration** page shows the last copy and turns into a warning when the last run failed, when no copy was made for 36 hours, or when nothing has been reported at all (timer off, or the api unreachable at the time). The report is best effort and never makes the backup itself fail.
 
 ```sh
 systemctl list-timers codecheck-backup.timer      # when it runs next

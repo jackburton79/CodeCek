@@ -20,7 +20,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from app import db
+from app import db, events
 
 
 def _block(who: str, blocked: bool) -> int:
@@ -104,6 +104,16 @@ def _backup(target: str) -> int:
     return 0
 
 
+def _backup_event(result: str, message: str) -> int:
+    """Called by the backup script (deploy/backup.sh) to put its outcome in the event log."""
+    db.init_db()
+    if result == "ok":
+        events.record("info", "backup", f"copy made: {message}", source="backup")
+    else:
+        events.record("error", "backup", f"backup failed: {message}", source="backup")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="app.manage")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -113,6 +123,11 @@ def main() -> int:
         sub.add_parser(name, help=f"{name} an account").add_argument("who")
     sub.add_parser("drop-legacy-users", help="drop the old password table")
     sub.add_parser("backup", help="copy the database to a new file").add_argument("target")
+    event = sub.add_parser(
+        "backup-event", help="record the outcome of a backup (used by the script)"
+    )
+    event.add_argument("result", choices=("ok", "failed"))
+    event.add_argument("message", nargs="?", default="")
     args = parser.parse_args()
     if args.command == "accounts":
         return _accounts()
@@ -122,6 +137,8 @@ def main() -> int:
         return _drop_legacy_users()
     if args.command == "backup":
         return _backup(args.target)
+    if args.command == "backup-event":
+        return _backup_event(args.result, args.message)
     if args.command == "invite":
         return _invite(args.who)
     if args.command == "revoke":

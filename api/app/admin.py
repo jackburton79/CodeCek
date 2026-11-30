@@ -90,6 +90,7 @@ def admin_page(
             "notice": text,
             "invites": db.list_invites(),
             "accounts": _account_rows(sess),
+            "backup": events.backup_status(),
         },
     )
 

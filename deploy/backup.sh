@@ -17,7 +17,13 @@ KEEP="${CODECHECK_BACKUP_KEEP:-14}"
 PASSFILE="${CODECHECK_BACKUP_PASSFILE:-$BASE/backup.pass}"
 API="${CODECHECK_API_CONTAINER:-codecheck-api-1}"
 
-fail() { echo "codecheck-backup: $*" >&2; exit 1; }
+reason=""
+fail() { reason="$*"; echo "codecheck-backup: $*" >&2; exit 1; }
+
+# The result goes into the application's event log, where the admin page shows the last one and
+# warns when there is no recent success. Best effort: if the api cannot be reached the backup
+# itself must not fail because of it, and the admin page warns anyway when no success is recorded.
+report() { docker exec "$API" python -m app.manage backup-event "$1" "$2" >/dev/null 2>&1 || true; }
 
 # 10# forces base 10: a value such as 08 would otherwise be read as an invalid octal number.
 if [[ ! "$KEEP" =~ ^[0-9]{1,4}$ ]] || ((10#$KEEP < 1 || 10#$KEEP > 3650)); then
@@ -31,6 +37,8 @@ inner="/data/.backup-$stamp-$$.db"
 work="$(mktemp "$DIR/.work.XXXXXX")"
 gnupg=""
 cleanup() {
+  local status=$?
+  ((status == 0)) || report failed "${reason:-step failed, exit code $status}"
   rm -f "$work" "$work.gpg"
   if [[ -n "$gnupg" ]]; then
     gpgconf --homedir "$gnupg" --kill gpg-agent >/dev/null 2>&1 || true
@@ -76,3 +84,4 @@ for f in "${old[@]}"; do rm -f -- "$f"; done
 echo "codecheck-backup: wrote $final ($(stat -c %s "$final") bytes), kept $(
   find "$DIR" -maxdepth 1 -type f -name 'codecheck-*.db*' | wc -l
 ) of at most $KEEP"
+report ok "$(basename "$final"), $(stat -c %s "$final") bytes, $([[ "$final" == *.gpg ]] && echo encrypted || echo "not encrypted")"
