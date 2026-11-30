@@ -81,6 +81,12 @@ gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$CODECHECK_BASE/
 [[ "$(hidden)" == 0 ]] || bad "temporary file left (encrypted)"
 ok "encrypted backup decrypts to the database"
 
+# 4b. the systemd unit hides /root: gpg must not need its default home directory
+sleep 1.1
+HOME=/proc/no-such-home bash "$here/backup.sh" 2>"$tmp/err" || { cat "$tmp/err" >&2; bad "backup fails when the home directory is not writable"; }
+[[ "$(hidden)" == 0 && -z "$(find "$dir" -name '.gnupg.*')" ]] || bad "gpg working directory left behind"
+ok "encrypted backup works with an unwritable home directory and leaves nothing behind"
+
 # 5. failures: non-zero exit, older copies kept, no leftovers
 before="$(count)"
 sleep 1.1
