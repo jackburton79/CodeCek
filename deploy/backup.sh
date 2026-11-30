@@ -29,8 +29,13 @@ install -d -m 700 "$DIR"
 stamp="$(date +%Y%m%d-%H%M%S)"
 inner="/data/.backup-$stamp-$$.db"
 work="$(mktemp "$DIR/.work.XXXXXX")"
+gnupg=""
 cleanup() {
   rm -f "$work" "$work.gpg"
+  if [[ -n "$gnupg" ]]; then
+    gpgconf --homedir "$gnupg" --kill gpg-agent >/dev/null 2>&1 || true
+    rm -rf "$gnupg"
+  fi
   docker exec "$API" rm -f "$inner" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -46,6 +51,12 @@ docker cp "$API:$inner" "$work" >/dev/null
 
 if [[ -f "$PASSFILE" ]]; then
   [[ -s "$PASSFILE" ]] || fail "$PASSFILE is empty"
+  # gpg keeps its working files in a home directory, ~/.gnupg by default. The systemd unit hides
+  # /root (ProtectHome), which made every encrypted backup fail, so gpg gets a private directory
+  # of its own next to the backups, removed at the end.
+  gnupg="$(mktemp -d "$DIR/.gnupg.XXXXXX")"
+  chmod 700 "$gnupg"
+  export GNUPGHOME="$gnupg"
   gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASSFILE" \
     --symmetric --cipher-algo AES256 -o "$work.gpg" "$work"
   final="$DIR/codecheck-$stamp.db.gpg"
