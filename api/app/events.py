@@ -103,3 +103,34 @@ def kinds() -> list[str]:
     """The kinds seen so far, for the filter."""
     with closing(db.connect()) as conn:
         return [r[0] for r in conn.execute("SELECT DISTINCT kind FROM events ORDER BY kind")]
+
+
+BACKUP_MAX_AGE = 36 * 3600  # the backup runs every night: a day and a half without one is a problem
+
+
+def backup_status(now: float | None = None) -> dict[str, Any]:
+    """What the backup script reported (kind "backup" in the event log).
+
+    state: "ok" (last copy recent), "stale" (last copy older than BACKUP_MAX_AGE), "failed" (the
+    last run failed), "never" (nothing recorded: the timer is off, or has not run since the
+    reports were introduced). Events older than the log's retention are gone, which also reads
+    as "never": a month without a report is a warning in itself.
+    """
+    rows, _ = recent(kind="backup", limit=50)
+    if not rows:
+        return {"state": "never"}
+    last = rows[0]
+    good = next((e for e in rows if e["level"] == "info"), None)
+    age = (now if now is not None else time.time()) - good["ts"] if good else None
+    if last["level"] == "error":
+        state = "failed"
+    elif age is None or age > BACKUP_MAX_AGE:
+        state = "stale"
+    else:
+        state = "ok"
+    return {
+        "state": state,
+        "last": last,
+        "good": good,
+        "age_hours": None if age is None else int(age // 3600),
+    }

@@ -27,6 +27,7 @@ case "$1" in
       python)
         if [[ "$2" == -m ]]; then
           if [[ "${STUB_NO_CONTAINER:-0}" == 1 ]]; then echo "no such container" >&2; exit 1; fi
+          if [[ "$4" == backup-event ]]; then echo "$5 $6" >>"$STUB_FS/events.log"; exit 0; fi
           cp "$STUB_FS/source.db" "$STUB_FS/$(basename "$5")"
         else
           if [[ "${STUB_BAD_COPY:-0}" == 1 ]]; then exit 1; fi
@@ -56,6 +57,7 @@ f="$(find "$dir" -name 'codecheck-*.db' | head -1)"
 [[ "$(hidden)" == 0 ]] || bad "temporary file left"
 [[ -z "$(find "$tmp/fs" -name '.backup-*')" ]] || bad "copy left inside the container"
 grep -q "not encrypted" "$tmp/err" || bad "no warning about the missing passphrase"
+[[ "$(tail -1 "$tmp/fs/events.log")" == "ok codecheck-"*".db, "*" bytes, not encrypted" ]] || bad "no success event for the plain copy"
 ok "plain backup is a readable, private copy and says it is not encrypted"
 
 # 2. rotation keeps the newest three (names differ by second)
@@ -79,6 +81,7 @@ gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$CODECHECK_BASE/
 [[ "$(python3 -c "import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute('select x from t').fetchone()[0])" "$tmp/dec.db")" == hello ]] || bad "decrypted copy differs"
 ! grep -q "not encrypted" "$tmp/err" || bad "warned about encryption although a passphrase exists"
 [[ "$(hidden)" == 0 ]] || bad "temporary file left (encrypted)"
+[[ "$(tail -1 "$tmp/fs/events.log")" == "ok codecheck-"*".db.gpg, "*" bytes, encrypted" ]] || bad "no success event for the encrypted copy"
 ok "encrypted backup decrypts to the database"
 
 # 4b. the systemd unit hides /root: gpg must not need its default home directory
@@ -93,6 +96,7 @@ sleep 1.1
 STUB_NO_CONTAINER=1 bash "$here/backup.sh" 2>/dev/null && bad "succeeded without the container"
 STUB_BAD_COPY=1 bash "$here/backup.sh" 2>"$tmp/err" && bad "succeeded with a corrupt copy"
 grep -q "integrity" "$tmp/err" || bad "no integrity message"
+[[ "$(tail -1 "$tmp/fs/events.log")" == "failed the copy of the database failed its integrity check" ]] || bad "no failure event with the reason"
 [[ "$(count)" == "$before" && "$(hidden)" == 0 ]] || bad "a failed run changed the backups or left files"
 ok "failed runs exit non-zero and leave the existing copies alone"
 

@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
+from app import db, events
 from app.main import app
 from app.sessions import create_session
 from app.settings import cookie_name
@@ -198,3 +198,13 @@ def test_revoking_and_blocking_ask_first_but_allowing_does_not(admin, member, en
     assert member.get("/").status_code == 200
     res = _post(admin, env, 1, "/admin/cancel-invite", key="x")
     assert res.status_code == 200 and "Cancel this invitation?" in res.text
+
+
+def test_the_admin_page_shows_the_state_of_the_backup(admin, env):
+    page = admin.get("/admin").text
+    assert "Database backup" in page and "No backup has been reported" in page
+    events.record("info", "backup", "copy made: a.db.gpg, 241 bytes, encrypted", source="backup")
+    assert "Last copy made" in admin.get("/admin").text
+    events.record("error", "backup failed: gpg", source="backup")
+    page = admin.get("/admin").text
+    assert "The last backup failed" in page and "journalctl -u codecheck-backup" in page
