@@ -19,8 +19,13 @@ def _count(sql, *args):
         return conn.execute(sql, args).fetchone()[0]
 
 
+# What a finished scan carries: the project page reads the counts.
+COUNTS = {"findings_high": "1", "findings_medium": "0", "findings_low": "2"}
+
+
 def _scan(project, job, status="completed"):
-    history.record_queued(job, "gh2", REPO, project, {"status": status, "created": "1"})
+    data = {"status": status, "created": "1", **(COUNTS if status == "completed" else {})}
+    history.record_queued(job, "gh2", REPO, project, data)
 
 
 @pytest.fixture
@@ -32,7 +37,10 @@ def project(env):
     membership.add(pid, "bob", "scanner")
     for job in ("job-1", "job-2"):
         _scan(pid, job)
-        env.hset(history.job_key(job), mapping={"status": "completed", "owner": "gh2"})
+        env.hset(
+            history.job_key(job),
+            mapping={"status": "completed", "owner": "gh2", "repo_url": REPO, **COUNTS},
+        )
     with closing(db.connect()) as conn:
         conn.execute("UPDATE scans SET status = 'completed' WHERE project = ?", (pid,))
         conn.commit()
