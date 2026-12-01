@@ -43,6 +43,12 @@ services:
       # Private GitHub repositories (optional): the App's URL name. The App's private key and id
       # are NOT here: only the token-broker service has them (SEC-016).
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+      # Privacy notice (/privacy, see app/privacy.py and .env.example).
+      PRIVACY_CONTROLLER_NAME: ${PRIVACY_CONTROLLER_NAME:-}
+      PRIVACY_CONTACT_EMAIL: ${PRIVACY_CONTACT_EMAIL:-}
+      PRIVACY_HOSTING: ${PRIVACY_HOSTING:-}
+      PRIVACY_BACKUP_DAYS: ${PRIVACY_BACKUP_DAYS:-}
+      PRIVACY_NOTICE_FILE: ${PRIVACY_NOTICE_FILE:-}
       TOKEN_BROKER_URL: http://token-broker:8080
       # GitHub is reached only through this allowlisting proxy (github.com, api.github.com).
       EGRESS_PROXY: http://egress-proxy-auth:3128

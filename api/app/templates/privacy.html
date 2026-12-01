@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Privacy · CodeCek{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Privacy notice</h1><p class="muted">How this CodeCek installation handles personal data.</p></div></div>
+
+{% if n.custom_html %}
+<section class="card pad stack">{{ n.custom_html | safe }}</section>
+{% else %}
+{% if not n.configured %}
+<p class="alert warn" role="status">The operator of this installation has not filled in who is responsible for your data. The rest of this page describes what the software does.</p>
+{% endif %}
+
+<section class="card pad stack">
+<h2>Who is responsible</h2>
+{% if n.configured %}
+<p>The controller is <strong>{{ n.controller }}</strong>. For anything about your personal data, write to <a href="mailto:{{ n.email }}">{{ n.email }}</a>.</p>
+{% else %}
+<p class="muted">Not configured.</p>
+{% endif %}
+</section>
+
+<section class="card pad stack">
+<h2>What is kept, why, and for how long</h2>
+<div class="rows">
+<table class="privacy-table">
+  <thead><tr><th>Data</th><th>Why</th><th>Legal basis</th><th>How long</th></tr></thead>
+  <tbody>
+    <tr><td>Your GitHub id and login, when you first and last signed in</td><td>To let you sign in and to check that you were invited</td><td>Providing the service you asked for (GDPR art. 6(1)(b))</td><td>Until your account is deleted</td></tr>
+    <tr><td>The projects you belong to, your role, the scans you start (shown with your login)</td><td>To provide the service: scans, their history and sharing with other members</td><td>Art. 6(1)(b)</td><td>Until an owner deletes the scan or the project, or you delete your account; then your login is replaced by "deleted-user"</td></tr>
+    <tr><td>Scan results: file names, line numbers, rules and messages</td><td>To show the issues found and how they change over time</td><td>Art. 6(1)(b)</td><td>As above. The source code is downloaded only to be scanned and deleted afterwards; lines of code are not kept</td></tr>
+    <tr><td>Your login in the event log, with what was done</td><td>Security and preventing abuse</td><td>Legitimate interest (art. 6(1)(f))</td><td>{{ n.event_days }} days</td></tr>
+    <tr><td>A session cookie</td><td>To keep you signed in</td><td>Strictly necessary</td><td>{{ n.session_hours }} hours, or until you sign out</td></tr>
+    <tr><td>Your IP address, while you sign in</td><td>Limiting repeated sign-in attempts</td><td>Legitimate interest (art. 6(1)(f))</td><td>{{ n.rate_limit_minutes }} minutes. IP addresses are not written to any log</td></tr>
+    <tr><td>Copies of the database (all of the above)</td><td>Recovering from a failure</td><td>Legitimate interest (art. 6(1)(f))</td><td>{{ n.backup_days }} days: deleted data disappears from the copies within this time</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted small">CodeCek does not ask for your email address or a password, does not use analytics or tracking, and loads nothing from other sites. Its only cookies are the session cookie and a short-lived one used while signing in with GitHub.</p>
+</section>
+
+<section class="card pad stack">
+<h2>Who else is involved</h2>
+<ul>
+  <li><strong>GitHub</strong> (GitHub, Inc., United States, under the EU-US Data Privacy Framework): you sign in with your GitHub account; CodeCek asks for no permissions beyond your public profile.{% if n.private_repos %} For private repositories, the CodeCek GitHub App obtains a short-lived token to download the repository, revoked when the download ends.{% endif %}</li>
+  <li><strong>The Git hosts you scan</strong> ({{ n.git_hosts | join(", ") }}): the repository is downloaded from them; they see the request, not who made it.</li>
+  {% if n.hosting %}<li><strong>Hosting</strong>: {{ n.hosting }}.</li>{% endif %}
+</ul>
+<p>Your data is not sold, and it is not shared with anyone else.</p>
+</section>
+
+<section class="card pad stack">
+<h2>Your rights</h2>
+<p>You can ask to see your data, to correct it, to delete it, to restrict or object to its use, and to receive it in a portable form.{% if n.configured %} Write to <a href="mailto:{{ n.email }}">{{ n.email }}</a>; you will get an answer within one month.{% endif %}</p>
+<p>You can delete your account yourself at any time from <a href="/account">Your account</a> (click your login at the top of the page once signed in). Projects where you are the only member are deleted with it.</p>
+<p>You can also complain to the data protection authority of the EU country where you live, work, or where the problem happened.</p>
+</section>
+{% endif %}
+{% endblock %}

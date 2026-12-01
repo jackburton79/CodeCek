@@ -13,7 +13,7 @@ import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from app import db, erasure, events
+from app import db, erasure, events, privacy
 from app.redis_client import get_redis
 from app.web import CONFIRMED, _check_csrf, confirmation, current_session, templates
 
@@ -96,6 +96,7 @@ def admin_page(
             "sess": sess,
             "notice_kind": kind,
             "notice": text,
+            "privacy_missing": privacy.missing(),
             "invites": db.list_invites(),
             "accounts": _account_rows(sess),
             "backup": events.backup_status(),

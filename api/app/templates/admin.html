@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Administration</h1><p class="muted">Invitations and accounts.</p></div><a class="button secondary" href="/admin/log">Event log</a></div>
 {% if notice %}<p class="alert {{ 'error' if notice_kind == 'error' else 'ok' }}" role="status">{{ notice }}</p>{% endif %}
+{% if privacy_missing %}<p class="alert warn" role="status">The <a href="/privacy">privacy notice</a> does not say who is responsible for the data: set {{ privacy_missing | join(" and ") }} in <code>.env</code> and restart (see <code>.env.example</code>).</p>{% endif %}
 
 <section class="stack" id="backup">
 <h2>Database backup</h2>
