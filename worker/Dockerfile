@@ -1,5 +1,5 @@
 # TODO: pin the base image by digest.
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.15-slim-bookworm AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
@@ -29,7 +29,7 @@ RUN go get golang.org/x/crypto@v0.55.0 golang.org/x/text@v0.41.0 github.com/klau
  && go mod tidy \
  && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -trimpath -ldflags "-s -w" -o /out/gitleaks .
 
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-bookworm
 ENV WORKER_ISOLATED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
 # cppcheck comes from the Debian release of the base image, so its version (and with it what our
 # library files in cppcheck-rules/ may use, and the ids of its checks) only changes with the base image.
