@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Administration · CodeCek{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Administration</h1><p class="muted">Invitations and accounts.</p></div><a class="button secondary" href="/admin/log">Event log</a></div>
+<div class="page-head"><div><h1>Administration</h1><p class="muted">{% if open_signup %}Accounts. Sign-up is open: anyone with a GitHub account can sign in.{% else %}Invitations and accounts.{% endif %}</p></div><a class="button secondary" href="/admin/log">Event log</a></div>
 {% if notice %}<p class="alert {{ 'error' if notice_kind == 'error' else 'ok' }}" role="status">{{ notice }}</p>{% endif %}
 {% if privacy_missing %}<p class="alert warn" role="status">The <a href="/privacy">privacy notice</a> does not say who is responsible for the data: set {{ privacy_missing | join(" and ") }} in <code>.env</code> and restart (see <code>.env.example</code>).</p>{% endif %}
 
@@ -18,6 +18,9 @@
 {% endif %}
 </section>
 
+{% if open_signup %}
+<p class="alert warn" role="status">Sign-up is open (<code>SIGNUP_MODE=open</code>): anyone with a GitHub account can sign in, so there are no invitations. To keep someone out, <strong>Block</strong> them below.</p>
+{% else %}
 <section class="card pad stack">
 <h2>Invite someone</h2>
 <form class="inline" method="post" action="/admin/invite">
@@ -53,6 +56,7 @@
 <div class="card empty">None.</div>
 {% endif %}
 </section>
+{% endif %}
 
 <section class="stack">
 <h2>Accounts</h2>
@@ -69,8 +73,8 @@
       <td class="nowrap">
         {% if not a.admin and not a.me %}
           {% for action, label, show in (
-            ("allow", "Allow", a.state == "not allowed"),
-            ("revoke", "Revoke", a.state == "allowed"),
+            ("allow", "Allow", a.state == "not allowed" and not open_signup),
+            ("revoke", "Revoke", a.state == "allowed" and not open_signup),
             ("block", "Block", a.state != "blocked"),
             ("unblock", "Unblock", a.state == "blocked"),
             ("delete", "Delete", True)) %}

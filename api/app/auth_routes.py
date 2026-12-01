@@ -34,6 +34,7 @@ from app.settings import (
     egress_proxy,
     github_config,
     oauth_cookie_name,
+    open_signup,
     privacy_notice_enabled,
 )
 from app.version import app_version
@@ -46,6 +47,7 @@ log = logging.getLogger("codecek.auth")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["app_version"] = app_version
 templates.env.globals["privacy_notice_enabled"] = privacy_notice_enabled
+templates.env.globals["open_signup"] = open_signup
 router = APIRouter()
 
 
@@ -175,10 +177,14 @@ def github_callback(
         log.warning("sign-in failed: %s", exc)
         return _login_page(request, "GitHub did not confirm the sign-in. Try again.", 502)
     if not db.record_login(user.id, user.login):
-        log.warning("sign-in refused (not invited or blocked): %s", user.id)
-        events.record("warning", "login_denied", "not invited or blocked", actor=user.login)
+        why = "blocked" if open_signup() else "not invited or blocked"
+        log.warning("sign-in refused (%s): %s", why, user.id)
+        events.record("warning", "login_denied", why, actor=user.login)
         return _login_page(
-            request, "This account is not allowed to sign in. Access is by invitation only.", 403
+            request,
+            "This account is not allowed to sign in."
+            + ("" if open_signup() else " Access is by invitation only."),
+            403,
         )
     events.record("info", "login", actor=user.login)
     return start_session(request, r, user.id, user.login)

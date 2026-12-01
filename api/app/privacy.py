@@ -30,7 +30,14 @@ from pathlib import Path
 from app import events, github_app
 from app.auth_routes import OAUTH_WINDOW_SECONDS
 from app.schemas import ALLOWED_HOSTS
-from app.settings import SESSION_TTL_SECONDS, auth_mode, int_limit, privacy_notice_enabled
+from app.settings import (
+    SESSION_TTL_SECONDS,
+    SettingsError,
+    auth_mode,
+    int_limit,
+    open_signup,
+    privacy_notice_enabled,
+)
 
 log = logging.getLogger("privacy")
 
@@ -102,6 +109,18 @@ def missing() -> list[str]:
         )
         if not value
     ]
+
+
+def require_for_open_signup() -> None:
+    """At start-up. With SIGNUP_MODE=open strangers sign in, so the notice is not optional:
+    refuse to start if it is turned off or does not say who is responsible."""
+    if auth_mode() != "github" or not open_signup():
+        return
+    if not privacy_notice_enabled():
+        raise SettingsError("SIGNUP_MODE=open needs the privacy notice: PRIVACY_NOTICE_ENABLED")
+    names = missing()
+    if names:
+        raise SettingsError(f"SIGNUP_MODE=open needs the privacy notice: set {', '.join(names)}")
 
 
 def warn_if_missing() -> None:

@@ -136,6 +136,18 @@ Six per-user and system quotas can be changed in `.env` on the VM (names, defaul
 - A key that can run `docker compose` is effectively root on the VM. The forced command, the root-owned script, the exact-content bundle check, the fixed registry (`IMAGE_PREFIX` lives on the VM) and the required approval limit what a compromised pipeline can do, but cannot remove the risk. Keep the VM dedicated to this application.
 - The release workflow builds the arm64 images on a native `ubuntu-24.04-arm` runner (free for public repositories). If the repository ever goes private again, check that arm64 runners are available on your plan, or add `docker/setup-qemu-action` back (emulated arm64 builds are several times slower).
 - The workflow has not run end to end until the first tag is pushed.
+- Nothing limits how often anonymous visitors request public pages (`/login`, `/privacy`, static files): on a small VM a flood of requests can slow everything down. Only the GitHub sign-in itself is rate-limited per IP. An installation open to everyone should add a limit in front of the API (a Caddy build with a rate-limit module, or a WAF).
+
+## Open sign-up
+
+By default only invited people can sign in. `SIGNUP_MODE=open` lets in anyone with a GitHub account, for whoever wants to run CodeCek as a public service. Before turning it on, consider that:
+
+- you become the controller of the data of people you do not know, so the API refuses to start unless the privacy notice is on and names the controller (`PRIVACY_CONTROLLER_NAME`, `PRIVACY_CONTACT_EMAIL`, or `PRIVACY_NOTICE_FILE`);
+- every scan uses your machine: the quotas (`LIMIT_*` in `.env.example`) apply per user, and `LIMIT_QUEUED_SCANS` caps the queue for everyone together; nothing stops one person from opening several GitHub accounts;
+- there is no rate limit on anonymous requests (see "Residual risk"); for a public service consider one in front of the API;
+- invitations, **Allow** and **Revoke** have no effect: keep someone out with **Block** (Admin page or `manage block <login>`). Someone who deletes their account can sign in again and gets a new, empty one.
+
+The value is checked at start-up: anything other than `invite` or `open` stops the API, so a typo neither opens the application nor leaves it closed by mistake.
 
 ## Privacy notice
 

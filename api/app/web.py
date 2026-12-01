@@ -43,6 +43,7 @@ from app.settings import (
     auth_mode,
     cookie_name,
     int_limit,
+    open_signup,
     privacy_notice_enabled,
 )
 from app.version import app_version
@@ -71,6 +72,7 @@ ACTIVE_MAX_AGE_SECONDS = 3600
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["app_version"] = app_version
 templates.env.globals["privacy_notice_enabled"] = privacy_notice_enabled
+templates.env.globals["open_signup"] = open_signup
 templates.env.globals["tool_groups"] = catalog.groups
 templates.env.globals["tool_labels"] = catalog.labels
 templates.env.globals["tools_skipped"] = catalog.skipped

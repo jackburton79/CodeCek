@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from app import db, erasure, events, privacy
 from app.redis_client import get_redis
+from app.settings import open_signup
 from app.web import CONFIRMED, _check_csrf, confirmation, current_session, templates
 
 router = APIRouter()
@@ -37,6 +38,11 @@ NOTICES = {
     "unblocked": ("ok", "Account unblocked."),
     "cancelled": ("ok", "Invitation cancelled."),
     "deleted": ("ok", "Account deleted, with its personal data."),
+    "open_signup": (
+        "error",
+        "Sign-up is open (SIGNUP_MODE=open): invitations and Allow/Revoke have no effect."
+        " To keep someone out, block them.",
+    ),
     "sole_owner": (
         "error",
         "That account is the only owner of projects shared with others: make another member"
@@ -97,6 +103,7 @@ def admin_page(
             "notice_kind": kind,
             "notice": text,
             "privacy_missing": privacy.missing(),
+            "open_signup": open_signup(),
             "invites": db.list_invites(),
             "accounts": _account_rows(sess),
             "backup": events.backup_status(),
@@ -127,6 +134,8 @@ def invite(
     sess: dict[str, str] = Depends(require_admin),
 ) -> Response:
     _check_csrf(sess, csrf_token)
+    if open_signup():
+        return _done("open_signup")
     try:
         enabled = db.invite(who)
     except ValueError:
@@ -175,6 +184,8 @@ def change_account(
     _check_csrf(sess, csrf_token)
     if action not in ("revoke", "allow", "block", "unblock", "delete"):
         raise HTTPException(status_code=422, detail="unknown action")
+    if action in ("revoke", "allow") and open_signup():
+        return _done("open_signup")
     github_id, problem = _target(who, sess)
     if github_id is None:
         return _done(problem or "unknown")

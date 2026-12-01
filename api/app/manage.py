@@ -39,6 +39,20 @@ def _block(who: str, blocked: bool) -> int:
     return 0
 
 
+def _open_signup_refusal(command: str) -> int | None:
+    """invite/revoke do nothing with SIGNUP_MODE=open: say so instead of pretending."""
+    from app.settings import open_signup
+
+    if not open_signup():
+        return None
+    print(
+        f"{command}: sign-up is open (SIGNUP_MODE=open), so invitations and revocations have no"
+        " effect. Use block/unblock.",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def _invite(who: str) -> int:
     db.init_db()
     try:
@@ -182,6 +196,10 @@ def main() -> int:
         return _backup_event(args.result, args.message)
     if args.command == "delete-account":
         return _delete_account(args.who, args.yes)
+    if args.command in ("invite", "revoke"):
+        refused = _open_signup_refusal(args.command)
+        if refused is not None:
+            return refused
     if args.command == "invite":
         return _invite(args.who)
     if args.command == "revoke":
