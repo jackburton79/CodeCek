@@ -8,10 +8,12 @@ docker compose exec api python -m app.manage block octocat       # by login or b
 docker compose exec api python -m app.manage unblock octocat
 docker compose exec api python -m app.manage drop-legacy-users   # old password table
 docker compose exec api python -m app.manage backup /data/backup.db  # safe while running
+docker compose exec -it api python -m app.manage delete-account octocat  # asks for confirmation
 
 An invitation names a GitHub login (or a numeric id, which cannot be renamed) and is used up by
 the first sign-in. Logins in ADMIN_LOGINS can always sign in. `revoke` and `block` also end open
-sessions on the next request.
+sessions on the next request. `delete-account` deletes the account and its personal data
+(see app/erasure.py); it shows what will happen and asks you to type the login or id again.
 """
 
 import argparse
@@ -104,6 +106,42 @@ def _backup(target: str) -> int:
     return 0
 
 
+def _delete_account(who: str, yes: bool) -> int:
+    from app import erasure  # imports redis: only this command needs it
+    from app.redis_client import get_redis
+
+    db.init_db()
+    try:
+        todo = erasure.plan(who)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if not todo.exists:
+        print(f"{who}: no account and no invitation", file=sys.stderr)
+        return 1
+    if todo.problem:
+        print(f"{who} cannot be deleted: {todo.problem}", file=sys.stderr)
+        return 1
+    print("This deletes the account and its personal data. It cannot be undone.")
+    print("\n".join(todo.summary()))
+    if not yes:
+        expected = todo.login or str(todo.github_id)
+        try:
+            typed = input(f"Type {expected} to confirm: ").strip()
+        except EOFError:
+            typed = ""
+        if typed.lower().removeprefix("@") != expected.lower():
+            print("Not confirmed: nothing was deleted.", file=sys.stderr)
+            return 1
+    done = erasure.delete_account(get_redis(), who)
+    if done.problem:  # the members changed between the summary and the deletion
+        print(f"{who} cannot be deleted: {done.problem}", file=sys.stderr)
+        return 1
+    events.record("info", "account.deleted", done.event_message(), actor="cli")
+    print("Account deleted.")
+    return 0
+
+
 def _backup_event(result: str, message: str) -> int:
     """Called by the backup script (deploy/backup.sh) to put its outcome in the event log."""
     db.init_db()
@@ -121,6 +159,9 @@ def main() -> int:
     sub.add_parser("invites", help="list invitations that have not been used yet")
     for name in ("invite", "revoke", "block", "unblock"):
         sub.add_parser(name, help=f"{name} an account").add_argument("who")
+    delete = sub.add_parser("delete-account", help="delete an account and its personal data")
+    delete.add_argument("who")
+    delete.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     sub.add_parser("drop-legacy-users", help="drop the old password table")
     sub.add_parser("backup", help="copy the database to a new file").add_argument("target")
     event = sub.add_parser(
@@ -139,6 +180,8 @@ def main() -> int:
         return _backup(args.target)
     if args.command == "backup-event":
         return _backup_event(args.result, args.message)
+    if args.command == "delete-account":
+        return _delete_account(args.who, args.yes)
     if args.command == "invite":
         return _invite(args.who)
     if args.command == "revoke":

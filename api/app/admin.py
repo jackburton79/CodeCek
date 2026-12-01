@@ -9,10 +9,12 @@ import logging
 from typing import Any
 from urllib.parse import urlencode
 
+import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from app import db, events
+from app import db, erasure, events
+from app.redis_client import get_redis
 from app.web import CONFIRMED, _check_csrf, confirmation, current_session, templates
 
 router = APIRouter()
@@ -34,6 +36,12 @@ NOTICES = {
     "blocked": ("ok", "Account blocked. Open sessions end on the next request."),
     "unblocked": ("ok", "Account unblocked."),
     "cancelled": ("ok", "Invitation cancelled."),
+    "deleted": ("ok", "Account deleted, with its personal data."),
+    "sole_owner": (
+        "error",
+        "That account is the only owner of projects shared with others: make another member"
+        " owner first, then delete it.",
+    ),
     "invalid": ("error", "Enter a GitHub login (letters, digits, hyphens) or a numeric id."),
     "self": ("error", "You cannot change your own access here."),
     "admin": ("error", "Administrators are managed through ADMIN_LOGINS, not from this page."),
@@ -161,13 +169,16 @@ def change_account(
     csrf_token: str = Form(max_length=200),
     confirm: str = Form("", max_length=10),
     sess: dict[str, str] = Depends(require_admin),
+    r: redis.Redis = Depends(get_redis),
 ) -> Response:
     _check_csrf(sess, csrf_token)
-    if action not in ("revoke", "allow", "block", "unblock"):
+    if action not in ("revoke", "allow", "block", "unblock", "delete"):
         raise HTTPException(status_code=422, detail="unknown action")
     github_id, problem = _target(who, sess)
     if github_id is None:
         return _done(problem or "unknown")
+    if action == "delete":
+        return _delete_account(request, r, sess, github_id, confirm == CONFIRMED)
     if action in ("revoke", "block") and confirm != CONFIRMED:
         revoking = action == "revoke"
         return confirmation(
@@ -194,6 +205,38 @@ def change_account(
     _audit(sess, action, f"account {github_id}")
     done = {"revoke": "revoked", "allow": "enabled", "block": "blocked", "unblock": "unblocked"}
     return _done(done[action])
+
+
+def _delete_account(
+    request: Request, r: redis.Redis, sess: dict[str, str], github_id: int, confirmed: bool
+) -> Response:
+    """Always shown on a confirmation page first, with what will be deleted."""
+    todo = erasure.plan(str(github_id))
+    if todo.problem:
+        return _done("sole_owner")
+    if not confirmed:
+        return confirmation(
+            request,
+            sess,
+            action="/admin/account",
+            fields={"who": str(github_id), "action": "delete"},
+            title=f"Delete account {github_id} and its data?",
+            message=(
+                "This cannot be undone. The account, the projects where it is the only member"
+                " and their scans are deleted; in shared projects its name is replaced by"
+                f" {erasure.DELETED_LABEL}. Database backups keep the data until they rotate out."
+            ),
+            details=todo.summary(),
+            button="Delete the account",
+            back="/admin",
+        )
+    done = erasure.delete_account(r, str(github_id))
+    if done.problem:  # the members changed after the confirmation page
+        return _done("sole_owner")
+    # Not _audit: its log line and event would name the account that was just erased.
+    log.info("admin %s: delete_account", sess["login"])
+    events.record("info", "admin.delete_account", done.event_message(), actor=sess["login"])
+    return _done("deleted")
 
 
 LOG_LEVELS = {"all": None, "warning": "warning", "error": "error"}
