@@ -155,6 +155,10 @@ services:
     # scratch space is kept small enough for both to fit under 2g.
     tmpfs: ["/tmp:size=256m,mode=1777"]
     cpus: ${WORKER_CPUS:-2.0} # Docker refuses a limit above the host's CPU count
+    # Each worker scans one job at a time: more replicas = more scans at the same time. They share
+    # the host's CPUs, so on a small VM each scan gets slower (and reaches the timeouts sooner).
+    deploy:
+      replicas: ${WORKER_REPLICAS:-1}
     # Lower weight than the other containers (default 1024): under contention the API and the
     # proxy get the CPU first. The scanners are also niced inside (see worker_app.main).
     cpu_shares: 128

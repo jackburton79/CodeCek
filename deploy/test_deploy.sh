@@ -18,10 +18,12 @@ case "$1" in
   inspect)
     case "$*" in
       *Health.Status*) echo "${STUB_API_HEALTH:-healthy}" ;;
+      *" ${STUB_DOWN_ID:-none}") echo restarting ;;
       *) echo running ;;
     esac ;;
   compose)
     case "$*" in
+      *" ps -q worker") printf '%s\n' ${STUB_WORKER_IDS:-id-worker} ;;
       *" ps -q "*) echo "id-${@: -1}" ;;
       *" pull"*) [[ "${STUB_PULL_FAIL:-0}" == 1 ]] && exit 1 || true ;;
       *" up "*) echo "up tag=$TAG dir=$(basename "$PWD")" >>"$STUB_LOG" ;;
@@ -116,6 +118,13 @@ rc="$(run_deploy v1.4.0 "$tmp/huge.tgz")"
 check "rejects oversized bundle" "$([[ "$rc" == 2 ]] && echo 0 || echo 1)"
 
 check "release still v1.1.0 after all rejections" "$([[ "$(<"$CODECHECK_BASE/app/VERSION")" == v1.1.0 ]] && echo 0 || echo 1)"
+
+# 7. several workers (WORKER_REPLICAS): all must be running
+rc="$(STUB_WORKER_IDS="id-worker-1 id-worker-2" run_deploy v1.5.0 "$tmp/good.tgz")"
+check "deploy with two running workers succeeds" "$([[ "$rc" == 0 ]] && echo 0 || echo 1)"
+rc="$(STUB_WORKER_IDS="id-worker-1 id-worker-2" STUB_DOWN_ID=id-worker-2 run_deploy v1.6.0 "$tmp/good.tgz")"
+check "deploy with one worker not running fails" "$([[ "$rc" == 1 ]] && echo 0 || echo 1)"
+check "rolled back to v1.5.0" "$([[ "$(<"$CODECHECK_BASE/app/VERSION")" == v1.5.0 ]] && echo 0 || echo 1)"
 
 if ((fails == 0)); then
   echo "all deploy tests passed"
