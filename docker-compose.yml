@@ -44,6 +44,7 @@ services:
       # are NOT here: only the token-broker service has them (SEC-016).
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
       # Privacy notice (/privacy, see app/privacy.py and .env.example).
+      PRIVACY_NOTICE_ENABLED: ${PRIVACY_NOTICE_ENABLED:-true}
       PRIVACY_CONTROLLER_NAME: ${PRIVACY_CONTROLLER_NAME:-}
       PRIVACY_CONTACT_EMAIL: ${PRIVACY_CONTACT_EMAIL:-}
       PRIVACY_HOSTING: ${PRIVACY_HOSTING:-}

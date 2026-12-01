@@ -148,6 +148,8 @@ Every page links to `/privacy`, which anyone can read without signing in. Whoeve
 
 The rest of the notice (what is kept and for how long, which services are involved, whether private repositories are enabled) comes from the code and the settings, so it changes when they do. Until the first two are set the page says the notice is not configured, and the API logs a warning at start-up and shows it on the **Admin** page; it starts anyway.
 
+`PRIVACY_NOTICE_ENABLED=false` turns the notice off altogether: `/privacy` answers 404, no page links to it, and nothing is reported as missing. It is meant for an installation used only by the person who runs it. As soon as other people sign in, their data is processed and the notice is due again. Any value other than `false` (a typo included) keeps it on.
+
 To use your own text instead (another language, other providers, a data protection officer), write an HTML fragment, mount it read-only into the `api` container with a compose override, and point `PRIVACY_NOTICE_FILE` at it, e.g. `/config/privacy.html`. It is shown as it is, inside the page layout.
 
 ## Logs

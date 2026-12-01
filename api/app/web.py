@@ -38,7 +38,13 @@ from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
 from app.sessions import destroy_session, load_session
-from app.settings import SettingsError, auth_mode, cookie_name, int_limit
+from app.settings import (
+    SettingsError,
+    auth_mode,
+    cookie_name,
+    int_limit,
+    privacy_notice_enabled,
+)
 from app.version import app_version
 
 log = logging.getLogger("codecek.web")
@@ -64,6 +70,7 @@ ACTIVE_MAX_AGE_SECONDS = 3600
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["app_version"] = app_version
+templates.env.globals["privacy_notice_enabled"] = privacy_notice_enabled
 templates.env.globals["tool_groups"] = catalog.groups
 templates.env.globals["tool_labels"] = catalog.labels
 templates.env.globals["tools_skipped"] = catalog.skipped

@@ -16,6 +16,10 @@ and the settings, so that the notice stays true when a setting changes.
 Without the two required values the page says that the notice is not configured; the API logs
 a warning at start-up and the Admin page shows it. The API still starts: someone running
 CodeCek only for themselves may have no obligations to inform.
+
+PRIVACY_NOTICE_ENABLED=false turns the whole notice off: /privacy answers 404, no page links to
+it, and nothing is reported as missing. It is on by default, so that an installation open to
+others does not lose its notice by accident.
 """
 
 import logging
@@ -26,7 +30,7 @@ from pathlib import Path
 from app import events, github_app
 from app.auth_routes import OAUTH_WINDOW_SECONDS
 from app.schemas import ALLOWED_HOSTS
-from app.settings import SESSION_TTL_SECONDS, auth_mode, int_limit
+from app.settings import SESSION_TTL_SECONDS, auth_mode, int_limit, privacy_notice_enabled
 
 log = logging.getLogger("privacy")
 
@@ -85,7 +89,7 @@ def notice() -> Notice:
 def missing() -> list[str]:
     """The required settings that are not set, in production; empty when there is nothing to do
     (configured, a custom file, or the development login)."""
-    if auth_mode() != "github":
+    if auth_mode() != "github" or not privacy_notice_enabled():
         return []
     current = notice()
     if current.custom_html:

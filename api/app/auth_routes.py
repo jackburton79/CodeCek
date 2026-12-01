@@ -34,6 +34,7 @@ from app.settings import (
     egress_proxy,
     github_config,
     oauth_cookie_name,
+    privacy_notice_enabled,
 )
 from app.version import app_version
 
@@ -44,6 +45,7 @@ _DEV_LOGIN = re.compile(r"^dev-[a-z0-9]{1,20}$")
 log = logging.getLogger("codecek.auth")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["app_version"] = app_version
+templates.env.globals["privacy_notice_enabled"] = privacy_notice_enabled
 router = APIRouter()
 
 
