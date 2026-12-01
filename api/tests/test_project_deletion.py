@@ -78,6 +78,12 @@ def test_a_project_with_a_running_scan_is_not_deleted(project, env):
     assert _count("SELECT COUNT(*) FROM scans WHERE project = ?", project) == 3
 
 
+def test_the_busy_query_lists_every_active_status():
+    for status in history.ACTIVE:
+        assert f"'{status}'" in erasure._SQL_PROJECT_BUSY
+    assert erasure._SQL_PROJECT_BUSY.count("'") == 2 * len(history.ACTIVE)
+
+
 def test_the_owner_confirms_then_deletes(project, env, monkeypatch):
     alice = _client(env, monkeypatch, 2, "alice")
     assert "Delete this project" in alice.get(f"/projects/{project}").text

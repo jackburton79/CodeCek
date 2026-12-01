@@ -268,6 +268,14 @@ def _delete_scan_keys(r: redis.Redis, scans: list[str], extra: tuple[str, ...] =
         r.delete(*keys[start : start + 500])
 
 
+# history.ACTIVE written out, as in history.py, so that no SQL text is assembled at run time
+# (test_project_deletion checks that the two agree).
+_SQL_PROJECT_BUSY = (
+    "SELECT 1 FROM scans WHERE project = ?"
+    " AND status IN ('queued', 'fetching', 'fetched', 'running') LIMIT 1"
+)
+
+
 class ProjectBusyError(Exception):
     """The project has a scan that is still running."""
 
@@ -281,11 +289,7 @@ def delete_project(r: redis.Redis, project: str) -> int:
     """
     with closing(db.connect()) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        marks = ",".join("?" * len(history.ACTIVE))
-        busy = conn.execute(
-            f"SELECT 1 FROM scans WHERE project = ? AND status IN ({marks}) LIMIT 1",  # noqa: S608 - placeholders only
-            (project, *history.ACTIVE),
-        ).fetchone()
+        busy = conn.execute(_SQL_PROJECT_BUSY, (project,)).fetchone()
         if busy:
             conn.rollback()
             raise ProjectBusyError
