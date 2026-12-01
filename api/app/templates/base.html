@@ -31,6 +31,6 @@
     </div>
   </header>
   {% block body %}<main>{% block content %}{% endblock %}</main>{% endblock %}
-  <footer class="sitefooter"><a href="/privacy">Privacy</a></footer>
+  {% if privacy_notice_enabled() %}<footer class="sitefooter"><a href="/privacy">Privacy</a></footer>{% endif %}
 </body>
 </html>

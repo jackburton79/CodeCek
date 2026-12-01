@@ -11,6 +11,7 @@ from app.sessions import create_session
 from app.settings import cookie_name
 
 NAMES = (
+    "PRIVACY_NOTICE_ENABLED",
     "PRIVACY_CONTROLLER_NAME",
     "PRIVACY_CONTACT_EMAIL",
     "PRIVACY_HOSTING",
@@ -106,3 +107,28 @@ def test_the_admin_page_warns_until_it_is_configured(env, monkeypatch):
     monkeypatch.setenv("PRIVACY_CONTROLLER_NAME", "Ada Rossi")
     monkeypatch.setenv("PRIVACY_CONTACT_EMAIL", "privacy@example.org")
     assert "does not say who is responsible" not in admin.get("/admin").text
+
+
+def test_it_can_be_turned_off(client, monkeypatch):
+    monkeypatch.setenv("PRIVACY_NOTICE_ENABLED", "false")
+    assert client.get("/privacy").status_code == 404
+    assert 'href="/privacy"' not in client.get("/login").text
+    monkeypatch.setenv("AUTH_MODE", "github")
+    assert privacy.missing() == []  # nothing to report when it is off
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", "1", "flase", ""])
+def test_anything_but_false_keeps_it_on(client, monkeypatch, value):
+    monkeypatch.setenv("PRIVACY_NOTICE_ENABLED", value)
+    assert client.get("/privacy").status_code == 200
+
+
+def test_turned_off_the_admin_page_does_not_warn(env, monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "github")
+    monkeypatch.setenv("ADMIN_LOGINS", "boss")
+    monkeypatch.setenv("PRIVACY_NOTICE_ENABLED", "false")
+    db.record_login(1, "boss", trusted=True)
+    admin = TestClient(app, follow_redirects=False)
+    admin.cookies.set(cookie_name(), create_session(env, 1, "boss"))
+    page = admin.get("/admin").text
+    assert "does not say who is responsible" not in page and 'href="/privacy"' not in page

@@ -11,7 +11,7 @@
   <li>The projects you are a member of, your role in each, and the scans you started.</li>
   <li>Your login in the event log, for 30 days.</li>
 </ul>
-<p class="muted small">No email address, no password, and none of the scanned source code. Details, and how long each thing is kept, in the <a href="/privacy">privacy notice</a>.</p>
+<p class="muted small">No email address, no password, and none of the scanned source code.{% if privacy_notice_enabled() %} Details, and how long each thing is kept, in the <a href="/privacy">privacy notice</a>.{% endif %}</p>
 </section>
 
 <section class="card pad stack" aria-labelledby="delete-heading">

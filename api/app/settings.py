@@ -17,6 +17,12 @@ def cookie_secure() -> bool:
     return os.environ.get("COOKIE_SECURE", "true").lower() != "false"
 
 
+def privacy_notice_enabled() -> bool:
+    """PRIVACY_NOTICE_ENABLED=false hides /privacy and its links (app/privacy.py). Anything
+    else, a typo included, keeps the notice on."""
+    return os.environ.get("PRIVACY_NOTICE_ENABLED", "true").strip().lower() != "false"
+
+
 def cookie_name() -> str:
     # The __Host- prefix makes browsers reject cookies that are not Secure,
     # host-only and path=/. Plain-http development falls back to a normal name.
