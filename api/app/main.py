@@ -45,6 +45,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     validate_auth_settings()  # refuses to start with a login that is open or half configured
     github_app.validate_settings()  # private repositories: all or nothing
     db.init_db()
+    privacy.require_for_open_signup()  # SIGNUP_MODE=open: the notice is required
     privacy.warn_if_missing()  # warns only: see app/privacy.py
     # Copies finished scans into the database even when nobody opens their page.
     stoppers = [history.start_sweeper(get_redis), uploads.start_cleaner(get_redis)]

@@ -38,6 +38,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       # GitHub logins that may always sign in (comma separated); everyone else needs an invitation.
       ADMIN_LOGINS: ${ADMIN_LOGINS:-}
+      # invite (default) or open: anyone with a GitHub account (needs the privacy notice).
+      SIGNUP_MODE: ${SIGNUP_MODE:-invite}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       # Private GitHub repositories (optional): the App's URL name. The App's private key and id

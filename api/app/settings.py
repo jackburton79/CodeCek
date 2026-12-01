@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 from app.github_oauth import GitHubConfig
 
 AUTH_MODES = ("github", "dev")
+SIGNUP_MODES = ("invite", "open")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -15,6 +16,22 @@ class SettingsError(RuntimeError):
 
 def cookie_secure() -> bool:
     return os.environ.get("COOKIE_SECURE", "true").lower() != "false"
+
+
+def signup_mode() -> str:
+    """Who may sign in with GitHub: "invite" (default) or "open", anyone with a GitHub account.
+
+    Unlike most settings, an unknown value is an error, not the default: a typo must neither
+    open the application nor be silently ignored by someone who meant to open it.
+    """
+    value = os.environ.get("SIGNUP_MODE", "invite").strip().lower() or "invite"
+    if value not in SIGNUP_MODES:
+        raise SettingsError(f"SIGNUP_MODE must be one of {SIGNUP_MODES}")
+    return value
+
+
+def open_signup() -> bool:
+    return signup_mode() == "open"
 
 
 def privacy_notice_enabled() -> bool:
@@ -67,6 +84,7 @@ def validate_auth_settings() -> None:
     """Refuse to start with a configuration that would leave the login open or broken."""
     mode = auth_mode()
     url = public_url()
+    signup_mode()  # an unknown SIGNUP_MODE stops the start-up here
     if mode == "dev":
         # A fake login must never be reachable from a real address.
         if url and not _is_local(url):

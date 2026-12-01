@@ -2,15 +2,20 @@
 
 The numeric GitHub id is the identity. The login name is only for display and can change.
 
-Access is by invitation only. An account may sign in if it is marked `allowed`, if its login is
-in ADMIN_LOGINS, or if an invitation for its login or id is waiting (consumed on first sign-in).
-Accounts that were never invited leave no trace in the database.
+By default access is by invitation. An account may sign in if it is marked `allowed`, if its
+login is in ADMIN_LOGINS, or if an invitation for its login or id is waiting (consumed on first
+sign-in). Accounts that were never invited leave no trace in the database.
+
+With SIGNUP_MODE=open anyone with a GitHub account may sign in, unless blocked; `allowed` and
+invitations then have no effect.
 """
 
 import os
 import re
 import sqlite3
 from contextlib import closing
+
+from app.settings import open_signup
 
 
 def _path() -> str:
@@ -111,7 +116,7 @@ def record_login(github_id: int, login: str, *, trusted: bool = False) -> bool:
         ).fetchone()
         if row and row["blocked"]:
             return False
-        grant = trusted or bool(row and row["allowed"])
+        grant = trusted or open_signup() or bool(row and row["allowed"])
         if not grant:
             # An invitation is consumed by the first sign-in, whether it names the login or the id.
             keys = (login.lower(), f"id:{github_id}")
@@ -139,6 +144,8 @@ def access_allowed(github_id: int, login: str) -> bool:
         ).fetchone()
     if row and row["blocked"]:
         return False
+    if open_signup():
+        return True
     return is_admin(github_id, login) or bool(row and row["allowed"])
 
 

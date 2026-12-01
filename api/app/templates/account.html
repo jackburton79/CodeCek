@@ -19,7 +19,7 @@
 {% if plan.problem %}
 <p class="alert error" role="alert">Your account cannot be deleted yet: {{ plan.problem }}.</p>
 {% else %}
-<p>This cannot be undone. You are signed out at once, and signing in again needs a new invitation.</p>
+<p>This cannot be undone. You are signed out at once{% if open_signup() %}; signing in again starts a new, empty account{% else %}, and signing in again needs a new invitation{% endif %}.</p>
 <ul>
   {% if plan.delete_projects %}<li>Deleted, with all their scans (you are their only member):
     <ul>{% for url in plan.delete_projects %}<li class="mono">{{ url }}</li>{% endfor %}</ul></li>{% endif %}

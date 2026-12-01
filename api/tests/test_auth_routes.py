@@ -292,3 +292,99 @@ def test_admin_logins_can_sign_in_without_an_invitation(client, github, env, mon
 
 def test_login_page_says_that_access_is_by_invitation(client, github):
     assert "invitation only" in client.get("/login").text
+
+
+# --- SIGNUP_MODE=open: anyone with a GitHub account ---
+
+
+@pytest.fixture
+def open_signup(github, monkeypatch):
+    monkeypatch.setenv("SIGNUP_MODE", "open")
+    return github
+
+
+def test_with_open_signup_a_stranger_can_sign_in(client, open_signup, env):
+    open_signup.user = {"id": 777, "login": "stranger"}
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 303 and len(_sessions(env)) == 1
+    assert 777 in [r["github_id"] for r in db.list_accounts()]
+    assert client.get("/").status_code == 200
+
+
+def test_with_open_signup_a_blocked_account_still_cannot(client, open_signup, env):
+    db.set_blocked_by_id(4242, True)
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 403 and not _sessions(env)
+    assert "invitation" not in res.text
+
+
+def test_with_open_signup_revoking_does_not_lock_anyone_out(client, open_signup, env):
+    db.revoke("octocat")
+    _, query = _start(client)
+    res = client.get("/auth/github/callback", params={"code": "c", "state": query["state"]})
+    assert res.status_code == 303
+    assert db.access_allowed(4242, "octocat")
+
+
+def test_the_login_page_mentions_invitations_only_when_they_are_needed(client, github, monkeypatch):
+    assert "by invitation only" in client.get("/login").text
+    monkeypatch.setenv("SIGNUP_MODE", "open")
+    assert "by invitation only" not in client.get("/login").text
+
+
+@pytest.mark.parametrize("value", ["", "invite", "INVITE", " open "])
+def test_signup_mode_accepts_its_two_values(monkeypatch, value):
+    from app.settings import signup_mode
+
+    monkeypatch.setenv("SIGNUP_MODE", value)
+    assert signup_mode() == (value.strip().lower() or "invite")
+
+
+@pytest.mark.parametrize("value", ["opne", "public", "true", "1"])
+def test_an_unknown_signup_mode_stops_the_start_up(github, monkeypatch, value):
+    from app.settings import SettingsError, validate_auth_settings
+
+    monkeypatch.setenv("SIGNUP_MODE", value)
+    with pytest.raises(SettingsError, match="SIGNUP_MODE"):
+        validate_auth_settings()
+
+
+def test_open_signup_needs_the_privacy_notice(github, monkeypatch):
+    from app import privacy
+    from app.settings import SettingsError
+
+    monkeypatch.setenv("SIGNUP_MODE", "open")
+    for name in ("PRIVACY_CONTROLLER_NAME", "PRIVACY_CONTACT_EMAIL", "PRIVACY_NOTICE_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SettingsError, match="PRIVACY_CONTROLLER_NAME"):
+        privacy.require_for_open_signup()
+    monkeypatch.setenv("PRIVACY_CONTROLLER_NAME", "Ada Rossi")
+    monkeypatch.setenv("PRIVACY_CONTACT_EMAIL", "privacy@example.org")
+    privacy.require_for_open_signup()  # configured: starts
+    monkeypatch.setenv("PRIVACY_NOTICE_ENABLED", "false")
+    with pytest.raises(SettingsError, match="PRIVACY_NOTICE_ENABLED"):
+        privacy.require_for_open_signup()
+
+
+def test_invite_only_does_not_need_the_privacy_notice(github, monkeypatch):
+    from app import privacy
+
+    monkeypatch.setenv("PRIVACY_NOTICE_ENABLED", "false")
+    privacy.require_for_open_signup()  # invite (the default): nothing required
+
+
+def test_with_open_signup_the_admin_page_offers_no_invitations(
+    client, open_signup, env, monkeypatch
+):
+    from app.settings import cookie_name
+
+    monkeypatch.setenv("ADMIN_LOGINS", "octocat")
+    client.cookies.set(cookie_name(), create_session(env, 4242, "octocat"))
+    page = client.get("/admin").text
+    assert "Sign-up is open" in page and 'action="/admin/invite"' not in page
+    csrf = next(env.hget(k, "csrf") for k in env.keys("session:*") if env.hget(k, "gid") == "4242")
+    res = client.post("/admin/invite", data={"csrf_token": csrf, "who": "someone"}, headers=ORIGIN)
+    assert "notice=open_signup" in res.headers["location"]
+    assert db.list_invites() == []

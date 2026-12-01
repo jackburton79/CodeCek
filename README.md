@@ -67,6 +67,8 @@ Production signs in with GitHub only: set `PUBLIC_URL`, `GITHUB_CLIENT_ID` and `
 
 Access is **by invitation only**: logins in `ADMIN_LOGINS` can always sign in, everyone else must be invited first. Manage access with `docker compose exec api python -m app.manage invite <login|id> | revoke <login|id> | invites | accounts | block <login|id> | unblock <login|id>`, or from the **Admin** page in the web app (visible only to `ADMIN_LOGINS`; entries can be logins or numeric GitHub ids, ids survive renames).
 
+**Open sign-up**: by default access is by invitation. `SIGNUP_MODE=open` lets anyone with a GitHub account sign in, for a public installation; it requires the privacy notice to be configured (see `docs/deployment.md`, "Open sign-up").
+
 **Privacy notice**: every page links to `/privacy`. Set `PRIVACY_CONTROLLER_NAME` and `PRIVACY_CONTACT_EMAIL` in `.env` (see `docs/deployment.md`, "Privacy notice"); durations and services are filled in from the code.
 
 **Deleting a project**: owners find **Delete this project** at the bottom of the project page. After a confirmation it deletes the project with all its scans, findings, ignored findings, excluded paths, upload tokens and members. It is refused while a scan of the project is running. Scans do not expire: they stay until an owner deletes them or the project.
