@@ -4,8 +4,8 @@ Last run R8 (full verify, revisione manuale) · commit 1a3c403 · 2026-11-29 · 
 
 |            | Critical | High | Medium | Low | Info |
 |------------|----------|------|--------|-----|------|
-| Open | 0 | 0 | 0 | 9 | 7 |
-| Fixed, awaiting verify | 0 | 0 | 0 | 0 | 0 |
+| Open | 0 | 0 | 0 | 8 | 7 |
+| Fixed, awaiting verify | 0 | 0 | 0 | 1 | 0 |
 | Verified | 0 | 1 | 5 | 5 | 2 |
 
 ## Open
@@ -129,15 +129,6 @@ Last run R8 (full verify, revisione manuale) · commit 1a3c403 · 2026-11-29 · 
 - **How to fix:** Se la ricerca per login trova più account, rifiutare e chiedere l'id numerico (come per gli inviti), oppure preferire l'accesso più recente (last_login_at); mostrare all'owner l'id dell'account scelto.
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R5
 
-### SEC-027 · Low · I token di upload della CI restano validi quando chi li ha creati viene bloccato o lascia il progetto
-- **Where:** api/app/uploads.py:140 (authenticate)
-- **Category:** A01:2025 · CWE-613 · Confidence: Confirmed
-- **Found by:** AI review
-- **What's wrong:** authenticate() accetta un token se l'hash c'è e non è revocato, senza controllare che l'account che lo ha creato (created_by) sia ancora attivo né che sia ancora membro del progetto. Bloccare un account (manage block, pagina admin) chiude le sessioni ma non tocca i suoi token; lo stesso vale per la rimozione dal progetto o l'uscita (leave). Dopo la correzione di SEC-022 le scansioni di quel token contano pure contro i limiti dell'account bloccato. Verificato leggendo uploads.py, ci.py, projects.py e db.py: nessun codice revoca i token in questi casi.
-- **Impact:** Un account bloccato per abuso, o un ex membro, può continuare a far partire scansioni (con le sue quote) finché un owner non revoca i token a mano; chi non sa che esistono non lo fa.
-- **How to fix:** In authenticate() rifiutare se l'account creatore è bloccato o non è più membro (con ruolo almeno scanner) del progetto; oppure revocare i suoi token in blocco quando viene bloccato, rimosso o esce. Mostrare agli owner chi ha creato ogni token.
-- **Owner:** n/d · **Ticket:** n/d · **First seen:** R6
-
 ### SEC-028 · Low · Il repository analizzato può escludere il proprio codice dall'analisi con i suoi file di configurazione e i commenti di soppressione (Semgrep, Bandit)
 - **Where:** worker/worker_app/scanner.py:103 (run_semgrep); worker/worker_app/scanner.py:293 (run_bandit)
 - **Category:** A06:2025 · CWE-693 · Confidence: Likely
@@ -157,6 +148,17 @@ Last run R8 (full verify, revisione manuale) · commit 1a3c403 · 2026-11-29 · 
 - **Owner:** n/d · **Ticket:** n/d · **First seen:** R8
 
 ## Fixed, awaiting verification
+
+### SEC-027 · Low · I token di upload della CI restano validi quando chi li ha creati viene bloccato o lascia il progetto
+- **Where:** api/app/uploads.py:140 (authenticate)
+- **Category:** A01:2025 · CWE-613 · Confidence: Confirmed
+- **Found by:** AI review
+- **What's wrong:** authenticate() accetta un token se l'hash c'è e non è revocato, senza controllare che l'account che lo ha creato (created_by) sia ancora attivo né che sia ancora membro del progetto. Bloccare un account (manage block, pagina admin) chiude le sessioni ma non tocca i suoi token; lo stesso vale per la rimozione dal progetto o l'uscita (leave). Dopo la correzione di SEC-022 le scansioni di quel token contano pure contro i limiti dell'account bloccato. Verificato leggendo uploads.py, ci.py, projects.py e db.py: nessun codice revoca i token in questi casi.
+- **Impact:** Un account bloccato per abuso, o un ex membro, può continuare a far partire scansioni (con le sue quote) finché un owner non revoca i token a mano; chi non sa che esistono non lo fa.
+- **How to fix:** In authenticate() rifiutare se l'account creatore è bloccato o non è più membro (con ruolo almeno scanner) del progetto; oppure revocare i suoi token in blocco quando viene bloccato, rimosso o esce. Mostrare agli owner chi ha creato ogni token.
+- **Fix:** authenticate() e is_active() (uploads.py) rifiutano il token se chi lo ha creato è bloccato o non è più owner/scanner del progetto (rimosso, uscito, retrocesso a viewer): una sola condizione SQL condivisa, stessa risposta 401 di un token sconosciuto. Test aggiunti in api/tests/test_ci_uploads.py (5); la condizione SQL è provata in isolamento su sqlite, ma la suite dell'API non è stata eseguita nell'ambiente di lavoro (mancano fakeredis e fastapi): da eseguire in CI/locale.
+- **Fix commit:** 78b63be (in attesa di verifica con security-verify)
+- **Owner:** jackburton79 · **Ticket:** n/d · **First seen:** R6
 
 ## Accepted risks (with expiry dates)
 
