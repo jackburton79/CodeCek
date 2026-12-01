@@ -248,16 +248,20 @@ jobs:
           set -eu
           samples="$RUNNER_TEMP/samples"
           # A library file this cppcheck cannot load makes the run fail (a warning here), and each
-          # of the three entries used by rule-samples/haiku.cpp must produce its finding.
+          # of the three entries used by rule-samples/haiku.cpp must produce its finding. The
+          # sample has exactly one leak (variable "leaked"): a failure check against B_OK must not
+          # be reported as a leak.
           out=$(docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
             codecek-worker:ci python -c "
           import json, pathlib
           from worker_app.scanner import scan
           r = scan(pathlib.Path('/samples'), selection=['cppcheck:haiku'])
-          print(json.dumps({'rules': sorted({f['rule'] for f in r.findings if f['file'].endswith('haiku.cpp')}), 'tools': sorted({f['tool'] for f in r.findings}), 'warnings': r.warnings}))
+          mine = [f for f in r.findings if f['file'].endswith('haiku.cpp')]
+          leaks = [f['message'] for f in mine if f['rule'] == 'cppcheck.resourceLeak']
+          print(json.dumps({'rules': sorted({f['rule'] for f in mine}), 'leaks': leaks, 'tools': sorted({f['tool'] for f in r.findings}), 'warnings': r.warnings}))
           ")
           echo "$out"
-          echo "$out" | jq -e '(.warnings | length == 0) and (.tools == ["cppcheck:haiku"]) and (.rules | index("cppcheck.ignoredReturnValue")) and (.rules | index("cppcheck.resourceLeak")) and any(.rules[]; startswith("cppcheck.invalidPrintfArgType"))'
+          echo "$out" | jq -e '(.warnings | length == 0) and (.tools == ["cppcheck:haiku"]) and (.rules | index("cppcheck.ignoredReturnValue")) and (.leaks | length == 1) and (.leaks[0] | contains("leaked")) and any(.rules[]; startswith("cppcheck.invalidPrintfArgType"))'
       - name: Audit the Python packages installed in the worker image
         if: matrix.service == 'worker'
         run: |
