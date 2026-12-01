@@ -92,8 +92,8 @@ def fake_run(tmp_path, monkeypatch):
         calls.append(("semgrep", packs))
         return []
 
-    def cppcheck(root, scr):
-        calls.append(("cppcheck", None))
+    def cppcheck(root, scr, packs=None):
+        calls.append(("cppcheck", packs))
         return []
 
     monkeypatch.setattr(scanner, "job_scratch", fake_scratch)
@@ -158,7 +158,7 @@ def test_scan_without_selection_uses_the_defaults(fake_run):
 def test_a_failing_tool_is_reported_as_failed_and_not_as_run(fake_run, monkeypatch):
     src, calls = fake_run
 
-    def broken(root, scr):
+    def broken(root, scr, packs=None):
         raise ScanError("boom")
 
     monkeypatch.setattr(scanner, "run_cppcheck", broken)

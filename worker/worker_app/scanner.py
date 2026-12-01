@@ -334,6 +334,8 @@ def run_bandit(root: Path, scratch: Path) -> list[dict]:
 
 CPPCHECK_TIMEOUT_SECONDS = 900
 CPPCHECK_BIN = "/usr/bin/cppcheck"
+# Our own cppcheck library files (worker/cppcheck/), added by packs that name one in the catalog.
+CPPCHECK_LIBRARY_DIR = Path(os.environ.get("CPPCHECK_LIBRARY_DIR", "/srv/cppcheck"))
 _C_FAMILY = {"C", "C++", "C/C++"}
 # cppcheck severity -> (our severity, category). "information" entries are skipped.
 _CPPCHECK_SEVERITY = {
@@ -346,7 +348,7 @@ _CPPCHECK_SEVERITY = {
 _CPPCHECK_TEMPLATE = "{file}|{line}|{severity}|{id}|{cwe}|{message}"
 
 
-def parse_cppcheck(output: str, root: Path) -> list[dict]:
+def parse_cppcheck(output: str, root: Path, tool: str = "cppcheck:c-cpp") -> list[dict]:
     """Parse cppcheck's template output (one finding per line, message last)."""
     findings = []
     for line in output.splitlines():
@@ -360,7 +362,7 @@ def parse_cppcheck(output: str, root: Path) -> list[dict]:
         findings.append(
             {
                 "rule": f"cppcheck.{check_id}"[:200],
-                "tool": "cppcheck:c-cpp",
+                "tool": tool,
                 "severity": mapped[0],
                 "category": mapped[1],
                 "cwe": f"CWE-{cwe}" if cwe.isdigit() and cwe != "0" else None,
@@ -373,12 +375,28 @@ def parse_cppcheck(output: str, root: Path) -> list[dict]:
     return findings
 
 
-def run_cppcheck(root: Path, scratch: Path) -> list[dict]:
+def _cppcheck_library_args(packs: list[str]) -> list[str]:
+    """--library arguments for the chosen packs that bring a library file of ours (the Haiku
+    API pack). Only files named in the catalog, from our own directory, are ever loaded."""
+    files = [catalog.items()[p]["library"] for p in packs if catalog.items()[p].get("library")]
+    if not files:
+        return []
+    # Code for these platforms is POSIX code as well: load cppcheck's own posix.cfg first.
+    return ["--library=posix", *(f"--library={CPPCHECK_LIBRARY_DIR / f}" for f in files)]
+
+
+def run_cppcheck(root: Path, scratch: Path, packs: list[str] | None = None) -> list[dict]:
+    """One cppcheck run for all the chosen cppcheck packs. A pack such as the Haiku API one only
+    adds a library file, so the findings cannot be told apart by pack: they are attributed to
+    the first chosen pack (the generic C / C++ one when it is selected)."""
+    packs = packs or ["cppcheck:c-cpp"]
+    tool = packs[0]
     cmd = [
         CPPCHECK_BIN,
         "--quiet",
         "--enable=warning,style,performance,portability",
         "--max-configs=3",
+        *_cppcheck_library_args(packs),
         "-j",
         "2",
         f"--template={_CPPCHECK_TEMPLATE}",
@@ -390,14 +408,14 @@ def run_cppcheck(root: Path, scratch: Path) -> list[dict]:
     except subprocess.TimeoutExpired as exc:
         # cppcheck prints each file's findings as the file is done, so what it reported before
         # the timeout is real: keep it, and say the run was cut short.
-        found = parse_cppcheck(_as_text(exc.stderr), root)
+        found = parse_cppcheck(_as_text(exc.stderr), root, tool)
         if found:
             minutes = CPPCHECK_TIMEOUT_SECONDS // 60
             raise PartialResult(
                 f"stopped after {minutes} minutes, only part of the files was checked", found
             ) from exc
         raise ScanError("scan timed out") from exc
-    found = parse_cppcheck(stderr, root)  # cppcheck reports findings on stderr
+    found = parse_cppcheck(stderr, root, tool)  # cppcheck reports findings on stderr
     if returncode != 0:
         if found:
             raise PartialResult(
@@ -452,7 +470,13 @@ def scan(root: Path, on_stage: StageCallback | None = None, selection: object = 
     if chosen.bandit:
         runners.append(("bandit", chosen.bandit, run_bandit))
     if chosen.cppcheck:
-        runners.append(("cppcheck", chosen.cppcheck, run_cppcheck))
+        runners.append(
+            (
+                "cppcheck",
+                chosen.cppcheck,
+                lambda root, scratch: run_cppcheck(root, scratch, chosen.cppcheck),
+            )
+        )
     if not runners:
         raise ScanError("none of the selected tools applies to the files in this repository")
     findings: list[dict] = []
