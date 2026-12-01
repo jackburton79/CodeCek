@@ -56,6 +56,18 @@
 {% if data.status == "failed" %}
   <p class="alert error" role="alert">Scan failed{% if data.error %}: {{ data.error }}{% endif %}.</p>
 {% elif data.status == "completed" %}
+  {% if data.reused_from %}
+  <div class="alert ok" role="status">
+    Same commit, tools and exclusions as <a href="/analyses/{{ data.reused_from }}">an earlier scan</a>: its results are shown here and the code was not scanned again.
+    {% if data.role in ("scanner", "owner") %}
+    <form method="post" action="/projects/{{ pid }}/rescan" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+      <input type="hidden" name="force" value="1">
+      <button type="submit" class="secondary">{{ icon("rescan", 16) }} Scan again anyway</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
   {% if data.warnings %}
   <p class="alert warn" role="alert">Some analyzers did not complete: {{ data.warnings }}. The results are partial.</p>
   {% endif %}

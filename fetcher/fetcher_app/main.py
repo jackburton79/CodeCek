@@ -26,7 +26,9 @@ from fetcher_app.reliable import Consumer, HandedBack
 from fetcher_app.workspaces import has_capacity, sweep_orphans, tree_usage
 
 JOBS_QUEUE = "analysis:jobs"
-SCAN_QUEUE = "analysis:scan"
+# Checked-out jobs go to the API first, which passes them to the worker unless the commit was
+# already scanned with the same settings (api/app/dispatch.py).
+FETCHED_QUEUE = "analysis:fetched"
 CLEANUP_QUEUE = "analysis:cleanup"
 WORKSPACES = Path(os.environ.get("WORKSPACES_DIR", "/workspaces"))
 # Archives sent by CI pipelines, written by the API (read-only here; the API deletes them).
@@ -130,7 +132,7 @@ def fetch(
     with finishing():
         # Commit and branch let the history tell which version of the code each scan saw.
         r.hset(key, mapping={"status": "fetched", **checkout})
-        r.rpush(SCAN_QUEUE, json.dumps({"id": job_id, **({"tools": tools} if tools else {})}))
+        r.rpush(FETCHED_QUEUE, json.dumps({"id": job_id, **({"tools": tools} if tools else {})}))
 
 
 def cleanup(job: dict) -> None:

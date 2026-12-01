@@ -19,7 +19,7 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 
-from app import db, events, github_app, history, requeue, uploads
+from app import db, dispatch, events, github_app, history, requeue, uploads
 from app.account_routes import router as account_router
 from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
@@ -48,6 +48,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     stoppers = [history.start_sweeper(get_redis), uploads.start_cleaner(get_redis)]
     # Puts back in the queue the jobs of a fetcher or worker that died mid-job.
     stoppers.append(requeue.start_reaper(get_redis))
+    # Passes fetched jobs to the worker, or reuses the results of a commit already scanned.
+    stoppers.append(dispatch.start_dispatcher(get_redis))
     if github_app.app_config() is not None:
         # Revokes each repository token as soon as its clone is over.
         stoppers.append(github_app.start_revoker(get_redis))

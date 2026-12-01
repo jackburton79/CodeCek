@@ -228,11 +228,13 @@ def rescan(
     request: Request,
     pid: str,
     csrf_token: str = Form(max_length=200),
+    force: str = Form(default="", max_length=1),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     """Scan the project's repository again. The URL is the project's own, never taken from the
-    request, so this cannot be used to point the fetcher somewhere else."""
+    request, so this cannot be used to point the fetcher somewhere else. Without `force` a
+    commit already scanned with the same settings takes the earlier results (dispatch.py)."""
     _check_csrf(sess, csrf_token)
     if not PID.fullmatch(pid):
         raise HTTPException(status_code=404, detail="not found")
@@ -245,6 +247,7 @@ def rescan(
         sess["login"],
         catalog.from_stored(analyses[0].get("tools")) if analyses else None,
         project=pid,
+        force=force == "1",
     )
     if refusal:
         return _project_page(
