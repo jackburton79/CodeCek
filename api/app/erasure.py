@@ -202,11 +202,7 @@ def delete_account(r: redis.Redis, who: str) -> Plan:
             return plan(who)  # someone changed the members meanwhile: report the new state
         solo = [r_["id"] for r_ in rows if r_["members"] == 1]
         for project in solo:
-            gone_scans += [
-                s["id"] for s in conn.execute("SELECT id FROM scans WHERE project = ?", (project,))
-            ]
-            conn.execute("DELETE FROM scans WHERE project = ?", (project,))  # findings cascade
-            conn.execute("DELETE FROM projects WHERE id = ?", (project,))  # the rest cascades
+            gone_scans += _delete_project_rows(conn, project)
         conn.execute("DELETE FROM project_members WHERE uid = ?", (uid,))
         _relabel_scans(conn, uid)
         # Tokens it created in projects that stay: revoked (their scans counted against it).
@@ -251,8 +247,53 @@ def delete_account(r: redis.Redis, who: str) -> Plan:
             conn.execute("DELETE FROM accounts WHERE github_id = ?", (github_id,))
         conn.commit()
     # Redis: the deleted scans, and the index of scans kept by earlier versions.
-    keys = [k for job in gone_scans for k in (history.job_key(job), history.findings_key(job))]
-    keys.append(history.legacy_list_key(uid))
+    _delete_scan_keys(r, gone_scans, (history.legacy_list_key(uid),))
+    return todo
+
+
+def _delete_project_rows(conn: sqlite3.Connection, project: str) -> list[str]:
+    """Delete a project with everything in it; returns the ids of its scans. The findings go
+    with the scans, and members, suppressions, exclusions and upload tokens with the project
+    (ON DELETE CASCADE)."""
+    scans = [s["id"] for s in conn.execute("SELECT id FROM scans WHERE project = ?", (project,))]
+    conn.execute("DELETE FROM scans WHERE project = ?", (project,))
+    conn.execute("DELETE FROM projects WHERE id = ?", (project,))
+    return scans
+
+
+def _delete_scan_keys(r: redis.Redis, scans: list[str], extra: tuple[str, ...] = ()) -> None:
+    keys = [k for job in scans for k in (history.job_key(job), history.findings_key(job))]
+    keys += list(extra)
     for start in range(0, len(keys), 500):
         r.delete(*keys[start : start + 500])
-    return todo
+
+
+# history.ACTIVE written out, as in history.py, so that no SQL text is assembled at run time
+# (test_project_deletion checks that the two agree).
+_SQL_PROJECT_BUSY = (
+    "SELECT 1 FROM scans WHERE project = ?"
+    " AND status IN ('queued', 'fetching', 'fetched', 'running') LIMIT 1"
+)
+
+
+class ProjectBusyError(Exception):
+    """The project has a scan that is still running."""
+
+
+def delete_project(r: redis.Redis, project: str) -> int:
+    """Delete a project, its scans and everything attached to it (GDPR review point G-04).
+    The caller has checked that the user owns it. Returns how many scans were deleted.
+
+    Raises ProjectBusyError while one of its scans is still running: the services that update
+    it would otherwise write it back.
+    """
+    with closing(db.connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        busy = conn.execute(_SQL_PROJECT_BUSY, (project,)).fetchone()
+        if busy:
+            conn.rollback()
+            raise ProjectBusyError
+        scans = _delete_project_rows(conn, project)
+        conn.commit()
+    _delete_scan_keys(r, scans)
+    return len(scans)
