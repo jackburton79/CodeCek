@@ -270,3 +270,10 @@ def test_scan_removes_its_private_directory(tmp_path, monkeypatch):
     scanner.scan(src)
     assert len(created) == 1 and not created[0].exists()
     assert list(base.iterdir()) == []
+
+
+def test_timeout_carries_the_output_written_so_far(tmp_path):
+    cmd = ["sh", "-c", "echo out; echo err >&2; sleep 60"]
+    with pytest.raises(subprocess.TimeoutExpired) as caught:
+        run_in_own_group(cmd, {"PATH": "/usr/bin:/bin"}, 0.5)
+    assert caught.value.output.strip() == "out" and caught.value.stderr.strip() == "err"
