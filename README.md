@@ -105,3 +105,7 @@ Dependency updates arrive as grouped Dependabot pull requests.
 - Scans that are still queued or running live only in Redis: a Redis restart signs everyone out and the pending scans are marked as lost. Finished scans are in SQLite and are not affected.
 
 The security audit register is in `.security-audit/`.
+
+## License
+
+CodeCek is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). If you run a modified version as a network service, the AGPL requires you to offer its users the source of your modifications.
