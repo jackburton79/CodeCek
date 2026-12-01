@@ -92,7 +92,7 @@ def config_from_env() -> Config | None:
     owners.discard("")
     if not all(OWNER.fullmatch(o) for o in owners):
         raise ConfigError("GITHUB_APP_ALLOWED_OWNERS: comma separated GitHub account names")
-    config = Config(app_id, key_file or "/run/codecheck-secrets/github-app.pem", frozenset(owners))
+    config = Config(app_id, key_file or "/run/codecek-secrets/github-app.pem", frozenset(owners))
     private_key(config)  # a wrong key must stop the service, not fail on the first scan
     return config
 

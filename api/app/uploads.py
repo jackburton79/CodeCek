@@ -41,7 +41,7 @@ import redis
 from app import db
 from app.settings import int_limit
 
-log = logging.getLogger("codecheck.uploads")
+log = logging.getLogger("codecek.uploads")
 
 KEY_PREFIX = "cct_"
 _TOKEN = re.compile(r"cct_[A-Za-z0-9_-]{43}")

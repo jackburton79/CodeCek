@@ -1,4 +1,4 @@
-# Security findings: CodeCheck
+# Security findings: CodeCek
 
 Last run R8 (full verify, revisione manuale) · commit 1a3c403 · 2026-11-29 · Gate: PASSED · Sign-off: jackburton79 (Product Owner), 2026-11-29, copertura ridotta · Coverage: Reduced
 

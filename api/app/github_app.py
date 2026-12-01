@@ -38,7 +38,7 @@ import redis
 from app.github_oauth import GitHubAuthError, HttpClient, UrllibClient
 from app.settings import SettingsError, egress_proxy
 
-log = logging.getLogger("codecheck.github_app")
+log = logging.getLogger("codecek.github_app")
 
 API = "https://api.github.com"
 API_VERSION = "2022-11-28"

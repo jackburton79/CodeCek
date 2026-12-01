@@ -7,25 +7,25 @@
 # Needs in .env: PUBLIC_HOSTNAME (for example app.duckdns.org), ACME_EMAIL, optionally ACME_CA.
 services:
   api:
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-api:${TAG:?}
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecek-api:${TAG:?}
     environment:
       # Single source for the public address: the same host Caddy serves.
       PUBLIC_URL: https://${PUBLIC_HOSTNAME:?set PUBLIC_HOSTNAME in .env}
       # Only Caddy (fixed address below) may set X-Forwarded-For.
       FORWARDED_ALLOW_IPS: 172.30.0.250
   token-broker:
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-token-broker:${TAG:?}
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecek-token-broker:${TAG:?}
     volumes:
       # Outside app/, which is replaced at every release (see docs/deployment.md).
-      - ${CODECHECK_SECRETS_DIR:-/opt/codecheck/secrets}:/run/codecheck-secrets:ro
+      - ${CODECHECK_SECRETS_DIR:-/opt/codecheck/secrets}:/run/codecek-secrets:ro
   fetcher:
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-fetcher:${TAG:?}
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecek-fetcher:${TAG:?}
   worker:
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-worker:${TAG:?}
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecek-worker:${TAG:?}
   egress-proxy:
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-egress-proxy:${TAG:?}
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecek-egress-proxy:${TAG:?}
   egress-proxy-auth:
-    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecheck-egress-proxy:${TAG:?}
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/codecek-egress-proxy:${TAG:?}
 
   caddy:
     # TODO: pin by digest. Official multi-arch image (arm64 included).

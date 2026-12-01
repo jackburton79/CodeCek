@@ -8,7 +8,7 @@ GOOD = {
     "AUTH_MODE": "github",
     "GITHUB_CLIENT_ID": "id",
     "GITHUB_CLIENT_SECRET": "secret",
-    "PUBLIC_URL": "https://codecheck.example",
+    "PUBLIC_URL": "https://codecek.example",
 }
 
 
@@ -37,12 +37,12 @@ def test_unknown_mode_is_refused(setenv):
 def test_complete_github_settings_are_accepted(setenv):
     setenv(**GOOD)
     validate_auth_settings()
-    assert github_config().redirect_uri == "https://codecheck.example/auth/github/callback"
+    assert github_config().redirect_uri == "https://codecek.example/auth/github/callback"
 
 
 def test_trailing_slash_in_public_url_is_ignored(setenv):
-    setenv(**{**GOOD, "PUBLIC_URL": "https://codecheck.example/"})
-    assert github_config().redirect_uri == "https://codecheck.example/auth/github/callback"
+    setenv(**{**GOOD, "PUBLIC_URL": "https://codecek.example/"})
+    assert github_config().redirect_uri == "https://codecek.example/auth/github/callback"
 
 
 @pytest.mark.parametrize("missing", ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "PUBLIC_URL"])
@@ -61,11 +61,11 @@ def test_nothing_configured_means_github_mode_that_refuses_to_start(setenv):
 @pytest.mark.parametrize(
     "url",
     [
-        "http://codecheck.example",  # plain http on a real host
-        "ftp://codecheck.example",
-        "https://codecheck.example/app",  # a path would break the callback address
-        "https://codecheck.example?x=1",
-        "https://user@codecheck.example",
+        "http://codecek.example",  # plain http on a real host
+        "ftp://codecek.example",
+        "https://codecek.example/app",  # a path would break the callback address
+        "https://codecek.example?x=1",
+        "https://user@codecek.example",
     ],
 )
 def test_unsafe_public_urls_are_refused(setenv, url):
@@ -85,7 +85,7 @@ def test_dev_mode_works_without_any_github_settings(setenv):
     validate_auth_settings()
 
 
-@pytest.mark.parametrize("url", ["https://codecheck.example", "http://203.0.113.5:8000"])
+@pytest.mark.parametrize("url", ["https://codecek.example", "http://203.0.113.5:8000"])
 def test_dev_mode_is_refused_with_a_real_address(setenv, url):
     """The fake login must not start where users can reach it from the internet."""
     setenv(AUTH_MODE="dev", PUBLIC_URL=url)

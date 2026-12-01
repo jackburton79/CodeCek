@@ -147,7 +147,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
-      - run: docker build -t codecheck-${{ matrix.service }}:ci ./${{ matrix.service }}
+      - run: docker build -t codecek-${{ matrix.service }}:ci ./${{ matrix.service }}
       # SEC-006: the image must start with the production constraints and refuse what it should.
       # The allowed path (a tunnel to a real host) needs the internet and is covered by unit tests.
       - name: Smoke test the egress proxy
@@ -156,7 +156,7 @@ jobs:
           set -eu
           docker run -d --name egress --user 10004:10004 --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true --tmpfs /tmp:size=64m,mode=1777 \
-            codecheck-egress-proxy:ci
+            codecek-egress-proxy:ci
           sleep 3
           docker exec -i egress python - <<'PY'
           import socket
@@ -185,7 +185,7 @@ jobs:
           set -eu
           docker run -d --name broker --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true --tmpfs /tmp:size=64m,mode=1777 \
-            codecheck-token-broker:ci
+            codecek-token-broker:ci
           sleep 3
           [ "$(docker exec broker id -u)" = 10005 ]
           docker exec -i broker python - <<'PY'
@@ -221,7 +221,7 @@ jobs:
           printf 'token = "ghp_%s"\n' "$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 36)" > "$samples/config.py"
           openssl genrsa -traditional 2048 > "$samples/id_rsa" 2>/dev/null
           docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
-            codecheck-worker:ci /venv/bin/semgrep scan --config /srv/rules --json --quiet \
+            codecek-worker:ci /venv/bin/semgrep scan --config /srv/rules --json --quiet \
             --metrics=off --disable-version-check /samples > "$RUNNER_TEMP/out.json"
           jq -e '.errors | length == 0' "$RUNNER_TEMP/out.json"
           for id in $(grep -h '^  - id:' worker/rules/*.yml | awk '{print $3}'); do
@@ -233,7 +233,7 @@ jobs:
           set -eu
           samples="$RUNNER_TEMP/samples"
           out=$(docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
-            codecheck-worker:ci python -c "
+            codecek-worker:ci python -c "
           import json, pathlib
           from worker_app import catalog
           from worker_app.scanner import scan
@@ -247,14 +247,14 @@ jobs:
         run: |
           set -eu
           pip install pip-audit
-          cid=$(docker create codecheck-worker:ci)
+          cid=$(docker create codecek-worker:ci)
           mkdir "$RUNNER_TEMP/site"
           docker cp "$cid:/venv/lib/python3.13/site-packages/." "$RUNNER_TEMP/site"
           docker rm "$cid" > /dev/null
           pip-audit --path "$RUNNER_TEMP/site"
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: codecheck-${{ matrix.service }}:ci
+          image-ref: codecek-${{ matrix.service }}:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"

@@ -41,7 +41,7 @@ def github(env, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "github")
     monkeypatch.setenv("GITHUB_CLIENT_ID", "client-id")
     monkeypatch.setenv("GITHUB_CLIENT_SECRET", "client-secret-value")
-    monkeypatch.setenv("PUBLIC_URL", "https://codecheck.example")
+    monkeypatch.setenv("PUBLIC_URL", "https://codecek.example")
     fake = FakeGitHub()
     app.dependency_overrides[get_github_http] = lambda: fake
     db.record_login(
@@ -76,7 +76,7 @@ def test_start_redirects_to_github_with_state_and_pkce(client, github, env):
     res, query = _start(client)
     assert res.headers["location"].startswith("https://github.com/login/oauth/authorize?")
     assert query["client_id"] == "client-id"
-    assert query["redirect_uri"] == "https://codecheck.example/auth/github/callback"
+    assert query["redirect_uri"] == "https://codecek.example/auth/github/callback"
     assert query["code_challenge_method"] == "S256" and "scope" not in query
     assert "client-secret-value" not in res.headers["location"]
     cookie = res.headers["set-cookie"].lower()
