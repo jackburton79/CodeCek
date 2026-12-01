@@ -123,7 +123,7 @@ def test_unknown_targets_and_actions_are_refused(admin, env):
     assert "notice=unknown" in res.headers["location"]
     res = _post(admin, env, 1, "/admin/account", who="abc", action="block")
     assert "notice=invalid" in res.headers["location"]
-    assert _post(admin, env, 1, "/admin/account", who="1", action="delete").status_code == 422
+    assert _post(admin, env, 1, "/admin/account", who="1", action="explode").status_code == 422
 
 
 def test_unknown_notice_keys_show_nothing(admin):
