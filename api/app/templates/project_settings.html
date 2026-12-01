@@ -7,12 +7,37 @@
 {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
 <div class="settings">
   <nav class="subnav" aria-label="Settings">
+    <a href="#tools">Default tools</a>
     <a href="#exclusions">Excluded paths</a>
     <a href="#members">Members</a>
     {% if is_owner %}<a href="#ci">Scans from CI</a>
     <a class="danger" href="#delete">Delete project</a>{% endif %}
   </nav>
   <div class="stack settings-body">
+<section class="stack" id="tools">
+  <h2>Default tools</h2>
+  <p class="muted small">Pre-selected in New scan, and used by Rescan and by scans from CI.{% if not default_tools %} None is set: each scan repeats the tools of the last one.{% endif %}</p>
+  {% if is_owner %}
+  <form class="card pad stack" method="post" action="/projects/{{ project.pid }}/tools">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    {% for g in tool_groups(default_tools) %}
+    <fieldset class="toolset">
+      <legend>{{ g.name }} <span class="chip">{{ g.cost }} cost</span></legend>
+      <div class="checks">
+      {% for it in g.packs %}<label class="check"><input type="checkbox" name="tools" value="{{ it.id }}"{% if it.checked %} checked{% endif %}> {{ it.name }} <span class="muted">{{ it.languages }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    {% endfor %}
+    <div class="actions">
+      <button type="submit">Save the default</button>
+      {% if default_tools %}<button class="secondary" type="submit" name="clear" value="1" formnovalidate>Remove the default</button>{% endif %}
+    </div>
+  </form>
+  {% elif default_tools %}
+  <div class="chips">{% for n in tool_labels(default_tools | join(",")) %}<span class="chip">{{ n }}</span>{% endfor %}</div>
+  {% endif %}
+</section>
+
 <section class="stack" id="exclusions">
   <h2>Excluded paths</h2>
   <p class="muted small">Files and directories left out of every scan of this project: they are removed from the checkout before any analyzer runs, so they are not checked for secrets either. The list applies from the next scan; earlier scans are unchanged. Anything in the repository itself (such as a <code>.semgrepignore</code>) has no effect.</p>
