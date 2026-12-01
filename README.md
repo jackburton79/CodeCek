@@ -65,9 +65,26 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 
 Production signs in with GitHub only: set `PUBLIC_URL`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` and start with `docker compose up -d` (see `docs/deployment.md`). The fake login exists only in `docker-compose.dev.yml`; the API refuses to start in that mode with a non-local `PUBLIC_URL`.
 
-Access is **by invitation only**: logins in `ADMIN_LOGINS` can always sign in, everyone else must be invited first. Manage access with `docker compose exec api python -m app.manage invite <login|id> | revoke <login|id> | invites | accounts | block <login|id> | unblock <login|id>`, or from the **Admin** page in the web app (visible only to `ADMIN_LOGINS`; entries can be logins or numeric GitHub ids, ids survive renames).
+**Who can sign in.** There are two modes, set by `SIGNUP_MODE` in `.env`:
 
-**Open sign-up**: by default access is by invitation. `SIGNUP_MODE=open` lets anyone with a GitHub account sign in, for a public installation; it requires the privacy notice to be configured (see `docs/deployment.md`, "Open sign-up").
+- `invite` (default): only people who were invited can sign in. The logins listed in `ADMIN_LOGINS` can always sign in, and they are the administrators. An invitation is used up by its first sign-in.
+- `open`: anyone with a GitHub account can sign in, for a public installation. It needs the privacy notice to be configured (see `docs/deployment.md`, "Open sign-up").
+
+**Managing access** (administrators only). Use the **Admin** page in the web app, or the command line:
+
+```bash
+docker compose exec api python -m app.manage <command>
+```
+
+| Command | What it does |
+| --- | --- |
+| `invite <login\|id>` | allow someone to sign in |
+| `revoke <login\|id>` | take the invitation or access away |
+| `block <login\|id>` / `unblock <login\|id>` | stop or allow an account that has signed in |
+| `invites` | list invitations not used yet |
+| `accounts` | list accounts that have signed in |
+
+`ADMIN_LOGINS` entries and the `<login\|id>` arguments can be GitHub logins or numeric GitHub ids; ids survive renames.
 
 **Privacy notice**: every page links to `/privacy`. Set `PRIVACY_CONTROLLER_NAME` and `PRIVACY_CONTACT_EMAIL` in `.env` (see `docs/deployment.md`, "Privacy notice"); durations and services are filled in from the code.
 
