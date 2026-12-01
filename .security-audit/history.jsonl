@@ -73,3 +73,5 @@
 {"ts": "2026-11-29T00:00:00Z", "id": "SEC-028", "event": "created", "by": "claude (security-verify R8)", "commit": "1a3c403"}
 {"ts": "2026-11-29T00:00:00Z", "id": "SEC-029", "event": "created", "by": "claude (security-verify R8)", "commit": "1a3c403"}
 {"ts": "2026-11-29T00:00:00Z", "event": "signoff", "run": "R8", "by": "jackburton79 (Product Owner, stated)", "commit": "1a3c403", "coverage": "Reduced"}
+{"ts": "2026-12-01T09:29:56Z", "id": "SEC-027", "event": "owner", "to": "jackburton79", "by": "claude, su richiesta di jackburton79"}
+{"ts": "2026-12-01T09:29:56Z", "id": "SEC-027", "event": "status", "from": "Open", "to": "Fixed", "by": "claude, su richiesta di jackburton79", "commit": "78b63be"}

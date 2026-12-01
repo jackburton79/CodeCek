@@ -1671,8 +1671,8 @@
       "impact": "Un account bloccato per abuso, o un ex membro, può continuare a far partire scansioni (con le sue quote) finché un owner non revoca i token a mano; chi non sa che esistono non lo fa.",
       "fix": "In authenticate() rifiutare se l'account creatore è bloccato o non è più membro (con ruolo almeno scanner) del progetto; oppure revocare i suoi token in blocco quando viene bloccato, rimosso o esce. Mostrare agli owner chi ha creato ogni token.",
       "compliance": [],
-      "status": "Open",
-      "owner": null,
+      "status": "Fixed",
+      "owner": "jackburton79",
       "firstSeen": {
         "run": "R6",
         "commit": "c69680a",
@@ -1683,8 +1683,8 @@
         "commit": "1a3c403"
       },
       "rootCause": null,
-      "fixNote": null,
-      "fixCommit": null,
+      "fixNote": "authenticate() e is_active() (uploads.py) rifiutano il token se chi lo ha creato è bloccato o non è più owner/scanner del progetto (rimosso, uscito, retrocesso a viewer): una sola condizione SQL condivisa, stessa risposta 401 di un token sconosciuto. Test aggiunti in api/tests/test_ci_uploads.py (5); la condizione SQL è provata in isolamento su sqlite, ma la suite dell'API non è stata eseguita nell'ambiente di lavoro (mancano fakeredis e fastapi): da eseguire in CI/locale.",
+      "fixCommit": "78b63be",
       "verification": null,
       "secret": null,
       "falsePositive": null,
