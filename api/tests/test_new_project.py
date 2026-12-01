@@ -34,8 +34,8 @@ def _add(c, env, repo_url, csrf=None):
 def _pid(res):
     assert res.status_code == 303, res.text
     location = res.headers["location"]
-    assert location.endswith("#ci")
-    return location.removeprefix("/projects/").removesuffix("#ci")
+    assert location.endswith("/settings#ci")
+    return location.removeprefix("/projects/").removesuffix("/settings#ci")
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def test_adds_an_empty_project_owned_by_the_user(env):
     assert project.repo_url == CODEBERG
     assert env.llen(web.QUEUE) == 0  # nothing is scanned
     assert store.project_analyses(env, pid) == []
-    page = alice.get(f"/projects/{pid}")
+    page = alice.get(f"/projects/{pid}/settings")
     assert page.status_code == 200 and "Create upload token" in page.text
     assert "widgets" in alice.get("/projects").text
 
@@ -136,3 +136,14 @@ def test_the_event_log_has_the_project_id_not_the_url(env, monkeypatch):
     pid = _pid(_add(alice, env, CODEBERG))
     added = [a for a, _ in recorded if a[1] == "project.added"]
     assert added and pid in added[0][2] and "codeberg" not in added[0][2]
+
+
+def test_scan_from_the_home_page_goes_on_to_the_tools_of_the_first_scan(env):
+    alice = _client("dev-alice")
+    csrf = _sess(env, "dev-alice")["csrf"]
+    data = {"repo_url": CODEBERG, "csrf_token": csrf, "action": "scan"}
+    res = alice.post("/projects", data=data, headers=ORIGIN)
+    assert res.status_code == 303 and res.headers["location"].endswith("/scan")
+    assert env.llen(web.QUEUE) == 0  # the scan starts from that form, not here
+    page = alice.get(res.headers["location"])
+    assert page.status_code == 200 and 'name="tools"' in page.text

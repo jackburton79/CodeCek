@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_pill, sevbar, counts %}
+{% block title %}Activity · CodeCek{% endblock %}
+{% block content %}
+{% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+<section class="stack">
+  <div class="section-head">
+    <h1>Activity</h1>
+    {% if items %}
+    <form method="post" action="/clear-finished">
+      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+      <button class="secondary" type="submit">Delete finished scans of the projects you own</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if items %}
+  <div class="card rows">
+    <div class="row head scan-row"><span>Repository</span><span>Status</span><span>Issues</span><span class="row-actions">Actions</span></div>
+    {% for it in items %}
+    <div class="row scan-row">
+      <div>
+        <a class="repo" href="/analyses/{{ it.id }}">{{ it.repo_url | replace("https://", "") }}</a>
+        <div class="muted small">{{ it.created | utc }}{% if it.by and it.owner != sess.uid %} &middot; by {{ it.by }}{% endif %}</div>
+      </div>
+      <div>{{ status_pill(it.status) }}</div>
+      <div>
+        {% if it.status == "completed" %}
+          {{ sevbar(it.findings_high, it.findings_medium, it.findings_low) }}
+          {{ counts(it.findings_high, it.findings_medium, it.findings_low) }}
+        {% elif it.status == "failed" %}
+          <span class="error small">{{ it.error or "Scan failed" }}</span>
+        {% else %}
+          <div class="indeterminate" aria-hidden="true"></div>
+          <div class="muted small">Working&hellip;</div>
+        {% endif %}
+      </div>
+      <div class="row-actions">
+        <a href="/analyses/{{ it.id }}">Open</a>
+        <a class="quiet" href="/projects/{{ it.project }}">Project</a>
+        {% if it.status in ("completed", "failed") and it.role == "owner" %}
+        <form class="inline-form" method="post" action="/analyses/{{ it.id }}/delete">
+          <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+          <button class="link danger" type="submit">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty">No scans yet. <a href="/">Scan a repository</a> to start.</div>
+  {% endif %}
+</section>
+{% endblock %}

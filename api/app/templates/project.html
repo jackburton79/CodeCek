@@ -1,31 +1,9 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, status_pill, finding_row %}
+{% from "_project.html" import project_header %}
 {% block title %}{{ name }} · CodeCek{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <a class="back" href="/projects">&larr; All projects</a>
-    <h1 class="repo">{{ name }}</h1>
-    <div class="meta">
-      <span class="mono">{{ project.repo_url | replace("https://", "") }}</span>
-      <span>{{ project.scans }} scan{{ "s" if project.scans != 1 }}</span>
-      {% if private %}<span class="tagbox">private</span>{% endif %}
-      <span>your role: {{ role }}</span>
-      {% if project.last_completed %}<span>last completed {{ project.last_completed.created | utc }}</span>{% endif %}
-    </div>
-  </div>
-  <div class="actions">
-    {% if running %}
-    <p class="muted">A scan is in progress: <a href="/analyses/{{ analyses[0].id }}">follow it</a>.</p>
-    {% elif can_scan %}
-    <form method="post" action="/projects/{{ project.pid }}/rescan">
-      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-      <button type="submit">{{ icon("rescan", 16) }} Rescan</button>
-      <label class="small" title="Without this, a commit already scanned with the same tools and exclusions shows the earlier results"><input type="checkbox" name="force" value="1"> even if this commit was already scanned</label>
-    </form>
-    {% endif %}
-  </div>
-</div>
+{{ project_header(hdr, sess) }}
 {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
 
 {% if project.counts %}
@@ -43,6 +21,8 @@
   </div>
   {% endfor %}
 </section>
+{% elif not analyses %}
+<div class="card empty">No scans yet.{% if hdr.can_scan %} <a href="/projects/{{ hdr.pid }}/scan">Start the first scan</a>{% endif %}{% if is_owner %}, or <a href="/projects/{{ hdr.pid }}/settings#ci">set up scans from CI</a>{% endif %}.</div>
 {% else %}
 <div class="card empty">No completed scan yet.</div>
 {% endif %}
@@ -108,7 +88,8 @@
   {% endif %}
 </section>
 
-<section class="stack">
+{% if analyses %}
+<section class="stack" id="scans">
   <h2>Scans</h2>
   <div class="card rows">
     <table>
@@ -119,7 +100,7 @@
           <td class="nowrap">{{ a.created | utc }}</td>
           <td>{{ a.by }}</td>
           <td>{% if a.commit %}<code title="{{ a.commit }}">{{ a.commit[:12] }}</code>{% endif %}</td>
-          <td>{{ status_pill(a.status) }}</td>
+          <td>{{ status_pill(a.status) }}{% if a.source == "ci" %} <span class="tagbox small">CI</span>{% endif %}</td>
           {% if a.status == "completed" %}
           <td class="num t-high">{{ a.findings_high }}</td><td class="num t-medium">{{ a.findings_medium }}</td><td class="num t-low">{{ a.findings_low }}</td>
           {% else %}<td></td><td></td><td></td>{% endif %}
@@ -130,147 +111,6 @@
     </table>
   </div>
 </section>
-
-<section class="stack" id="exclusions">
-  <h2>Excluded paths</h2>
-  <p class="muted small">Files and directories left out of every scan of this project: they are removed from the checkout before any analyzer runs, so they are not checked for secrets either. The list applies from the next scan; earlier scans are unchanged. Anything in the repository itself (such as a <code>.semgrepignore</code>) has no effect.</p>
-  {% if is_owner %}
-  <form class="card pad stack" method="post" action="/projects/{{ project.pid }}/exclusions">
-    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-    <label for="excl-patterns" class="sr-only">Excluded paths, one pattern per line</label>
-    <textarea id="excl-patterns" name="patterns" rows="5" maxlength="10500" spellcheck="false" placeholder="*.cpp&#10;lib/&#10;docs/generated/">{{ exclusions | join("\n") }}</textarea>
-    <p class="muted small">{{ exclusion_help }}</p>
-    <div><button type="submit">Save the list</button></div>
-  </form>
-  {% elif exclusions %}
-  <div class="card pad"><ul class="plain">{% for p in exclusions %}<li class="mono">{{ p }}</li>{% endfor %}</ul></div>
-  {% else %}
-  <div class="card empty small">Nothing is excluded.</div>
-  {% endif %}
-</section>
-
-<section class="stack" id="members">
-  <div class="section-head">
-    <h2>Members</h2>
-    <form class="inline-form" method="post" action="/projects/{{ project.pid }}/leave">
-      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-      <button class="link danger" type="submit">Leave this project</button>
-    </form>
-  </div>
-  <p class="muted small">Viewers see the scans; scanners also start them; owners also manage members and delete scans.{% if private %} This repository is private: each member must also be able to read it on GitHub.{% endif %}</p>
-  <div class="card rows">
-    <table>
-      <thead><tr><th>GitHub login</th><th>Role</th>{% if is_owner %}<th></th>{% endif %}</tr></thead>
-      <tbody>
-      {% for m in members %}
-        <tr>
-          <td>{{ m.login }}{% if m.uid == sess.uid %} <span class="muted small">(you)</span>{% endif %}</td>
-          <td>
-            {% if is_owner %}
-            <form class="inline-form" method="post" action="/projects/{{ project.pid }}/members/{{ m.uid }}/role">
-              <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-              <label class="sr-only" for="role-{{ m.uid }}">Role of {{ m.login }}</label>
-              <select id="role-{{ m.uid }}" name="role">
-                {% for r in roles %}<option value="{{ r }}"{% if r == m.role %} selected{% endif %}>{{ r }}</option>{% endfor %}
-              </select>
-              <button class="secondary" type="submit">Change</button>
-            </form>
-            {% else %}{{ m.role }}{% endif %}
-          </td>
-          {% if is_owner %}
-          <td>
-            {% if m.uid != sess.uid %}
-            <form class="inline-form" method="post" action="/projects/{{ project.pid }}/members/{{ m.uid }}/remove">
-              <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-              <button class="link danger" type="submit">Remove</button>
-            </form>
-            {% endif %}
-          </td>
-          {% endif %}
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% if is_owner %}
-  <form class="inline" method="post" action="/projects/{{ project.pid }}/members">
-    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-    <label>GitHub login <input type="text" name="login" required maxlength="39" autocomplete="off"></label>
-    <label>Role
-      <select name="role">{% for r in roles %}<option value="{{ r }}"{% if r == "viewer" %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
-    </label>
-    <button type="submit">Add member</button>
-  </form>
-  <p class="muted small">Only people who have already signed in to CodeCek can be added.</p>
-  {% endif %}
-</section>
-
-{% if is_owner %}
-<section class="stack" id="ci">
-  <h2>Scans from CI</h2>
-  <p class="muted small">A CI pipeline (for example Forgejo Actions on Codeberg) can send the code to scan with <code>git archive</code>, so CodeCek needs no access to the repository host. A token can only send scans to this project: it cannot read anything. The commit and branch it reports are not verified, and its scans are marked "from CI". See docs/ci-uploads.md.</p>
-  {% if new_token %}
-  <div class="alert" role="status">
-    <p><strong>Copy this token now: it will not be shown again.</strong> Store it as the secret <code>CODECEK_TOKEN</code> of the repository.</p>
-    <p><code class="token">{{ new_token }}</code></p>
-    <p class="muted small">Upload address: <code>{{ upload_url }}</code></p>
-  </div>
-  {% endif %}
-  {% if tokens %}
-  <div class="card rows">
-    <table>
-      <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead>
-      <tbody>
-      {% for t in tokens %}
-        <tr>
-          <td>{{ t.name }}</td>
-          <td class="nowrap">{{ t.created | utc }}</td>
-          <td class="nowrap">{% if t.last_used %}{{ t.last_used | utc }}{% else %}<span class="muted">never</span>{% endif %}</td>
-          <td>
-            <form class="inline-form" method="post" action="/projects/{{ project.pid }}/tokens/{{ t.id }}/revoke">
-              <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-              <button class="link danger" type="submit">Revoke</button>
-            </form>
-          </td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
-  <form class="inline" method="post" action="/projects/{{ project.pid }}/tokens">
-    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-    <label>Token name <input type="text" name="name" required maxlength="40" placeholder="codeberg-actions" autocomplete="off"></label>
-    <button type="submit">Create upload token</button>
-  </form>
-  <details>
-    <summary>Example: Forgejo Actions workflow (<code>.forgejo/workflows/codecek.yml</code>)</summary>
-<pre><code>on: [push]
-jobs:
-  codecek:
-    runs-on: docker   # a label of your runner
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          git archive --format=tar.gz -o /tmp/src.tar.gz HEAD
-          curl --fail-with-body -sS -X POST \
-            -H "Authorization: Bearer {% raw %}${{ secrets.CODECEK_TOKEN }}{% endraw %}" \
-            -H "X-Commit: {% raw %}${{ github.sha }}{% endraw %}" \
-            -H "X-Branch: {% raw %}${{ github.ref_name }}{% endraw %}" \
-            --data-binary @/tmp/src.tar.gz \
-            {{ upload_url }}
-</code></pre>
-  </details>
-</section>
 {% endif %}
-{% if is_owner %}
-<section class="stack" id="delete">
-  <h2>Delete this project</h2>
-  <p class="muted small">Deletes the project for good, with all its scans, findings, ignored findings, excluded paths, upload tokens and members.</p>
-  <form method="post" action="/projects/{{ project.pid }}/delete">
-    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-    <button class="danger-button" type="submit">Delete this project…</button>
-  </form>
-</section>
-{% endif %}
+
 {% endblock %}
