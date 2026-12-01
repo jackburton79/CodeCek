@@ -80,6 +80,7 @@ def process(
     src = WORKSPACES / job_id / "src"
     # A fresh heartbeat at once: the one left by the fetcher is as old as the wait in the queue.
     r.hset(key, mapping={"status": "running", "heartbeat": str(int(time.time()))})
+    log.info("job %s started", job_id)
     result: ScanResult | None = None
     error = ""
     try:
@@ -88,6 +89,16 @@ def process(
         with Heartbeat(r, key, {"stage": "prepare", "stage_started": int(time.time())}) as beat:
 
             def on_stage(name: str, number: int, total: int, cov: dict[str, str]) -> None:
+                # Only the tool name and counts are logged: nothing read from the repository.
+                log.info(
+                    "job %s: %s started (step %d of %d, %s of %s files covered)",
+                    job_id,
+                    name,
+                    number,
+                    total,
+                    cov["files_supported"],
+                    cov["files_total"],
+                )
                 beat.update(
                     stage=name,
                     stage_index=number,
