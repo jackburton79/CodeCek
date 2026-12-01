@@ -71,7 +71,8 @@
             ("allow", "Allow", a.state == "not allowed"),
             ("revoke", "Revoke", a.state == "allowed"),
             ("block", "Block", a.state != "blocked"),
-            ("unblock", "Unblock", a.state == "blocked")) %}
+            ("unblock", "Unblock", a.state == "blocked"),
+            ("delete", "Delete", True)) %}
             {% if show %}
             <form class="inline-form" method="post" action="/admin/account">
               <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
