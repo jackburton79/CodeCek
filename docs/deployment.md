@@ -30,6 +30,7 @@ REDIS_API_PASSWORD=<random>
 REDIS_FETCHER_PASSWORD=<random>
 REDIS_WORKER_PASSWORD=<random>
 WORKER_CPUS=1.0          # number of CPUs of the VM (check with `nproc`), at most
+# WORKER_REPLICAS=1      # scans at the same time (one per worker); each worker takes up to 2 GB RAM
 PUBLIC_URL=https://<your-host>   # exact public origin, no trailing slash
 GITHUB_CLIENT_ID=<oauth app client id>
 GITHUB_CLIENT_SECRET=<oauth app client secret>

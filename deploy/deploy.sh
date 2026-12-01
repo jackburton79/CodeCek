@@ -86,10 +86,14 @@ wait_healthy() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT)) pass svc id
   for pass in first second; do
     while ((SECONDS < deadline)); do
-      local ok=1
+      local ok=1 ids
       for svc in "${SERVICES[@]}"; do
-        id="$(compose "$BASE/app" "$tag" ps -q "$svc")"
-        [[ -n "$id" && "$(docker inspect -f '{{.State.Status}}' "$id")" == running ]] || ok=0
+        # A service may have several containers (WORKER_REPLICAS): every one must be running.
+        ids="$(compose "$BASE/app" "$tag" ps -q "$svc")"
+        [[ -n "$ids" ]] || ok=0
+        for id in $ids; do
+          [[ "$(docker inspect -f '{{.State.Status}}' "$id")" == running ]] || ok=0
+        done
       done
       id="$(compose "$BASE/app" "$tag" ps -q api)"
       [[ -n "$id" && "$(docker inspect -f '{{.State.Health.Status}}' "$id")" == healthy ]] || ok=0
