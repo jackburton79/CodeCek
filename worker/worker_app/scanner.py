@@ -41,6 +41,16 @@ class ScanError(Exception):
     pass
 
 
+class PartialResult(ScanError):
+    """An analyzer stopped early (timeout, crash) but had already reported findings.
+
+    The scan keeps these findings and says in a warning that the tool did not finish."""
+
+    def __init__(self, message: str, findings: list[dict]) -> None:
+        super().__init__(message)
+        self.findings = findings
+
+
 def _short_rule_id(check_id: str) -> str:
     # Semgrep prefixes ids with the rules directory path ("rules.codecheck.x"): drop it.
     idx = check_id.find("codecheck.")
@@ -378,10 +388,29 @@ def run_cppcheck(root: Path, scratch: Path) -> list[dict]:
     try:
         returncode, _, stderr = run_in_own_group(cmd, env, CPPCHECK_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as exc:
+        # cppcheck prints each file's findings as the file is done, so what it reported before
+        # the timeout is real: keep it, and say the run was cut short.
+        found = parse_cppcheck(_as_text(exc.stderr), root)
+        if found:
+            minutes = CPPCHECK_TIMEOUT_SECONDS // 60
+            raise PartialResult(
+                f"stopped after {minutes} minutes, only part of the files was checked", found
+            ) from exc
         raise ScanError("scan timed out") from exc
+    found = parse_cppcheck(stderr, root)  # cppcheck reports findings on stderr
     if returncode != 0:
+        if found:
+            raise PartialResult(
+                f"exited with code {returncode}, only part of the files was checked", found
+            )
         raise ScanError(f"exited with code {returncode}")
-    return parse_cppcheck(stderr, root)  # cppcheck reports findings on stderr
+    return found
+
+
+def _as_text(value: str | bytes | None) -> str:
+    if isinstance(value, bytes):
+        return value.decode(errors="replace")
+    return value or ""
 
 
 @dataclass
@@ -430,6 +459,7 @@ def scan(root: Path, on_stage: StageCallback | None = None, selection: object = 
     warnings: list[str] = []
     tools_run: list[str] = []
     skipped = dict(chosen.skipped)
+    failed = 0
     # One private directory for the whole scan, gone when it ends (SEC-009).
     with job_scratch() as scratch:
         for number, (name, item_ids, runner) in enumerate(runners, start=1):
@@ -438,10 +468,15 @@ def scan(root: Path, on_stage: StageCallback | None = None, selection: object = 
             try:
                 findings.extend(runner(root, scratch))
                 tools_run += item_ids
+            except PartialResult as exc:  # ran, but not to the end: keep what it found
+                findings.extend(exc.findings)
+                warnings.append(f"{name}: {exc}")
+                tools_run += item_ids
             except ScanError as exc:
                 warnings.append(f"{name}: {exc}")
                 skipped.update({i: "failed" for i in item_ids})
-    if len(warnings) == len(runners):
+                failed += 1
+    if failed == len(runners):
         raise ScanError("; ".join(warnings))
     findings = _drop_duplicate_secrets(findings)
     findings.sort(key=lambda f: (_SEVERITY_ORDER[f["severity"]], f["file"], f["line"]))

@@ -139,7 +139,8 @@ def run_in_own_group(cmd: list[str], env: dict[str, str], timeout: float) -> tup
 
     subprocess.run() on a timeout kills only the process it started, so helper processes of the
     analyzer (Semgrep's own engine, for one) would keep running into the next job. Returns
-    (exit code, stdout, stderr); raises subprocess.TimeoutExpired after killing the group.
+    (exit code, stdout, stderr); raises subprocess.TimeoutExpired, carrying the output written so
+    far, after killing the group.
     A process that deliberately leaves the group (setsid) is not reached here; the reset
     inside the container handles that case.
     """
@@ -154,7 +155,16 @@ def run_in_own_group(cmd: list[str], env: dict[str, str], timeout: float) -> tup
         except subprocess.TimeoutExpired:
             _kill_group(proc.pid)
             proc.wait()
-            raise
+            out.seek(0)
+            err.seek(0)
+            # What the analyzer had written when it was stopped travels with the exception, so
+            # a caller that can use a partial result (cppcheck) does not lose it.
+            raise subprocess.TimeoutExpired(
+                cmd,
+                timeout,
+                output=out.read().decode(errors="replace"),
+                stderr=err.read().decode(errors="replace"),
+            ) from None
         finally:
             _kill_group(proc.pid)
         out.seek(0)
