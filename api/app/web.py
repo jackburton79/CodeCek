@@ -44,6 +44,7 @@ from app.version import app_version
 log = logging.getLogger("codecek.web")
 QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
+FETCHED_QUEUE = "analysis:fetched"  # checked out, waiting for dispatch.py
 RESULT_TTL_SECONDS = 24 * 3600
 ACTIVE_STATUSES = {"queued", "fetching", "fetched", "running"}
 FINISHED_STATUSES = {"completed", "failed"}
@@ -181,15 +182,17 @@ def submit_analysis(
     tools: list[str] | None = None,
     project: str | None = None,
     exclude: list[str] | None = None,
+    force: bool = False,
 ) -> tuple[str | None, Refusal | None]:
     """Queue a new analysis of an already validated URL: (job id, None) or (None, why not).
 
     `actor` is the signed-in GitHub login: for a private GitHub repository it is the account
     whose access on GitHub is checked. `project` is a project the caller has already checked
-    the user may scan; without it the scan goes to membership.for_new_scan().
+    the user may scan; without it the scan goes to membership.for_new_scan(). `force` scans
+    again even a commit already scanned with the same settings (see dispatch.py).
     """
     tools = tools or catalog.default_ids()
-    job_id, refusal = _enqueue(r, uid, repo_url, tools, actor, project, exclude or [])
+    job_id, refusal = _enqueue(r, uid, repo_url, tools, actor, project, exclude or [], force)
     if refusal:
         events.record("warning", "scan.refused", refusal.message, actor=actor)
     else:
@@ -229,6 +232,7 @@ def _enqueue(
     login: str = "",
     project: str | None = None,
     exclude: list[str] | None = None,
+    force: bool = False,
 ) -> tuple[str | None, Refusal | None]:
     # Capacity checks come before the hourly budget so a refused request does not use it up.
     # They are checked, then acted on, without a lock: under a burst the limits can be
@@ -237,7 +241,7 @@ def _enqueue(
         return None, Refusal(
             f"You already have {MAX_ACTIVE_PER_USER} scans running: please wait.", 429, 60
         )
-    if r.llen(QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
+    if r.llen(QUEUE) + r.llen(FETCHED_QUEUE) + r.llen(SCAN_QUEUE) >= MAX_QUEUED_TOTAL:
         return None, Refusal("The service is busy: try again in a few minutes.", 503, 120)
     if not allow(r, f"rl:submit:{uid}", SCANS_PER_HOUR, 3600):
         return None, Refusal(f"Limit of {SCANS_PER_HOUR} scans per hour reached.", 429)
@@ -261,6 +265,10 @@ def _enqueue(
         "owner": uid,
         "by": login,  # shown to the other members of the project
         "created": str(int(time.time())),
+        # With the commit, the tools and the exclusions, what decides whether an earlier
+        # scan's results can be reused (dispatch.py); "force" asks for a new scan anyway.
+        "scanner_version": app_version(),
+        **({"force": "1"} if force else {}),
         **({"private": "1"} if token else {}),
         **({"exclude": "\n".join(patterns)} if patterns else {}),
     }

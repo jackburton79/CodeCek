@@ -376,7 +376,7 @@ def test_a_retried_job_replaces_the_partial_checkout_of_the_crashed_attempt(monk
     )
     r = _Queue()
     main.fetch(r, {"id": job_id, "repo_url": "https://github.com/o/r"})
-    assert r.pushed and r.pushed[0][0] == main.SCAN_QUEUE
+    assert r.pushed and r.pushed[0][0] == main.FETCHED_QUEUE
     assert not (tmp_path / job_id / "src" / "half-cloned").exists()
 
 

@@ -54,13 +54,14 @@ COMMON='-@all +ping'
   # api: sessions, sign-in state, rate limits, per-user lists, enqueueing and reading results.
   echo "user api on #$(hash "$REDIS_API_PASSWORD") ~session:* ~rl:* ~user:* ~oauth:* ~analysis:* $COMMON" \
     "+hset +hget +hgetall +expire +incrby +multi +exec +del +zadd +zrange +zrevrange +zrem +zremrangebyrank +get +rpush +llen" \
-    "+smembers +srem +exists +lpop +lpush +hincrby"
+    "+smembers +srem +exists +lpop +lpush +hincrby" \
+    "(~analysis:fetched ~analysis:api:dispatching +blmove +lmove +lrem) (%W~$FINDINGS +set)"
 
   # fetcher: takes jobs (into its processing list) and cleanup requests, updates the job status,
-  # queues scans. Write-only on job data: it cannot read other users' analyses or touch sessions.
+  # hands checked-out jobs to the API (analysis:fetched), which queues the scans. Write-only on job data: it cannot read other users' analyses or touch sessions.
   # The queue commands are confined by ACL selectors (parentheses) to the keys they are meant for:
   # SET only on its alive key (never on job data), SADD only on the registry.
-  echo "user fetcher on #$(hash "$REDIS_FETCHER_PASSWORD") ~analysis:cleanup %W~analysis:scan" \
+  echo "user fetcher on #$(hash "$REDIS_FETCHER_PASSWORD") ~analysis:cleanup %W~analysis:fetched" \
     "%W~$JOB $COMMON +lpop +hset +rpush" \
     "(~analysis:jobs ~analysis:fetcher:processing:$CID +blmove +lmove +lrem)" \
     "(%W~analysis:fetcher:alive:$CID +set) (%W~$CONSUMERS +sadd)"

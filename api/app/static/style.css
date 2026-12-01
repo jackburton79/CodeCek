@@ -91,6 +91,7 @@ form.inline { display: flex; gap: .6rem; flex-wrap: wrap; margin: 0; }
 form.inline input[type=text] { flex: 1 1 18rem; min-width: 0; }
 form.inline-form { display: inline; margin: 0; }
 form.inline-form + form.inline-form { margin-left: .75rem; }
+.alert form.inline-form { margin-left: .5rem; }
 form.fields { display: grid; gap: .75rem; max-width: 24rem; }
 .urlfield { flex: 1 1 22rem; display: flex; align-items: center; gap: .6rem; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0 .9rem; min-height: 3.25rem; }
 .urlfield:focus-within { border-color: var(--accent); }

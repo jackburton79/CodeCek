@@ -21,6 +21,7 @@
     <form method="post" action="/projects/{{ project.pid }}/rescan">
       <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
       <button type="submit">{{ icon("rescan", 16) }} Rescan</button>
+      <label class="small" title="Without this, a commit already scanned with the same tools and exclusions shows the earlier results"><input type="checkbox" name="force" value="1"> even if this commit was already scanned</label>
     </form>
     {% endif %}
   </div>
