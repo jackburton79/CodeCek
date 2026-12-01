@@ -14,7 +14,7 @@ import pytest
 from app import github_oauth as g
 from app.github_oauth import GitHubAuthError, GitHubConfig, UrllibClient
 
-CONFIG = GitHubConfig("client-id", "client-secret-value", "https://codecheck.example/auth/cb")
+CONFIG = GitHubConfig("client-id", "client-secret-value", "https://codecek.example/auth/cb")
 
 
 class FakeGitHub:

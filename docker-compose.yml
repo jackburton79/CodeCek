@@ -127,7 +127,7 @@ services:
       EGRESS_PROXY: http://egress-proxy-auth:3128
     volumes:
       # Read-only, and only here: the API, the fetcher and the worker never see the key.
-      - ${CODECHECK_SECRETS_DIR:-./secrets}:/run/codecheck-secrets:ro
+      - ${CODECHECK_SECRETS_DIR:-./secrets}:/run/codecek-secrets:ro
     networks: [broker, auth]
     mem_limit: 128m
 

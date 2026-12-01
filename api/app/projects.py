@@ -36,7 +36,7 @@ from app.web import (
     templates,
 )
 
-log = logging.getLogger("codecheck.projects")
+log = logging.getLogger("codecek.projects")
 router = APIRouter()
 # Per user: a project costs a row, and a GitHub lookup when private.
 NEW_PROJECTS_PER_HOUR = int_limit("LIMIT_NEW_PROJECTS_PER_HOUR", 10, 100)

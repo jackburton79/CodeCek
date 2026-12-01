@@ -1,4 +1,4 @@
-# Security audit scope: CodeCheck
+# Security audit scope: CodeCek
 
 - **Audited by:** Claude Sonnet 5.5 (claude-sonnet-5-5), via Claude Code · **Date:** 2026-11-28 (R4) · **Commit:** 3c1f705
 - **Purpose and users:** servizio web che analizza staticamente repository pubblici e, con la GitHub App, privati (Semgrep, gitleaks, cppcheck) e classifica i problemi; accesso solo con GitHub (OAuth) e solo su invito (pagina /admin, ADMIN_LOGINS); in locale login finto.
@@ -8,7 +8,7 @@
 - **Countries and sectors:** non chiesto; app in italiano, se in UE vale il GDPR.
 - **Authorisation confirmed by:** proprietario del repository (dichiarato in chat), 2026-11-27
 - **In scope:** api/, fetcher/, worker/, docker-compose.yml, .github/, Dockerfile, regole Semgrep · **Out of scope:** worker/rule-samples/ (codice insicuro di test), tests/
-- **Repository:** private (jackburton79/CodeCheck). Register committed: no (scritto solo in locale; l'accesso alla sessione è in sola lettura).
+- **Repository:** private (jackburton79/codecek). Register committed: no (scritto solo in locale; l'accesso alla sessione è in sola lettura).
 - **Connectors and consent:** nessun connettore usato; nessun dato inviato a servizi esterni.
 - **Gate:** default (nessun Critical/High aperto; ogni Medium corretto o accettato con approvazione; approvatore: Product Owner)
 - **Coverage:** Reduced (segreti, codice, dipendenze, infrastruttura e CI solo da revisione manuale)

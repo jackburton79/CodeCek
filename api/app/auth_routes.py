@@ -41,7 +41,7 @@ OAUTH_IP_LIMIT = 60  # sign-in steps (start and return) per client address in th
 OAUTH_WINDOW_SECONDS = 600
 _DEV_LOGIN = re.compile(r"^dev-[a-z0-9]{1,20}$")
 
-log = logging.getLogger("codecheck.auth")
+log = logging.getLogger("codecek.auth")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.globals["app_version"] = app_version
 router = APIRouter()

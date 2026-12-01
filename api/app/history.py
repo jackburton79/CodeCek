@@ -24,7 +24,7 @@ import redis
 
 from app import db
 
-log = logging.getLogger("codecheck.history")
+log = logging.getLogger("codecek.history")
 
 ACTIVE = ("queued", "fetching", "fetched", "running")
 FINISHED = ("completed", "failed")

@@ -15,7 +15,7 @@ from app import github_app, membership
 from app.membership import Project
 from app.settings import SettingsError
 
-log = logging.getLogger("codecheck.access")
+log = logging.getLogger("codecek.access")
 
 ALLOW_CACHE_SECONDS = 600
 DENY_CACHE_SECONDS = 60

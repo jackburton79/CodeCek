@@ -1,6 +1,6 @@
 {
   "schema": "security-audit-register/1",
-  "project": "CodeCheck",
+  "project": "CodeCek",
   "approver": "Product Owner",
   "gate": {
     "blocking": [

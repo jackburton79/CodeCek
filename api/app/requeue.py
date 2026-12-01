@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 import redis
 
-log = logging.getLogger("codecheck.requeue")
+log = logging.getLogger("codecek.requeue")
 
 CONSUMERS = "analysis:consumers"
 CLEANUP_QUEUE = "analysis:cleanup"

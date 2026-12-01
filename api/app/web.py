@@ -41,7 +41,7 @@ from app.sessions import destroy_session, load_session
 from app.settings import SettingsError, auth_mode, cookie_name, int_limit
 from app.version import app_version
 
-log = logging.getLogger("codecheck.web")
+log = logging.getLogger("codecek.web")
 QUEUE = "analysis:jobs"
 SCAN_QUEUE = "analysis:scan"
 RESULT_TTL_SECONDS = 24 * 3600
