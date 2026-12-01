@@ -8,7 +8,10 @@ Tokens:
 - belong to one project and can only send scans to it: they read nothing, not even results;
 - are shown once; only their SHA-256 is stored (they are 256-bit random, so a plain hash is
   enough: there is nothing to brute-force);
-- are revoked by the project's owners, and stop working at once.
+- are revoked by the project's owners, and stop working at once;
+- also stop working while the member who created them is blocked or is no longer an owner or
+  scanner of the project (removed, left, demoted): a token never outlives the access of the
+  person behind it (SEC-027). They work again if that person is unblocked or re-added.
 
 The archive is checked here only for size and for being gzip, and written to the uploads
 volume under a name derived from the job id. It is unpacked by the fetcher, the component built
@@ -108,6 +111,17 @@ def init_schema(conn: sqlite3.Connection) -> None:
     )
 
 
+# The person behind a token (created_by, a uid like "gh123") must still be an owner or scanner
+# of the token's project and must not be blocked. Used by authenticate() and is_active(), which
+# alias upload_tokens as `t`, so the two can never disagree.
+_CREATOR_MAY_SCAN = (
+    "EXISTS (SELECT 1 FROM project_members m"
+    " WHERE m.project = t.project AND m.uid = t.created_by AND m.role IN ('owner', 'scanner')"
+    " AND NOT EXISTS (SELECT 1 FROM accounts a"
+    "  WHERE a.github_id = CAST(substr(m.uid, 3) AS INTEGER) AND a.blocked = 1))"
+)
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -173,11 +187,12 @@ def authenticate(authorization: str, project: str) -> Token | None:
         return None
     with closing(db.connect()) as conn:
         row = conn.execute(
-            "SELECT id, project, name, created_by FROM upload_tokens"
-            " WHERE token_hash = ? AND revoked = 0",
+            "SELECT t.id, t.project, t.name, t.created_by FROM upload_tokens t"
+            f" WHERE t.token_hash = ? AND t.revoked = 0 AND {_CREATOR_MAY_SCAN}",
             (_hash(value),),
         ).fetchone()
-        # A valid token of another project is refused the same way as an unknown one.
+        # A valid token of another project, or one whose creator may no longer scan, is refused
+        # the same way as an unknown one: nothing tells the caller which case it was.
         if row is None or row["project"] != project:
             return None
         conn.execute(
@@ -190,7 +205,9 @@ def authenticate(authorization: str, project: str) -> Token | None:
 def is_active(token_id: str) -> bool:
     with closing(db.connect()) as conn:
         row = conn.execute(
-            "SELECT 1 FROM upload_tokens WHERE id = ? AND revoked = 0", (token_id,)
+            "SELECT 1 FROM upload_tokens t"
+            f" WHERE t.id = ? AND t.revoked = 0 AND {_CREATOR_MAY_SCAN}",
+            (token_id,),
         ).fetchone()
     return row is not None
 

@@ -62,6 +62,9 @@ and the branch).
   (`export-ignore`), which `git archive` honours.
 - Owners see the tokens of the project (name, created, last used) and **revoke** them there; a
   revoked token stops working at once. Revoke a token as soon as it may have leaked.
+- A token also stops working while the person who created it is blocked or is no longer an owner
+  or scanner of the project (removed, left, or demoted to viewer). It works again if that person
+  is unblocked or added back; revoke it if it should never come back.
 - **What the pipeline reports is not verified.** The commit and branch come from the CI, and
   whoever holds the token can send any code. CodeCek marks these scans "from CI" and the
   commit "(reported)". A leaked token cannot read anything, but it can add misleading scans to

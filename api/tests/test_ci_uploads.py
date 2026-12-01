@@ -215,6 +215,71 @@ def test_tokens_go_with_their_project(env, ci):
     assert _upload(token).status_code == 401
 
 
+def _bob_as_second_owner(env, alice):
+    """bob joins as owner, so alice can be removed or demoted (a project needs one owner)."""
+    bob = _client("dev-bob")
+    membership.add(PID, "dev-bob", "owner")
+    return bob
+
+
+def test_a_blocked_creator_disables_the_token_until_unblocked(env, ci):
+    """SEC-027: blocking an account must not leave its CI tokens working."""
+    from app import db
+
+    alice, token, _ = ci
+    github_id = int(_sess(env, alice.login)["uid"].removeprefix("gh"))
+    assert _upload(token).status_code == 202
+    db.set_blocked_by_id(github_id, True)
+    res = _upload(token)
+    assert res.status_code == 401  # the same answer as for an unknown token
+    assert res.json() == _upload("cct_" + "A" * 43).json()
+    assert not uploads.is_active(uploads.of_project(PID)[0]["id"])
+    db.set_blocked_by_id(github_id, False)
+    env.delete("analysis:jobs")
+    for key in env.keys("analysis:*"):
+        if env.hget(key, "status") == "queued":
+            env.hset(key, "status", "completed")
+    assert _upload(token).status_code == 202
+
+
+def test_a_creator_removed_from_the_project_disables_the_token(env, ci):
+    alice, token, _ = ci
+    _bob_as_second_owner(env, alice)
+    uid = _sess(env, alice.login)["uid"]
+    assert uploads.authenticate(f"Bearer {token}", PID) is not None
+    membership.remove(PID, uid)
+    assert _upload(token).status_code == 401
+
+
+def test_a_creator_who_leaves_the_project_disables_the_token(env, ci):
+    alice, token, _ = ci
+    _bob_as_second_owner(env, alice)
+    res = _post(alice, env, f"/projects/{PID}/leave", confirm="yes")
+    assert res.status_code == 303
+    assert _upload(token).status_code == 401
+
+
+def test_a_creator_demoted_to_viewer_disables_the_token_but_scanner_keeps_it(env, ci):
+    alice, token, _ = ci
+    _bob_as_second_owner(env, alice)
+    uid = _sess(env, alice.login)["uid"]
+    membership.set_role(PID, uid, "scanner")  # may still start scans from the web
+    assert _upload(token).status_code == 202
+    membership.set_role(PID, uid, "viewer")  # may not
+    assert _upload(token).status_code == 401
+
+
+def test_a_token_stops_between_the_check_and_the_queueing(env, ci):
+    """The creator is blocked while the archive is still arriving: is_active() says no."""
+    from app import db
+
+    alice, _, _ = ci
+    token_id = uploads.of_project(PID)[0]["id"]
+    assert uploads.is_active(token_id)
+    db.set_blocked_by_id(int(_sess(env, alice.login)["uid"].removeprefix("gh")), True)
+    assert not uploads.is_active(token_id)
+
+
 def _second_token(alice, env, name):
     page = _post(alice, env, f"/projects/{PID}/tokens", name=name)
     return page.text.split('<code class="token">', 1)[1].split("<", 1)[0]
