@@ -24,7 +24,7 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 | [Semgrep](https://semgrep.dev) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with the small rule set in `worker/rules/`. |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | any file | Secrets committed by mistake (API keys, tokens, private keys). Reads the files, not the Git history; the secret itself is never stored, only where it is. A `.gitleaks.toml`, `.gitleaksignore` or `gitleaks:allow` comment inside the repository is ignored, so a repository cannot hide its own secrets from the scan. |
 | [Bandit](https://bandit.readthedocs.io) | Python | Security issues in Python code (dangerous calls, weak cryptography, hardcoded passwords, unsafe deserialization). Off by default, because it overlaps with the Semgrep Python pack; tick it in the form to add it. It matches patterns without following the data, so expect some false positives. `# nosec` comments and a Bandit configuration inside the repository are ignored; `assert` (B101) is not reported. |
-| [cppcheck](https://cppcheck.sourceforge.io) | C, C++ | Runs only when the repository contains C/C++ files. |
+| [cppcheck](https://cppcheck.sourceforge.io) | C, C++ | Runs only when the repository contains C/C++ files. The optional "Haiku API" pack (off by default) adds CodeCek's own library file `worker/cppcheck-rules/haiku.cfg`, so cppcheck knows the types, printf-like functions, resources and return values of the [Haiku](https://www.haiku-os.org) API. |
 
 If one analyzer fails, the results of the others are kept and the scan page says the results are partial.
 

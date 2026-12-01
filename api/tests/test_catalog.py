@@ -16,8 +16,10 @@ def test_api_and_worker_use_the_same_catalog_file():
 def test_ids_are_tool_and_pack_in_catalog_order():
     ids = catalog.all_ids()
     assert ids[0] == "semgrep:python" and "cppcheck:c-cpp" in ids
-    # everything is on by default except Bandit, which overlaps with the Semgrep Python pack
-    assert catalog.default_ids() == [i for i in ids if i != "bandit:python"]
+    # everything is on by default except Bandit, which overlaps with the Semgrep Python pack, and
+    # the Haiku API pack for cppcheck, which only makes sense for code written for Haiku
+    optional = {"bandit:python", "cppcheck:haiku"}
+    assert catalog.default_ids() == [i for i in ids if i not in optional]
 
 
 def test_a_valid_selection_comes_back_in_catalog_order_without_duplicates():
@@ -56,7 +58,7 @@ def test_the_form_groups_mark_what_is_selected():
     assert all(p["languages"] for g in groups for p in g["packs"])
     everything = catalog.groups()
     unchecked = {p["id"] for g in everything for p in g["packs"] if not p["checked"]}
-    assert unchecked == {"bandit:python"}  # optional: not selected unless asked for
+    assert unchecked == {"bandit:python", "cppcheck:haiku"}  # optional: only when asked for
     assert all(p["checked"] for g in catalog.groups(catalog.all_ids()) for p in g["packs"])
 
 

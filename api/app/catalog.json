@@ -105,6 +105,18 @@
             "C/C++"
           ],
           "default": true
+        },
+        {
+          "id": "haiku",
+          "name": "Haiku API",
+          "languages": "C, C++ written for Haiku OS",
+          "applies_to": [
+            "C",
+            "C++",
+            "C/C++"
+          ],
+          "default": false,
+          "library": "haiku.cfg"
         }
       ]
     }

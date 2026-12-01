@@ -167,7 +167,7 @@ def test_a_partial_cppcheck_is_kept_and_reported_as_a_warning(monkeypatch, tmp_p
     (src / "a.cpp").write_text("int main() { return 0; }")
     finding = scanner.parse_cppcheck(_CPP_LINE.format(src), src)
 
-    def partial(root, scratch):
+    def partial(root, scratch, packs=None):
         raise scanner.PartialResult("stopped after 15 minutes", finding)
 
     monkeypatch.setattr(scanner, "run_cppcheck", partial)
