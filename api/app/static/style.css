@@ -311,8 +311,8 @@ button.danger-button { background: var(--danger); border-color: var(--danger); c
 
 /* New scan */
 .scan-layout { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; }
-.scan-layout > .stack { flex: 999 1 34rem; min-width: 0; }
-.scan-summary { flex: 1 1 17rem; }
+.scan-layout > div.stack { flex: 999 1 34rem; min-width: 0; }
+.scan-layout > .scan-summary { flex: 1 1 17rem; position: sticky; top: 1rem; }
 .toolset { border: 1px solid var(--line); border-radius: 10px; padding: .6rem 1rem .8rem; margin: 0; }
 .toolset legend { font-weight: 600; padding: 0 .35rem; }
 .toolset p { margin: 0 0 .35rem; }
