@@ -109,17 +109,19 @@ def init_schema(conn: sqlite3.Connection) -> None:
         " last_used INTEGER,"
         " revoked INTEGER NOT NULL DEFAULT 0)"
     )
-
-
-# The person behind a token (created_by, a uid like "gh123") must still be an owner or scanner
-# of the token's project and must not be blocked. Used by authenticate() and is_active(), which
-# alias upload_tokens as `t`, so the two can never disagree.
-_CREATOR_MAY_SCAN = (
-    "EXISTS (SELECT 1 FROM project_members m"
-    " WHERE m.project = t.project AND m.uid = t.created_by AND m.role IN ('owner', 'scanner')"
-    " AND NOT EXISTS (SELECT 1 FROM accounts a"
-    "  WHERE a.github_id = CAST(substr(m.uid, 3) AS INTEGER) AND a.blocked = 1))"
-)
+    # The tokens that may be used right now (SEC-027): not revoked, and the person who created
+    # the token (created_by, a uid like "gh123") is still an owner or scanner of its project and
+    # is not blocked. authenticate() and is_active() both read this view, so they cannot disagree.
+    # Dropped and created again at every start, so a change of the definition takes effect.
+    conn.execute("DROP VIEW IF EXISTS usable_upload_tokens")
+    conn.execute(
+        "CREATE VIEW usable_upload_tokens AS SELECT t.* FROM upload_tokens t"
+        " WHERE t.revoked = 0 AND EXISTS ("
+        "  SELECT 1 FROM project_members m"
+        "  WHERE m.project = t.project AND m.uid = t.created_by AND m.role IN ('owner', 'scanner')"
+        "  AND NOT EXISTS (SELECT 1 FROM accounts a"
+        "   WHERE a.github_id = CAST(substr(m.uid, 3) AS INTEGER) AND a.blocked = 1))"
+    )
 
 
 def _hash(token: str) -> str:
@@ -187,8 +189,7 @@ def authenticate(authorization: str, project: str) -> Token | None:
         return None
     with closing(db.connect()) as conn:
         row = conn.execute(
-            "SELECT t.id, t.project, t.name, t.created_by FROM upload_tokens t"
-            f" WHERE t.token_hash = ? AND t.revoked = 0 AND {_CREATOR_MAY_SCAN}",
+            "SELECT id, project, name, created_by FROM usable_upload_tokens WHERE token_hash = ?",
             (_hash(value),),
         ).fetchone()
         # A valid token of another project, or one whose creator may no longer scan, is refused
@@ -205,9 +206,7 @@ def authenticate(authorization: str, project: str) -> Token | None:
 def is_active(token_id: str) -> bool:
     with closing(db.connect()) as conn:
         row = conn.execute(
-            "SELECT 1 FROM upload_tokens t"
-            f" WHERE t.id = ? AND t.revoked = 0 AND {_CREATOR_MAY_SCAN}",
-            (token_id,),
+            "SELECT 1 FROM usable_upload_tokens WHERE id = ?", (token_id,)
         ).fetchone()
     return row is not None
 
