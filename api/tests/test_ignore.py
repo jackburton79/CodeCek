@@ -88,6 +88,10 @@ def test_the_owner_ignores_an_issue_and_it_stops_counting(env, team):
     shown = alice.get(f"/analyses/{job}?ignored=1").text
     assert _row("r1") in shown and "checked by hand" in shown and "False positive" in shown
     assert "Reactivate" in shown and "Ignored in this project" in shown
+    with closing(db.connect()) as conn:
+        who = conn.execute("SELECT created_by, created_by_uid FROM suppressions").fetchone()
+    # the id is stored, not only the name
+    assert (who[0], who[1]) == ("dev-alice", _sess(env, "dev-alice")["uid"])
 
 
 def test_earlier_scans_are_not_changed_and_later_ones_are_covered(env, team):

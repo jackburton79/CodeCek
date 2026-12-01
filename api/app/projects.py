@@ -278,7 +278,7 @@ def set_exclusions(
         parsed = exclusions.parse(patterns)
     except exclusions.ExclusionError as exc:
         return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
-    exclusions.set_project(pid, parsed, sess["login"])
+    exclusions.set_project(pid, parsed, sess["login"], sess["uid"])
     events.record(
         "info",
         "project.exclusions",

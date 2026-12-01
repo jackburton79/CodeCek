@@ -66,7 +66,20 @@ def init_schema(conn: sqlite3.Connection) -> None:
         " project TEXT PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,"
         " patterns TEXT NOT NULL,"  # one per line
         " updated INTEGER NOT NULL,"
-        " updated_by TEXT NOT NULL)"
+        " updated_by TEXT NOT NULL,"  # GitHub login, for display
+        " updated_by_uid TEXT)"  # sessions.user_key(): gh<GitHub id>; NULL on older entries
+    )
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(project_exclusions)")}
+    if "updated_by_uid" not in columns:
+        conn.execute("ALTER TABLE project_exclusions ADD COLUMN updated_by_uid TEXT")
+    # Same rule as for suppressions: only when exactly one account has that login.
+    conn.execute(
+        "UPDATE project_exclusions SET updated_by_uid = ("
+        " SELECT 'gh' || a.github_id FROM accounts a"
+        " WHERE a.login = project_exclusions.updated_by COLLATE NOCASE)"
+        " WHERE updated_by_uid IS NULL AND ("
+        " SELECT COUNT(*) FROM accounts a WHERE a.login = project_exclusions.updated_by"
+        " COLLATE NOCASE) = 1"
     )
 
 
@@ -78,15 +91,15 @@ def of_project(project: str) -> list[str]:
     return [p for p in (row["patterns"] if row else "").split("\n") if p]
 
 
-def set_project(project: str, patterns: list[str], by: str) -> None:
+def set_project(project: str, patterns: list[str], by: str, by_uid: str = "") -> None:
     with closing(db.connect()) as conn:
         if patterns:
             conn.execute(
-                "INSERT INTO project_exclusions (project, patterns, updated, updated_by)"
-                " VALUES (?, ?, ?, ?) ON CONFLICT(project) DO UPDATE SET"
+                "INSERT INTO project_exclusions (project, patterns, updated, updated_by,"
+                " updated_by_uid) VALUES (?, ?, ?, ?, ?) ON CONFLICT(project) DO UPDATE SET"
                 " patterns = excluded.patterns, updated = excluded.updated,"
-                " updated_by = excluded.updated_by",
-                (project, "\n".join(patterns), int(time.time()), by[:100]),
+                " updated_by = excluded.updated_by, updated_by_uid = excluded.updated_by_uid",
+                (project, "\n".join(patterns), int(time.time()), by[:100], by_uid or None),
             )
         else:
             conn.execute("DELETE FROM project_exclusions WHERE project = ?", (project,))

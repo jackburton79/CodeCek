@@ -65,11 +65,24 @@ def init_schema(conn: sqlite3.Connection) -> None:
         " message TEXT NOT NULL DEFAULT '',"  # only for scope "finding"
         " status TEXT NOT NULL CHECK (status IN ('false_positive', 'accepted_risk')),"
         " reason TEXT NOT NULL,"
-        " created_by TEXT NOT NULL,"  # GitHub login of the owner
+        " created_by TEXT NOT NULL,"  # GitHub login of the owner, for display
+        " created_by_uid TEXT,"  # sessions.user_key(): gh<GitHub id>; NULL on older entries
         " created INTEGER NOT NULL,"
         " since INTEGER NOT NULL,"  # start time of the scan it was made from
         " expires INTEGER,"  # scans started at or after this time are not covered
         " ended_from INTEGER)"  # reactivated: scans started at or after this are not covered
+    )
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(suppressions)")}
+    if "created_by_uid" not in columns:
+        conn.execute("ALTER TABLE suppressions ADD COLUMN created_by_uid TEXT")
+    # Entries made before the id was stored: take it from the account whose login they carry,
+    # but only when exactly one account has that login (a login can be given to someone else).
+    conn.execute(
+        "UPDATE suppressions SET created_by_uid = ("
+        " SELECT 'gh' || a.github_id FROM accounts a WHERE a.login = suppressions.created_by"
+        " COLLATE NOCASE) WHERE created_by_uid IS NULL AND ("
+        " SELECT COUNT(*) FROM accounts a WHERE a.login = suppressions.created_by COLLATE NOCASE"
+        ") = 1"
     )
     conn.execute("CREATE INDEX IF NOT EXISTS suppressions_project ON suppressions (project)")
 
@@ -127,6 +140,7 @@ def create(
     status: str,
     reason: str,
     by: str,
+    by_uid: str = "",
     since: int,
     expires: int | None = None,
 ) -> str:
@@ -158,6 +172,7 @@ def create(
         int(time.time()),
         int(since),
         expires,
+        by_uid or None,
     )
     with closing(db.connect()) as conn:
         active = conn.execute(
@@ -171,7 +186,8 @@ def create(
             )
         conn.execute(
             "INSERT INTO suppressions (id, project, scope, rule, file, message, status, reason,"
-            " created_by, created, since, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " created_by, created, since, expires, created_by_uid)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             entry,
         )
         conn.commit()
