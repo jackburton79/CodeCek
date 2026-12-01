@@ -17,8 +17,8 @@
       {% if sess %}
       {% set path = request.url.path %}
       <nav class="mainnav" aria-label="Main">
-        <a href="/"{% if path == "/" or path.startswith("/analyses") %} aria-current="page"{% endif %}>Scans</a>
-        <a href="/projects"{% if path.startswith("/projects") %} aria-current="page"{% endif %}>Projects</a>
+        <a href="/"{% if path == "/" or path.startswith("/projects") or path.startswith("/analyses") %} aria-current="page"{% endif %}>Projects</a>
+        <a href="/activity"{% if path.startswith("/activity") %} aria-current="page"{% endif %}>Activity</a>
         {% if sess.is_admin %}<a href="/admin"{% if path.startswith("/admin") %} aria-current="page"{% endif %}>Admin</a>{% endif %}
       </nav>
       <form class="user" method="post" action="/logout">

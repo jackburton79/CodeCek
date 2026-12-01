@@ -1,35 +1,30 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, status_pill, donut, finding_row %}
+{% from "_project.html" import project_header %}
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
-{% block title %}Scan · CodeCek{% endblock %}
+{% block title %}Findings · {{ hdr.name }} · CodeCek{% endblock %}
 {% block content %}
 {% set pid = data.project %}
-<div class="page-head">
-  <div>
-    <a class="back" href="/">&larr; All scans</a>
-    <h1 class="repo">{{ data.repo_url | replace("https://", "") }}</h1>
-    <div class="meta">
-      {{ status_pill(data.status) }}
-      {% if data.private %}<span class="tagbox">private</span>{% endif %}
-      {% if data.source == "ci" %}<span class="tagbox" title="The code was sent by a CI pipeline; the commit it reported is not verified">from CI</span>{% endif %}
-      <span>started {{ data.created | utc }}{% if data.by and data.owner != sess.uid %} by {{ data.by }}{% endif %}</span>
-      {% if data.commit %}<span>commit <code title="{{ data.commit }}">{{ data.commit[:12] }}</code>{% if data.branch %} on <code>{{ data.branch }}</code>{% endif %}{% if data.source == "ci" %} (reported){% endif %}</span>{% endif %}
-      {% if data.files_supported is defined and data.status == "completed" %}<span>{{ data.files_supported }} of {{ data.files_total }} files covered by the rules</span>{% endif %}
-      {% if refresh %}<span>this page refreshes by itself</span>{% endif %}
-    </div>
+{{ project_header(hdr, sess) }}
+<div class="scanbar card pad">
+  <form class="scanpick" method="get" action="/projects/{{ pid }}/findings">
+    <label for="scan-pick">Scan</label>
+    <select id="scan-pick" name="scan">
+      {% for a in scan_options %}<option value="{{ a.id }}"{{ ' selected' if a.id == job_id }}>{{ a.created | utc }}{% if a.commit %} &middot; {{ a.commit[:7] }}{% endif %} &middot; {{ a.status }}{% if a.source == "ci" %} &middot; CI{% endif %}</option>{% endfor %}
+    </select>
+    <button class="secondary" type="submit">Show</button>
+  </form>
+  <div class="meta">
+    {{ status_pill(data.status) }}
+    {% if data.source == "ci" %}<span class="tagbox" title="The code was sent by a CI pipeline; the commit it reported is not verified">from CI</span>{% endif %}
+    <span>started {{ data.created | utc }}{% if data.by and data.owner != sess.uid %} by {{ data.by }}{% endif %}</span>
+    {% if data.commit %}<span>commit <code title="{{ data.commit }}">{{ data.commit[:12] }}</code>{% if data.branch %} on <code>{{ data.branch }}</code>{% endif %}{% if data.source == "ci" %} (reported){% endif %}</span>{% endif %}
+    {% if data.files_supported is defined and data.status == "completed" %}<span>{{ data.files_supported }} of {{ data.files_total }} files covered by the rules</span>{% endif %}
+    {% if refresh %}<span>this page refreshes by itself</span>{% endif %}
   </div>
-  <div class="actions">
-    <a class="button secondary" href="/projects/{{ pid }}">All scans of this repository</a>
-    {% if data.status == "completed" %}
-    <a class="button secondary" href="/analyses/{{ job_id }}/export.md{% if flt.narrowed %}?{{ flt.query() | urlencode }}{% endif %}" download title="Findings as a Markdown file, with the filters now applied">Export (Markdown)</a>
-    {% endif %}
-    {% if data.status in ("completed", "failed") and data.role in ("scanner", "owner") %}
-    <form method="post" action="/projects/{{ pid }}/rescan">
-      <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
-      <button type="submit">{{ icon("rescan", 16) }} Rescan</button>
-    </form>
-    {% endif %}
-  </div>
+  {% if data.status == "completed" %}
+  <a class="button secondary" href="/analyses/{{ job_id }}/export.md{% if flt.narrowed %}?{{ flt.query() | urlencode }}{% endif %}" download title="Findings as a Markdown file, with the filters now applied">Export (Markdown)</a>
+  {% endif %}
 </div>
 
 {% if progress %}

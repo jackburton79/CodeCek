@@ -77,7 +77,7 @@ def test_viewer_sees_the_history_but_cannot_scan_or_delete(env, team):
     assert "Rescan" not in page.text and "Add member" not in page.text
     assert bob.get(f"/analyses/{job_id}").status_code == 200
     assert len(bob.get(f"/api/analyses/{job_id}/findings").json()) == 1
-    assert job_id in bob.get("/").text
+    assert job_id in bob.get("/activity").text
     assert _post(bob, env, f"/projects/{PID}/rescan").status_code == 403
     assert _post(bob, env, f"/analyses/{job_id}/delete").status_code == 403
     res = _post(bob, env, f"/projects/{PID}/members", login="dev-carol", role="owner")
@@ -116,7 +116,7 @@ def test_owner_manages_roles_and_the_last_owner_stays(env, team):
     _post(alice, env, f"/projects/{PID}/members", login="dev-bob", role="viewer")
     res = _post(alice, env, f"/projects/{PID}/members/{bob_uid}/role", role="owner")
     assert res.status_code == 303
-    assert "Add member" in bob.get(f"/projects/{PID}").text
+    assert "Add member" in bob.get(f"/projects/{PID}/settings").text
     # Now that bob owns it too, alice may step down; then bob is the last owner.
     res = _post(bob, env, f"/projects/{PID}/members/{alice_uid}/role", role="viewer")
     assert res.status_code == 303
@@ -237,7 +237,8 @@ def test_private_project_also_needs_read_access_on_github(env, private_team):
     assert carol.get(f"/analyses/{job_id}").status_code == 404  # ...not a reader on GitHub
     assert carol.get(f"/projects/{pid}").status_code == 404
     assert "acme/secret" not in carol.get("/projects").text
-    assert "each member must also be able to read it on GitHub" in bob.get(f"/projects/{pid}").text
+    settings = bob.get(f"/projects/{pid}/settings").text
+    assert "each member must also be able to read it on GitHub" in settings
 
 
 def test_github_answers_are_cached_briefly(env, private_team):
@@ -291,7 +292,7 @@ def test_only_the_owner_sets_excluded_paths(env, team):
     alice, bob, _, _ = team
     _post(alice, env, f"/projects/{PID}/members", login="dev-bob", role="scanner")
     assert _post(bob, env, f"/projects/{PID}/exclusions", patterns="lib/").status_code == 403
-    page = bob.get(f"/projects/{PID}").text
+    page = bob.get(f"/projects/{PID}/settings").text
     assert "Excluded paths" in page and 'name="patterns"' not in page
     assert _post(alice, env, f"/projects/{PID}/exclusions", patterns="lib/").status_code == 303
-    assert "lib/" in bob.get(f"/projects/{PID}").text
+    assert "lib/" in bob.get(f"/projects/{PID}/settings").text

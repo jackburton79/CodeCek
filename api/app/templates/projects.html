@@ -1,52 +1,60 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_pill, sevbar, counts %}
+{% from "_macros.html" import icon, status_pill, sevbar, counts %}
 {% block title %}Projects · CodeCek{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Projects</h1>
-    <p class="muted">A project is a repository and the history of its scans: the last 100 are kept, so you can follow how it changes over time. Its owners can share it with other CodeCek users.</p>
-  </div>
-</div>
-<section class="card stack" aria-labelledby="add-project">
-  <h2 id="add-project">Add a project without scanning</h2>
-  <p class="muted small">For repositories that a CI pipeline sends to CodeCek (for example private repositories on Codeberg): the project is created empty, and on its page you can create the upload token for the pipeline. If you already have a project for the repository, you are taken to it.</p>
+<section class="card hero" aria-labelledby="scan-title">
+  <h1 id="scan-title">Scan a repository</h1>
   {% if notice %}<p class="alert ok" role="status">{{ notice }}</p>{% endif %}
   {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
   <form class="inline" method="post" action="/projects">
     <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
     <label class="urlfield">
+      {{ icon("repo") }}
       <span class="sr-only">Repository URL</span>
-      <input type="text" name="repo_url" required maxlength="500" placeholder="https://codeberg.org/owner/repo">
+      <input type="text" name="repo_url" required maxlength="500" value="{{ repo_url }}" placeholder="https://github.com/owner/repo">
     </label>
-    <button type="submit">Add project</button>
+    <button class="big" type="submit" name="action" value="scan">{{ icon("search", 16) }} Scan&hellip;</button>
+    <button class="big secondary" type="submit" name="action" value="ci">Scan from CI&hellip;</button>
   </form>
+  {% set install_url = github_app_install_url() %}
+  <p class="muted small">Public repositories on github.com, gitlab.com and codeberg.org{% if install_url %}, or private ones on GitHub (<a href="{{ install_url }}" rel="noopener noreferrer" target="_blank">install the CodeCek app</a>){% endif %}.</p>
 </section>
-{% if projects %}
-<div class="card rows">
-  <div class="row head scan-row"><span>Repository</span><span>Last scan</span><span>Issues (last completed scan)</span><span class="row-actions">Change</span></div>
-  {% for p in projects %}
-  <div class="row scan-row">
-    <div>
-      <a class="repo" href="/projects/{{ p.pid }}" title="{{ p.repo_url | replace("https://", "") }}">{{ p.name }}</a>
-      <div class="muted small">{{ p.scans }} scan{{ "s" if p.scans != 1 }}{% if p.role != "owner" %} &middot; <span class="chip">{{ p.role }}</span>{% endif %}</div>
-    </div>
-    <div>{% if p.latest %}{{ status_pill(p.latest.status) }}<div class="muted small">{{ p.latest.created | utc }}</div>{% else %}<span class="muted small">no scans</span>{% endif %}</div>
-    <div>
+
+<section class="stack" aria-labelledby="projects-title">
+  <div class="section-head">
+    <h2 id="projects-title">Your projects{% if projects %} <span class="muted">{{ projects | length }}</span>{% endif %}</h2>
+    <a class="small" href="/activity">Latest scans of all projects</a>
+  </div>
+  {% if projects %}
+  <div class="pcards">
+    {% for p in projects %}
+    <article class="card pcard">
+      <div class="pcard-head">
+        <div>
+          <a class="pname" href="/projects/{{ p.pid }}">{{ p.name }}</a>
+          <div class="mono small muted">{{ p.repo_url | replace("https://", "") }}</div>
+        </div>
+        {% if p.role != "owner" %}<span class="chip">{{ p.role }}</span>{% endif %}
+      </div>
       {% if p.counts %}
+      <div>
         {{ sevbar(p.counts.high, p.counts.medium, p.counts.low) }}
         {{ counts(p.counts.high, p.counts.medium, p.counts.low) }}
-      {% else %}<span class="muted small">no completed scan</span>{% endif %}
-    </div>
-    <div class="row-actions small">
-      {% if p.delta %}
-        {% for sev in ("high", "medium", "low") %}{% set d = p.delta[sev] %}<span class="delta {{ 'up' if d > 0 else 'down' if d < 0 else 'same' }}">{{ sev }} {{ "%+d" | format(d) }}</span>{% endfor %}
-      {% else %}<span class="muted">&ndash;</span>{% endif %}
-    </div>
+      </div>
+      {% else %}
+      <p class="muted small">No completed scan.</p>
+      {% endif %}
+      <div class="pcard-foot">
+        {% if p.latest %}{{ status_pill(p.latest.status) }}<span class="muted small">{{ p.latest.created | utc }} &middot; {{ p.scans }} scan{{ "s" if p.scans != 1 }}</span>{% else %}<span class="muted small">no scans</span>{% endif %}
+        {% if p.delta %}<span class="small">{% for sev in ("high", "medium", "low") %}{% set d = p.delta[sev] %}{% if d %}<span class="delta {{ 'up' if d > 0 else 'down' }}">{{ sev }} {{ "%+d" | format(d) }}</span>{% endif %}{% endfor %}</span>{% endif %}
+        <span class="push"></span>
+        {% if p.counts %}<a href="/projects/{{ p.pid }}/findings">Findings</a>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
   </div>
-  {% endfor %}
-</div>
-{% else %}
-<div class="card empty">No projects yet. <a href="/">Start a scan</a>, or add a project above.</div>
-{% endif %}
+  {% else %}
+  <div class="card empty">No projects yet. Paste a repository URL above to start.</div>
+  {% endif %}
+</section>
 {% endblock %}

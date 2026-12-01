@@ -86,7 +86,7 @@ def test_the_busy_query_lists_every_active_status():
 
 def test_the_owner_confirms_then_deletes(project, env, monkeypatch):
     alice = _client(env, monkeypatch, 2, "alice")
-    assert "Delete this project" in alice.get(f"/projects/{project}").text
+    assert "Delete this project" in alice.get(f"/projects/{project}/settings").text
     form = {"csrf_token": _csrf(env, 2)}
     page = alice.post(f"/projects/{project}/delete", data=form, headers=ORIGIN)
     assert page.status_code == 200 and "Delete the project" in page.text and "2 scans" in page.text
@@ -102,7 +102,7 @@ def test_the_owner_confirms_then_deletes(project, env, monkeypatch):
 
 def test_other_roles_cannot_delete(project, env, monkeypatch):
     bob = _client(env, monkeypatch, 3, "bob")
-    assert "Delete this project" not in bob.get(f"/projects/{project}").text
+    assert "Delete this project" not in bob.get(f"/projects/{project}/settings").text
     form = {"csrf_token": _csrf(env, 3), "confirm": "yes"}
     assert bob.post(f"/projects/{project}/delete", data=form, headers=ORIGIN).status_code == 403
     assert _count("SELECT COUNT(*) FROM projects WHERE id = ?", project) == 1

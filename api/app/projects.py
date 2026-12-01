@@ -4,6 +4,7 @@ members who share it (see membership.py for the roles, access.py for the checks)
 import logging
 import re
 from datetime import UTC, datetime
+from typing import Annotated
 
 import redis
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -27,12 +28,13 @@ from app.redis_client import get_redis
 from app.schemas import AnalysisRequest
 from app.settings import int_limit, public_url
 from app.web import (
-    ACTIVE_STATUSES,
     CONFIRMED,
     _check_csrf,
+    _home,
     _private_token,
     confirmation,
     current_session,
+    project_header,
     submit_analysis,
     templates,
 )
@@ -57,36 +59,6 @@ templates.env.globals["roles"] = membership.ROLES
 UID = re.compile(r"gh-?[0-9]{1,20}")  # sessions.user_key(); the dev login uses negative ids
 
 
-def _project_list(
-    request: Request,
-    r: redis.Redis,
-    sess: dict[str, str],
-    *,
-    error: str | None = None,
-    notice: str | None = None,
-    status_code: int = 200,
-    retry_after: int | None = None,
-) -> Response:
-    response = templates.TemplateResponse(
-        request,
-        "projects.html",
-        {
-            "sess": sess,
-            "projects": store.list_projects(r, sess["uid"], access.visible(r, sess)),
-            "error": error,
-            "notice": PROJECT_NOTICES.get(notice or ""),
-        },
-        status_code=status_code,
-    )
-    if retry_after is not None:
-        response.headers["Retry-After"] = str(retry_after)
-    return response
-
-
-# What the project list may say after a redirect. The address carries only the key.
-PROJECT_NOTICES = {"deleted": "Project deleted, with all its scans."}
-
-
 @router.get("/projects")
 def project_list(
     request: Request,
@@ -94,7 +66,8 @@ def project_list(
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
-    return _project_list(request, r, sess, notice=notice)
+    """The list of projects is the home page; this address shows it too."""
+    return _home(request, r, sess, notice=notice)
 
 
 @router.post("/projects")
@@ -102,11 +75,13 @@ def create_project(
     request: Request,
     repo_url: str = Form(max_length=500),
     csrf_token: str = Form(max_length=200),
+    action: str = Form(default="ci", max_length=10),
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
-    """A project for a repository, without scanning it: for repositories that only CI pipelines
-    send (docs/ci-uploads.md), whose project would otherwise not exist to create a token in.
+    """The project of a repository, from the home page. With `action` "scan" the user goes on
+    to choose the tools of its first scan; with "ci" (the default) to the upload tokens, for
+    repositories that only CI pipelines send (docs/ci-uploads.md).
 
     Same rules as a first scan: the URL is validated the same way, an existing project of the
     user for the repository is reused, and a private GitHub repository with the App installed
@@ -117,27 +92,29 @@ def create_project(
         req = AnalysisRequest(repo_url=repo_url)
     except ValidationError as exc:
         message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
-        return _project_list(request, r, sess, error=message, status_code=422)
+        return _home(request, r, sess, error=message, status_code=422, repo_url=repo_url)
     if not allow(r, f"rl:newproject:{sess['uid']}", NEW_PROJECTS_PER_HOUR, 3600):
-        return _project_list(
+        return _home(
             request,
             r,
             sess,
             error=f"Limit of {NEW_PROJECTS_PER_HOUR} new projects per hour reached.",
             status_code=429,
+            repo_url=repo_url,
         )
     # Same check as a scan, and the same refusal, so this form tells nothing more about which
     # private repositories exist. The token is only proof of access: it is revoked at once.
     token, refusal = _private_token(req.repo_url, sess["login"])
     if refusal:
         events.record("warning", "project.refused", refusal.message, actor=sess["login"])
-        return _project_list(
+        return _home(
             request,
             r,
             sess,
             error=refusal.message,
             status_code=refusal.status_code,
             retry_after=refusal.retry_after,
+            repo_url=repo_url,
         )
     if token:
         try:
@@ -149,7 +126,9 @@ def create_project(
         membership.mark_private(pid)
     # The id, not the URL: the names of private repositories stay out of the log (SEC-020).
     events.record("info", "project.added", f"project {pid}", actor=sess["login"])
-    return RedirectResponse(f"/projects/{pid}#ci", status_code=303)
+    if action == "scan":
+        return RedirectResponse(f"/projects/{pid}/scan", status_code=303)
+    return RedirectResponse(f"/projects/{pid}/settings#ci", status_code=303)
 
 
 def _project_page(
@@ -162,7 +141,9 @@ def _project_page(
     status_code: int = 200,
     retry_after: int | None = None,
     new_token: str | None = None,
+    tab: str = "overview",
 ) -> Response:
+    """The overview of a project, or with `tab` "settings" its settings page."""
     if not PID.fullmatch(pid):
         raise HTTPException(status_code=404, detail="not found")
     project = access.require(r, sess, pid)
@@ -170,7 +151,7 @@ def _project_page(
     summary = store.summarize(analyses, pid, project.repo_url, project.role)
     finished = [a for a in analyses if a.get("status") == "completed"]
     diff = None
-    if len(finished) > 1:
+    if tab == "overview" and len(finished) > 1:
         newer, older = finished[0], finished[1]
         before, after = store.load_findings(r, older["id"]), store.load_findings(r, newer["id"])
         # Scans that used different tools can only be compared on the tools they share,
@@ -194,9 +175,10 @@ def _project_page(
         )
     response = templates.TemplateResponse(
         request,
-        "project.html",
+        "project_settings.html" if tab == "settings" else "project.html",
         {
             "sess": sess,
+            "hdr": project_header(project, analyses, tab),
             "project": summary,
             "name": store.repo_name(project.repo_url),
             "analyses": analyses,
@@ -204,7 +186,6 @@ def _project_page(
             "exclusion_help": exclusions.HELP,
             "diff": diff,
             "error": error,
-            "running": bool(analyses) and analyses[0].get("status") in ACTIVE_STATUSES,
             "role": project.role,
             "can_scan": membership.at_least(project.role, "scanner"),
             "is_owner": project.role == "owner",
@@ -229,6 +210,134 @@ def project_detail(
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
     return _project_page(request, r, sess, pid)
+
+
+@router.get("/projects/{pid}/settings")
+def project_settings(
+    request: Request,
+    pid: str,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    return _project_page(request, r, sess, pid, tab="settings")
+
+
+@router.get("/projects/{pid}/findings")
+def project_findings(
+    pid: str,
+    scan: str | None = None,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """The findings of a scan of the project: `scan` if it is one of the project's, otherwise
+    the last completed one. They are shown by the scan page, which has the project's header."""
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    access.require(r, sess, pid)
+    analyses = store.project_analyses(r, pid)
+    ids = [a["id"] for a in analyses]
+    if scan in ids:
+        return RedirectResponse(f"/analyses/{scan}", status_code=303)
+    completed = next((a["id"] for a in analyses if a.get("status") == "completed"), None)
+    target = completed or (ids[0] if ids else None)
+    return RedirectResponse(
+        f"/analyses/{target}" if target else f"/projects/{pid}", status_code=303
+    )
+
+
+def _scan_form(
+    request: Request,
+    r: redis.Redis,
+    sess: dict[str, str],
+    project: membership.Project,
+    *,
+    selected: list[str] | None = None,
+    exclude_text: str = "",
+    force: bool = False,
+    error: str | None = None,
+    status_code: int = 200,
+    retry_after: int | None = None,
+) -> Response:
+    analyses = store.project_analyses(r, project.id)
+    if selected is None:  # the tools of the last scan, else the defaults
+        selected = catalog.from_stored(analyses[0].get("tools")) if analyses else None
+    response = templates.TemplateResponse(
+        request,
+        "project_scan.html",
+        {
+            "sess": sess,
+            "hdr": project_header(project, analyses, "scan"),
+            "selected": selected,
+            "exclusions": exclusions.of_project(project.id),
+            "exclusion_help": exclusions.HELP,
+            "exclude_text": exclude_text,
+            "force": force,
+            "error": error,
+        },
+        status_code=status_code,
+    )
+    if retry_after is not None:
+        response.headers["Retry-After"] = str(retry_after)
+    return response
+
+
+@router.get("/projects/{pid}/scan")
+def new_scan_form(
+    request: Request,
+    pid: str,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    return _scan_form(request, r, sess, access.require(r, sess, pid, "scanner"))
+
+
+@router.post("/projects/{pid}/scan")
+def new_scan(
+    request: Request,
+    pid: str,
+    csrf_token: str = Form(max_length=200),
+    tools: Annotated[list[str] | None, Form()] = None,
+    exclude: str = Form(default="", max_length=exclusions.MAX_PATTERNS * 210),
+    force: str = Form(default="", max_length=1),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """A scan of the project's repository with the tools and extra excluded paths chosen in the
+    form. As for Rescan, the URL is the project's own, never taken from the request."""
+    _check_csrf(sess, csrf_token)
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    project = access.require(r, sess, pid, "scanner")
+    again = {"selected": tools or [], "exclude_text": exclude, "force": force == "1"}
+    try:
+        extra = exclusions.parse(exclude)
+        selection = catalog.parse(tools or [])
+    except ValueError as exc:  # ExclusionError is a ValueError too
+        return _scan_form(request, r, sess, project, error=str(exc), status_code=422, **again)
+    job_id, refusal = submit_analysis(
+        r,
+        sess["uid"],
+        project.repo_url,
+        sess["login"],
+        selection,
+        project=pid,
+        exclude=extra,
+        force=force == "1",
+    )
+    if refusal:
+        return _scan_form(
+            request,
+            r,
+            sess,
+            project,
+            error=refusal.message,
+            status_code=refusal.status_code,
+            retry_after=refusal.retry_after,
+            **again,
+        )
+    return RedirectResponse(f"/analyses/{job_id}", status_code=303)
 
 
 @router.post("/projects/{pid}/rescan")
@@ -288,7 +397,7 @@ def set_exclusions(
     try:
         parsed = exclusions.parse(patterns)
     except exclusions.ExclusionError as exc:
-        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422, tab="settings")
     exclusions.set_project(pid, parsed, sess["login"], sess["uid"])
     events.record(
         "info",
@@ -296,7 +405,7 @@ def set_exclusions(
         f"{project.repo_url}: {len(parsed)} excluded pattern(s)",
         actor=sess["login"],
     )
-    return RedirectResponse(f"/projects/{pid}#exclusions", status_code=303)
+    return RedirectResponse(f"/projects/{pid}/settings#exclusions", status_code=303)
 
 
 def _members_change(
@@ -309,9 +418,9 @@ def _members_change(
     try:
         action()
     except membership.MembershipError as exc:
-        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422, tab="settings")
     events.record("info", "project.members", f"{project.repo_url}: {what}", actor=sess["login"])
-    return RedirectResponse(f"/projects/{pid}#members", status_code=303)
+    return RedirectResponse(f"/projects/{pid}/settings#members", status_code=303)
 
 
 @router.post("/projects/{pid}/members")
@@ -376,7 +485,7 @@ def remove_member(
             message="They lose access to the scans and findings of this project at once.",
             details=[project.repo_url.replace("https://", ""), f"role: {member.role}"],
             button="Remove the member",
-            back=f"/projects/{pid}",
+            back=f"/projects/{pid}/settings#members",
         )
     return _members_change(
         request, r, sess, pid, lambda: membership.remove(pid, uid), f"removed {uid}"
@@ -409,14 +518,14 @@ def leave_project(
             message="You no longer see its scans. An owner has to add you again to come back.",
             details=[project.repo_url.replace("https://", ""), f"your role: {project.role}"],
             button="Leave the project",
-            back=f"/projects/{pid}",
+            back=f"/projects/{pid}/settings#members",
         )
     try:
         membership.remove(pid, sess["uid"])
     except membership.MembershipError as exc:
-        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422, tab="settings")
     events.record("info", "project.members", f"{project.repo_url}: left", actor=sess["login"])
-    return RedirectResponse("/projects", status_code=303)
+    return RedirectResponse("/", status_code=303)
 
 
 @router.post("/projects/{pid}/delete")
@@ -460,7 +569,7 @@ def delete_project(
                 f"{tokens} upload token{'s' if tokens != 1 else ''}",
             ],
             button="Delete the project",
-            back=f"/projects/{pid}",
+            back=f"/projects/{pid}/settings#delete",
         )
     try:
         deleted = erasure.delete_project(r, pid)
@@ -472,6 +581,7 @@ def delete_project(
             pid,
             error="A scan of this project is still running: wait for it to finish, then delete.",
             status_code=409,
+            tab="settings",
         )
     events.record(
         "info", "project.deleted", f"{project.repo_url}: deleted with {deleted} scans",
@@ -500,12 +610,12 @@ def create_token(
     try:
         _, token = uploads.create(pid, name, sess["uid"])
     except uploads.TokenError as exc:
-        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422, tab="settings")
     events.record(
         "info", "project.tokens", f"{project.repo_url}: token {name.strip()!r} created",
         actor=sess["login"],
     )  # fmt: skip
-    return _project_page(request, r, sess, pid, new_token=token)
+    return _project_page(request, r, sess, pid, new_token=token, tab="settings")
 
 
 @router.post("/projects/{pid}/tokens/{token_id}/revoke")
@@ -535,14 +645,14 @@ def revoke_token(
             message="Pipelines that use it can no longer upload code, and it cannot be restored.",
             details=[project.repo_url.replace("https://", "")],
             button="Revoke the token",
-            back=f"/projects/{pid}",
+            back=f"/projects/{pid}/settings#ci",
         )
     try:
         name = uploads.revoke(pid, token_id)
     except uploads.TokenError as exc:
-        return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
+        return _project_page(request, r, sess, pid, error=str(exc), status_code=422, tab="settings")
     events.record(
         "info", "project.tokens", f"{project.repo_url}: token {name!r} revoked",
         actor=sess["login"],
     )  # fmt: skip
-    return RedirectResponse(f"/projects/{pid}#ci", status_code=303)
+    return RedirectResponse(f"/projects/{pid}/settings#ci", status_code=303)

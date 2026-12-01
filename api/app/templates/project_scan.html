@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% from "_project.html" import project_header %}
+{% block title %}New scan · {{ hdr.name }} · CodeCek{% endblock %}
+{% block content %}
+{{ project_header(hdr, sess) }}
+<form class="scan-layout" id="scanform" method="post" action="/projects/{{ hdr.pid }}/scan">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  <div class="stack">
+    <h2>New scan</h2>
+    {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+    <section class="card pad stack" aria-labelledby="tools-title">
+      <div class="section-head">
+        <h3 id="tools-title">Tools</h3>
+        <span class="muted small">{{ "Pre-selected: the tools of the last scan." if hdr.scans else "Pre-selected: the default tools." }}</span>
+      </div>
+      {% for g in tool_groups(selected) %}
+      <fieldset class="toolset">
+        <legend>{{ g.name }} <span class="chip">{{ g.cost }} cost</span></legend>
+        <p class="muted small">{{ g.summary }}</p>
+        <div class="checks">
+        {% for it in g.packs %}
+        <label class="check"><input type="checkbox" name="tools" value="{{ it.id }}"{% if it.checked %} checked{% endif %}> {{ it.name }} <span class="muted">{{ it.languages }}</span></label>
+        {% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
+      <p class="muted small">A tool is skipped, with a note in the result, when the repository has no files it can analyze.</p>
+    </section>
+    <section class="card pad stack" aria-labelledby="excl-title">
+      <h3 id="excl-title">Excluded paths</h3>
+      {% if exclusions %}
+      <div class="chips">Always left out by the project: {% for p in exclusions %}<span class="chip mono">{{ p }}</span>{% endfor %}<a href="/projects/{{ hdr.pid }}/settings#exclusions">Settings</a></div>
+      {% endif %}
+      <label for="scan-exclude">Also leave out, for this scan only <span class="muted small">(one pattern per line)</span></label>
+      <textarea id="scan-exclude" name="exclude" rows="3" maxlength="10500" spellcheck="false" placeholder="docs/&#10;tests/fixtures/">{{ exclude_text }}</textarea>
+      <p class="muted small">{{ exclusion_help }}</p>
+    </section>
+  </div>
+  <aside class="card pad stack scan-summary">
+    <h3>Start</h3>
+    <dl class="facts">
+      <dt>Repository</dt><dd class="mono">{{ hdr.repo_url | replace("https://", "") }}</dd>
+      <dt>Branch</dt><dd>default branch</dd>
+    </dl>
+    <label class="check small"><input type="checkbox" name="force" value="1"{% if force %} checked{% endif %}> Scan even if this commit was already scanned with the same settings</label>
+    <button class="big" type="submit">{{ icon("search", 16) }} Start scan</button>
+    <a class="small" href="/projects/{{ hdr.pid }}">Cancel</a>
+  </aside>
+</form>
+{% endblock %}

@@ -68,7 +68,7 @@ def test_two_scans_of_one_repository_form_one_project(client, env):
     _seed(env, uid, "https://github.com/owner/other", 1500, [])
 
     listing = client.get("/projects").text
-    assert listing.count("/projects/") == 2  # two projects, not three
+    assert listing.count('class="pname"') == 2  # two projects, not three
     pid = store.project_id("https://github.com/owner/repo")
     page = client.get(f"/projects/{pid}")
     assert page.status_code == 200
@@ -237,9 +237,15 @@ def _scan_form(client, env, **fields):
     return client.post("/analyses", data={**data, **fields}, headers=ORIGIN)
 
 
+def _project_scan(client, env, pid, **fields):
+    data = {"csrf_token": _csrf_of(env, _uid(env)), **fields}
+    return client.post(f"/projects/{pid}/scan", data=data, headers=ORIGIN)
+
+
 def test_the_form_offers_every_tool_with_its_languages_and_purpose(client, env):
     _login(client)
-    page = client.get("/").text
+    _seed(env, _uid(env), "https://github.com/owner/repo", 1000, [])
+    page = client.get(f"/projects/{store.project_id('https://github.com/owner/repo')}/scan").text
     for item in (
         "semgrep:python",
         "semgrep:secrets",
@@ -249,8 +255,8 @@ def test_the_form_offers_every_tool_with_its_languages_and_purpose(client, env):
     ):
         assert f'value="{item}"' in page
     assert "C, C++" in page and "Bugs, undefined behavior" in page
-    assert 'value="bandit:python" form="scanform">' in page  # offered, but not ticked by default
-    assert 'value="semgrep:python" form="scanform" checked>' in page
+    assert 'value="bandit:python">' in page  # offered, but not ticked by default
+    assert 'value="semgrep:python" checked>' in page
 
 
 def test_a_scan_uses_the_tools_chosen_in_the_form(client, env):
@@ -374,9 +380,10 @@ def test_the_list_shows_the_name_and_the_full_address_is_on_the_project_page(cli
 
 def test_the_scan_form_takes_paths_to_leave_out(client, env):
     _login(client)
-    assert 'name="exclude"' in client.get("/").text
     res = _scan_form(client, env, exclude="# generated\n*.cpp\nlib/\n*.cpp")
     assert res.status_code == 303
+    pid = store.project_id("https://github.com/owner/repo")
+    assert 'name="exclude"' in client.get(f"/projects/{pid}/scan").text
     job = _queued_job(env)
     assert job["exclude"] == ["*.cpp", "lib/"]
     assert env.hget(f"analysis:{job['id']}", "exclude") == "*.cpp\nlib/"
@@ -386,7 +393,9 @@ def test_the_scan_form_takes_paths_to_leave_out(client, env):
 
 def test_a_bad_path_pattern_is_refused_and_kept_in_the_form(client, env):
     _login(client)
-    res = _scan_form(client, env, exclude="ok/\n../etc")
+    _seed(env, _uid(env), "https://github.com/owner/repo", 1000, [])
+    pid = store.project_id("https://github.com/owner/repo")
+    res = _project_scan(client, env, pid, tools=["semgrep:python"], exclude="ok/\n../etc")
     assert res.status_code == 422
     assert "Line 2" in res.text and "../etc" in res.text
     assert env.llen("analysis:jobs") == 0
@@ -414,7 +423,7 @@ def test_the_owner_sets_the_paths_every_scan_of_the_project_leaves_out(client, e
     pid = store.project_id(repo)
     res = _set_exclusions(client, env, pid, "vendor/\n*.min.js")
     assert res.status_code == 303
-    assert "vendor/" in client.get(f"/projects/{pid}").text
+    assert "vendor/" in client.get(f"/projects/{pid}/settings").text
     # Rescan and a scan with its own paths: the project's come first, then the scan's.
     assert _rescan(client, env, uid, pid).status_code == 303
     assert _queued_job(env)["exclude"] == ["vendor/", "*.min.js"]
@@ -437,3 +446,59 @@ def test_a_bad_project_list_is_refused(client, env):
     assert res.status_code == 422 and "Line 1" in res.text
     res = client.post(f"/projects/{pid}/exclusions", data={"patterns": "x"}, headers=ORIGIN)
     assert res.status_code == 422  # no CSRF token
+
+
+def test_a_scan_from_the_project_uses_its_form_and_stays_in_the_project(client, env):
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    _seed(env, uid, repo, 1000, [_finding("r1")])
+    pid = store.project_id(repo)
+    res = _project_scan(
+        client, env, pid, tools=["semgrep:python", "bandit:python"], exclude="docs/", force="1"
+    )
+    assert res.status_code == 303 and res.headers["location"].startswith("/analyses/")
+    job = _queued_job(env)
+    assert job["repo_url"] == repo and job["tools"] == ["semgrep:python", "bandit:python"]
+    assert job["exclude"] == ["docs/"]
+    assert env.hget(f"analysis:{job['id']}", "force") == "1"
+
+
+def test_a_scan_from_the_project_needs_a_tool_and_the_scanner_role(client, env):
+    _login(client)
+    _seed(env, _uid(env), "https://github.com/owner/repo", 1000, [])
+    pid = store.project_id("https://github.com/owner/repo")
+    res = _project_scan(client, env, pid)
+    assert res.status_code == 422 and "Select at least one tool." in res.text
+    assert env.llen("analysis:jobs") == 0
+    other = type(client)(client.app, follow_redirects=False)
+    _login(other, "dev-b")
+    assert other.get(f"/projects/{pid}/scan").status_code == 404
+
+
+def test_findings_of_a_project_open_its_last_completed_scan(client, env):
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    older = _seed(env, uid, repo, 1000, [_finding("r1")])
+    newer = _seed(env, uid, repo, 2000, [_finding("r2")])
+    _seed(env, uid, repo, 3000, [], status="running")
+    pid = store.project_id(repo)
+    res = client.get(f"/projects/{pid}/findings")
+    assert res.status_code == 303 and res.headers["location"] == f"/analyses/{newer}"
+    res = client.get(f"/projects/{pid}/findings", params={"scan": older})
+    assert res.headers["location"] == f"/analyses/{older}"
+    # Only the project's own scans can be picked.
+    res = client.get(f"/projects/{pid}/findings", params={"scan": str(uuid.uuid4())})
+    assert res.headers["location"] == f"/analyses/{newer}"
+    page = client.get(f"/analyses/{older}").text
+    assert 'aria-current="page">Findings</a>' in page and f'value="{newer}"' in page
+
+
+def test_home_lists_the_projects_and_activity_the_scans(client, env):
+    _login(client)
+    uid = _uid(env)
+    job = _seed(env, uid, "https://github.com/owner/repo", 1000, [_finding("r1")])
+    home = client.get("/").text
+    assert 'class="pname"' in home and 'name="action" value="scan"' in home
+    assert job in client.get("/activity").text

@@ -295,39 +295,81 @@ def _enqueue(
     return job_id, None
 
 
-def _dashboard(
+# What the home page may say after a redirect. The address carries only the key.
+HOME_NOTICES = {"deleted": "Project deleted, with all its scans."}
+
+
+def _home(
     request: Request,
     r: redis.Redis,
     sess: dict[str, str],
     *,
     error: str | None = None,
+    notice: str | None = None,
     status_code: int = 200,
     retry_after: int | None = None,
-    selected: list[str] | None = None,
-    exclude_text: str = "",
+    repo_url: str = "",
 ) -> Response:
-    visible = access.visible(r, sess)
-    items = [
-        {**it, "role": visible[it["project"]].role}
-        for it in store.with_ignored(r, store.user_analyses(r, sess["uid"], MAX_LISTED))
-        if it.get("project") in visible
-    ]
+    """The home page: the user's projects, and the form that starts from a repository URL."""
     response = templates.TemplateResponse(
         request,
-        "dashboard.html",
+        "projects.html",
         {
             "sess": sess,
-            "items": items,
+            "projects": store.list_projects(r, sess["uid"], access.visible(r, sess)),
             "error": error,
-            "selected": selected,
-            "exclude_text": exclude_text,
-            "exclusion_help": exclusions.HELP,
+            "notice": HOME_NOTICES.get(notice or ""),
+            "repo_url": repo_url,
         },
         status_code=status_code,
     )
     if retry_after is not None:
         response.headers["Retry-After"] = str(retry_after)
     return response
+
+
+def _activity(
+    request: Request,
+    r: redis.Redis,
+    sess: dict[str, str],
+    *,
+    error: str | None = None,
+    status_code: int = 200,
+) -> Response:
+    """The latest scans of all the user's projects."""
+    visible = access.visible(r, sess)
+    items = [
+        {**it, "role": visible[it["project"]].role}
+        for it in store.with_ignored(r, store.user_analyses(r, sess["uid"], MAX_LISTED))
+        if it.get("project") in visible
+    ]
+    return templates.TemplateResponse(
+        request,
+        "activity.html",
+        {"sess": sess, "items": items, "error": error},
+        status_code=status_code,
+    )
+
+
+def project_header(
+    project: membership.Project, analyses: list[dict[str, str]], tab: str
+) -> dict[str, object]:
+    """What the header shared by the pages of a project shows (templates/_project.html)."""
+    latest = analyses[0] if analyses else None
+    running = latest is not None and latest.get("status") in ACTIVE_STATUSES
+    completed = next((a for a in analyses if a.get("status") == "completed"), None)
+    return {
+        "pid": project.id,
+        "name": store.repo_name(project.repo_url),
+        "repo_url": project.repo_url,
+        "role": project.role,
+        "private": project.private,
+        "scans": len(analyses),
+        "last_completed": completed,
+        "running_id": latest["id"] if running and latest else None,
+        "can_scan": membership.at_least(project.role, "scanner"),
+        "tab": tab,
+    }
 
 
 @router.post("/logout")
@@ -344,12 +386,22 @@ def logout(
 
 
 @router.get("/")
-def dashboard(
+def home(
+    request: Request,
+    notice: str | None = None,
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    return _home(request, r, sess, notice=notice)
+
+
+@router.get("/activity")
+def activity(
     request: Request,
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
-    return _dashboard(request, r, sess)
+    return _activity(request, r, sess)
 
 
 @router.post("/analyses")
@@ -367,32 +419,30 @@ def create_analysis(
     try:
         extra = exclusions.parse(exclude)
     except exclusions.ExclusionError as exc:
-        return _dashboard(
-            request, r, sess, error=str(exc), status_code=422, selected=tools or [],
-            exclude_text=exclude,
-        )  # fmt: skip
+        return _home(request, r, sess, error=str(exc), status_code=422, repo_url=repo_url)
     try:
         req = AnalysisRequest(repo_url=repo_url)
     except ValidationError as exc:
         message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
-        return _dashboard(request, r, sess, error=message, status_code=422)
+        return _home(request, r, sess, error=message, status_code=422, repo_url=repo_url)
     # Without the marker field (scripts, old pages) the default tools are used; with it, an
     # empty selection is a mistake the user should hear about.
     try:
         selection = catalog.parse(tools or []) if tools_form else catalog.default_ids()
     except ValueError as exc:
-        return _dashboard(request, r, sess, error=str(exc), status_code=422, selected=tools or [])
+        return _home(request, r, sess, error=str(exc), status_code=422, repo_url=repo_url)
     job_id, refusal = submit_analysis(
         r, sess["uid"], req.repo_url, sess["login"], selection, exclude=extra
     )
     if refusal:
-        return _dashboard(
+        return _home(
             request,
             r,
             sess,
             error=refusal.message,
             status_code=refusal.status_code,
             retry_after=refusal.retry_after,
+            repo_url=repo_url,
         )
     return RedirectResponse(f"/analyses/{job_id}", status_code=303)
 
@@ -508,6 +558,8 @@ def analysis_detail(
     current = min(max(_int(page, 1), 1), pages)
     first = (current - 1) * size
     shown = items[first : first + size]
+    project = access.require(r, sess, data["project"])
+    analyses = store.project_analyses(r, data["project"])
     counted = Counter(f["severity"] for f in live)
     if muted:  # the totals count what is not ignored
         data = {**data, **{f"findings_{s}": counted.get(s, 0) for s in SEVERITIES}}
@@ -516,6 +568,8 @@ def analysis_detail(
         "analysis.html",
         {
             "sess": sess,
+            "hdr": project_header(project, analyses, "findings"),
+            "scan_options": analyses,
             "job_id": jid,
             "data": data,
             "findings": shown if not flt.group else [],
@@ -650,7 +704,7 @@ def delete_analysis(
     data = _load_scan(r, job_id, sess, "owner")
     # An analysis still in the pipeline would be re-created by the services that update it.
     if data.get("status") not in FINISHED_STATUSES:
-        return _dashboard(
+        return _activity(
             request,
             r,
             sess,
@@ -674,7 +728,7 @@ def delete_analysis(
             back=f"/analyses/{job_id}",
         )
     history.delete_scan(r, str(job_id))
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"/projects/{data['project']}", status_code=303)
 
 
 @router.post("/clear-finished")
@@ -691,7 +745,7 @@ def clear_finished(
     if confirm != CONFIRMED:
         scans = history.finished_scans(r, sess["uid"], allowed)
         if not scans:
-            return RedirectResponse("/", status_code=303)
+            return RedirectResponse("/activity", status_code=303)
         repos = sorted({s["repo_url"].replace("https://", "") for s in scans})
         shown = repos[:8] + ([f"and {len(repos) - 8} more"] if len(repos) > 8 else [])
         return confirmation(
@@ -706,7 +760,7 @@ def clear_finished(
             ),
             details=shown,
             button=f"Delete {len(scans)} scan{'s' if len(scans) != 1 else ''}",
-            back="/",
+            back="/activity",
         )
     history.delete_finished(r, sess["uid"], allowed)
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/activity", status_code=303)

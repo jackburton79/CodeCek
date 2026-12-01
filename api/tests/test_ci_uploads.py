@@ -97,7 +97,7 @@ def test_the_token_is_stored_only_as_a_hash(env, ci):
     with closing(db.connect()) as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM upload_tokens")]
     assert len(rows) == 1 and token not in json.dumps(rows)
-    assert token not in ci[0].get(f"/projects/{PID}").text  # shown once, at creation
+    assert token not in ci[0].get(f"/projects/{PID}/settings").text  # shown once, at creation
 
 
 @pytest.mark.parametrize(
@@ -140,7 +140,7 @@ def test_only_owners_manage_tokens(env, ci):
     assert _post(bob, env, f"/projects/{PID}/tokens", name="x").status_code == 403
     token_id = uploads.of_project(PID)[0]["id"]
     assert _post(bob, env, f"/projects/{PID}/tokens/{token_id}/revoke").status_code == 403
-    assert "Create upload token" not in bob.get(f"/projects/{PID}").text
+    assert "Create upload token" not in bob.get(f"/projects/{PID}/settings").text
     carol = _client("dev-carol")
     assert _post(carol, env, f"/projects/{PID}/tokens", name="x").status_code == 404
 
