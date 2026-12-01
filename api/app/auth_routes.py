@@ -118,9 +118,14 @@ def start_session(request: Request, r: redis.Redis, github_id: int, login: str) 
     return response
 
 
+# What the sign-in page may say. The address carries only the key, never text.
+LOGIN_NOTICES = {"deleted": "Your account and its data have been deleted."}
+
+
 @router.get("/login")
-def login_form(request: Request) -> Response:
-    return templates.TemplateResponse(request, "login.html", {"mode": auth_mode(), "error": None})
+def login_form(request: Request, notice: str | None = None) -> Response:
+    context = {"mode": auth_mode(), "error": None, "notice": LOGIN_NOTICES.get(notice or "")}
+    return templates.TemplateResponse(request, "login.html", context)
 
 
 @router.get("/auth/github/login")

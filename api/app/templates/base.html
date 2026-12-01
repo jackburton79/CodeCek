@@ -23,7 +23,7 @@
       </nav>
       <form class="user" method="post" action="/logout">
         <span class="avatar" aria-hidden="true">{{ sess.login[:2] | upper }}</span>
-        <span>{{ sess.login }}</span>
+        <a href="/account"{% if path.startswith("/account") %} aria-current="page"{% endif %} title="Your account">{{ sess.login }}</a>
         <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
         <button class="secondary" type="submit">Sign out</button>
       </form>
