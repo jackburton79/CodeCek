@@ -20,6 +20,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 
 from app import db, events, github_app, history, requeue, uploads
+from app.account_routes import router as account_router
 from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
 from app.ci import UPLOAD_PATH
@@ -63,6 +64,7 @@ app.include_router(router)
 app.include_router(projects_router)
 app.include_router(ignore_router)
 app.include_router(admin_router)
+app.include_router(account_router)
 app.include_router(ci_router)
 # Oversized bodies are refused before any route or form parsing (SEC-004).
 # The CI upload route is the one exception: it takes an archive (and checks it again itself).

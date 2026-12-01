@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Your account · CodeCek{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Your account</h1><p class="muted">Signed in with GitHub as {{ sess.login }} (id {{ sess.gid }}).</p></div></div>
+{% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+
+<section class="card pad stack">
+<h2>What CodeCek keeps about you</h2>
+<ul>
+  <li>Your GitHub id and login, and when you first and last signed in.</li>
+  <li>The projects you are a member of, your role in each, and the scans you started.</li>
+  <li>Your login in the event log, for 30 days.</li>
+</ul>
+<p class="muted small">No email address, no password, and none of the scanned source code.</p>
+</section>
+
+<section class="card pad stack" aria-labelledby="delete-heading">
+<h2 id="delete-heading">Delete my account</h2>
+{% if plan.problem %}
+<p class="alert error" role="alert">Your account cannot be deleted yet: {{ plan.problem }}.</p>
+{% else %}
+<p>This cannot be undone. You are signed out at once, and signing in again needs a new invitation.</p>
+<ul>
+  {% if plan.delete_projects %}<li>Deleted, with all their scans (you are their only member):
+    <ul>{% for url in plan.delete_projects %}<li class="mono">{{ url }}</li>{% endfor %}</ul></li>{% endif %}
+  {% if plan.leave_projects %}<li>Shared projects you leave. Your scans stay for the other members, shown as started by <span class="mono">{{ deleted_label }}</span>, and your upload tokens are revoked:
+    <ul>{% for url in plan.leave_projects %}<li class="mono">{{ url }}</li>{% endfor %}</ul></li>{% endif %}
+  <li>Your login is removed from the event log.</li>
+  <li>Database backups still hold your data until they are replaced, within 14 days.</li>
+</ul>
+<form class="fields" method="post" action="/account/delete">
+  <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+  <label>Type your GitHub login, <span class="mono">{{ sess.login }}</span>, to confirm
+    <input type="text" name="login" required maxlength="60" autocomplete="off" spellcheck="false"></label>
+  <div class="actions"><button class="danger-button" type="submit">Delete my account</button></div>
+</form>
+{% endif %}
+</section>
+{% endblock %}

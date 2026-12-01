@@ -13,6 +13,7 @@
       <h2>Sign in</h2>
       {% if mode == "github" %}<p class="muted small">Access is by invitation only. Ask the administrator to invite your GitHub account.</p>{% endif %}
     </div>
+    {% if notice %}<p class="alert ok" role="status">{{ notice }}</p>{% endif %}
     {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
     {% if mode == "github" %}
     <a class="button github" href="/auth/github/login">{{ icon("github", 20) }} Sign in with GitHub</a>
