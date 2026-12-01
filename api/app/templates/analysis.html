@@ -123,10 +123,24 @@
           {% for value in rule_options %}<option value="{{ value }}"{{ ' selected' if flt.rule == value }}>{{ value }}</option>{% endfor %}
         </select>
       </label>
-      {% if ignored_total %}<label class="check"><input type="checkbox" name="ignored" value="1"{{ ' checked' if flt.ignored }}> Show ignored ({{ ignored_total }})</label>{% endif %}
+      {% if ignored_total and not flt.changes %}<label class="check"><input type="checkbox" name="ignored" value="1"{{ ' checked' if flt.ignored }}> Show ignored ({{ ignored_total }})</label>{% endif %}
       <button type="submit">Apply filters</button>
       {% if flt.narrowed %}<a href="{{ clear_url }}">Clear</a>{% endif %}
     </form>
+
+    {% if diff %}
+    <div class="section-head">
+      <nav class="segmented" aria-label="Changes since the previous scan">
+        <a href="{{ change_urls[None] }}" class="{{ 'active' if not flt.changes }}">All issues</a>
+        <a href="{{ change_urls['new'] }}" class="{{ 'active' if flt.changes == 'new' }}">New since the previous scan ({{ diff.new | length }})</a>
+        <a href="{{ change_urls['resolved'] }}" class="{{ 'active' if flt.changes == 'resolved' }}">Resolved ({{ diff.resolved | length }})</a>
+      </nav>
+      {% if flt.changes %}<span class="muted small">Compared with <a href="/analyses/{{ diff.older.id }}">the scan of {{ diff.older.created | utc }}</a>, by rule, file and message.</span>{% endif %}
+    </div>
+    {% if flt.changes and diff.not_compared %}<p class="alert warn small">Compared only on the tools both scans ran. Not compared: {{ tool_labels(diff.not_compared | join(",")) | join(", ") }}.</p>{% endif %}
+    {% if flt.changes and diff.exclusions_differ %}<p class="alert warn small">The two scans left out different paths, so files excluded in only one of them show up here as new or resolved.</p>{% endif %}
+    {% if flt.changes == "resolved" %}<p class="muted small">These issues were in the previous scan and are not in this one; lines and links refer to the previous scan.</p>{% endif %}
+    {% endif %}
 
     <div class="section-head">
       <nav class="segmented" aria-label="Filter by severity">
@@ -147,7 +161,7 @@
 
     {% if findings %}
     <div class="card">
-      {% for f in findings %}{{ finding_row(f, link=source_url(data, f), manage=manage) }}{% endfor %}
+      {% for f in findings %}{{ finding_row(f, link=source_url(link_scan, f), manage=manage) }}{% endfor %}
     </div>
     {% elif groups %}
     {% for g in groups %}
@@ -160,7 +174,7 @@
         <a class="push" href="{{ g.url }}">All issues {{ 'in this file' if group == 'file' else 'of this rule' }}</a>
         {% if g.ignore_url %}<a href="{{ g.ignore_url }}">Ignore all&hellip;</a>{% endif %}
       </summary>
-      {% for f in g.rows %}{{ finding_row(f, link=source_url(data, f), show_file=(group != 'file'), manage=manage) }}{% endfor %}
+      {% for f in g.rows %}{{ finding_row(f, link=source_url(link_scan, f), show_file=(group != 'file'), manage=manage) }}{% endfor %}
       {% if g.hidden %}<div class="more muted small">{{ g.hidden }} more not shown. <a href="{{ g.url }}">Show all</a></div>{% endif %}
     </details>
     {% endfor %}

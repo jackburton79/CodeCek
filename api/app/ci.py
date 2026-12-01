@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from app import catalog, events, exclusions, history, membership, store, uploads
+from app import catalog, events, exclusions, history, membership, project_tools, store, uploads
 from app.ratelimit import allow
 from app.redis_client import get_redis
 from app.settings import public_url
@@ -75,7 +75,7 @@ def _queue(r: redis.Redis, token: uploads.Token, job_id: str, commit: str, branc
     if project is None or not uploads.is_active(token.id):
         raise LookupError("project gone")
     previous = store.project_analyses(r, project.id)
-    tools = catalog.from_stored(previous[0].get("tools")) if previous else None
+    tools, _ = project_tools.for_new_scan(project.id, previous)
     tools = tools or catalog.default_ids()
     owner = uploads.owner_key(token)
     patterns = exclusions.of_project(project.id)

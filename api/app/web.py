@@ -30,6 +30,7 @@ from app import (
     github_app,
     history,
     membership,
+    project_tools,
     store,
     suppressions,
 )
@@ -368,6 +369,7 @@ def project_header(
         "last_completed": completed,
         "running_id": latest["id"] if running and latest else None,
         "can_scan": membership.at_least(project.role, "scanner"),
+        "tools_from": project_tools.for_new_scan(project.id, analyses)[1],
         "tab": tab,
     }
 
@@ -383,6 +385,43 @@ def logout(
     response = RedirectResponse("/login", status_code=303)
     clear_cookie(response, cookie_name())
     return response
+
+
+def previous_completed(analyses: list[dict[str, str]], job_id: str) -> dict[str, str] | None:
+    """The completed scan of the project that came before this one (analyses: newest first)."""
+    ids = [a["id"] for a in analyses]
+    if job_id not in ids:
+        return None
+    return next((a for a in analyses[ids.index(job_id) + 1 :] if a["status"] == "completed"), None)
+
+
+def scan_changes(
+    r: redis.Redis,
+    newer: dict[str, str],
+    older: dict[str, str],
+    current: list[dict],
+    ignored: list,
+) -> dict:
+    """What is new and resolved in `newer` since `older`. `current` is what counts in `newer`
+    (its findings without the ignored ones), `ignored` the rules in force for `newer`."""
+    before = store.load_findings(r, older["id"])
+    # Scans that used different tools can only be compared on the tools they share,
+    # otherwise a tool that was switched off would show up as "resolved" findings.
+    common = store.common_tools(older, newer)
+    if common is not None:
+        before, current = store.restrict(before, common), store.restrict(current, common)
+    # What is ignored in the newer scan is left out on both sides, otherwise an issue
+    # ignored since the older scan would show up as "resolved".
+    diff = store.compare(suppressions.hide(before, ignored), current)
+    old_tools, new_tools = store.tools_of(older) or set(), store.tools_of(newer) or set()
+    diff.update(
+        newer=newer,
+        older=older,
+        not_compared=sorted(old_tools ^ new_tools) if common is not None else [],
+        # Files left out in one scan and not in the other show up as new or resolved.
+        exclusions_differ=older.get("exclude", "") != newer.get("exclude", ""),
+    )
+    return diff
 
 
 @router.get("/")
@@ -509,6 +548,7 @@ def analysis_detail(
     rule: str | None = None,
     group: str | None = None,
     ignored: str | None = None,
+    changes: str | None = None,
     notice: str | None = None,
     page: str | None = None,
     per_page: str | None = None,
@@ -526,7 +566,16 @@ def analysis_detail(
     rules = suppressions.for_scan(data["project"], started) if stored else []
     live, pairs = suppressions.split([{**f, "idx": i} for i, f in enumerate(stored)], rules)
     muted = [{**f, "ign": s} for f, s in pairs]
-    findings = live + muted if _flag(ignored) else live
+    jid = str(job_id)
+    project = access.require(r, sess, data["project"])
+    analyses = store.project_analyses(r, data["project"])
+    older = previous_completed(analyses, jid) if data.get("status") == "completed" else None
+    diff = scan_changes(r, data, older, live, rules) if older and stored else None
+    wanted = changes if diff and changes in findings_view.CHANGES else None
+    if wanted:  # resolved findings are the older scan's: never listed with the ignored ones
+        findings = diff[wanted]
+    else:
+        findings = live + muted if _flag(ignored) else live
     offered = findings_view.options(findings)
     flt = findings_view.Filters.parse(
         severity=severity,
@@ -535,16 +584,18 @@ def analysis_detail(
         tool=tool,
         rule=rule,
         group=group,
-        ignored=ignored,
+        ignored=None if wanted else ignored,
+        changes=wanted,
         known_tools=set(offered["tools"]),
     )
     filtered = findings_view.apply(findings, flt)
-    jid = str(job_id)
 
     def url(change: dict[str, str | None] | None = None, number: int = 1) -> str:
         return _results_url(jid, flt.replace(**(change or {})).query(), size, number)
 
-    can_manage = data.get("role") == "owner" and data.get("status") == "completed"
+    can_manage = (
+        data.get("role") == "owner" and data.get("status") == "completed" and wanted != "resolved"
+    )
     groups = findings_view.group(filtered, flt.group) if flt.group else []
     for g in groups:
         target = {"path": g.key} if flt.group == "file" else {"rule": g.key}
@@ -558,8 +609,6 @@ def analysis_detail(
     current = min(max(_int(page, 1), 1), pages)
     first = (current - 1) * size
     shown = items[first : first + size]
-    project = access.require(r, sess, data["project"])
-    analyses = store.project_analyses(r, data["project"])
     counted = Counter(f["severity"] for f in live)
     if muted:  # the totals count what is not ignored
         data = {**data, **{f"findings_{s}": counted.get(s, 0) for s in SEVERITIES}}
@@ -570,6 +619,9 @@ def analysis_detail(
             "sess": sess,
             "hdr": project_header(project, analyses, "findings"),
             "scan_options": analyses,
+            "diff": diff,
+            "link_scan": older if wanted == "resolved" else data,
+            "change_urls": {key: url({"changes": key}) for key in (None, *findings_view.CHANGES)},
             "job_id": jid,
             "data": data,
             "findings": shown if not flt.group else [],
@@ -578,7 +630,9 @@ def analysis_detail(
             "severity": flt.severity,
             "flt": flt,
             "hidden_query": {
-                k: v for k, v in flt.query().items() if k in ("severity", "group", "path")
+                k: v
+                for k, v in flt.query().items()
+                if k in ("severity", "group", "path", "changes")
             },
             "tool_options": [(t, catalog.label(t)) for t in offered["tools"]],
             "rule_options": offered["rules"],
@@ -664,6 +718,7 @@ def export_findings(
     path: str | None = None,
     tool: str | None = None,
     rule: str | None = None,
+    changes: str | None = None,
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
@@ -673,6 +728,12 @@ def export_findings(
         raise HTTPException(status_code=404, detail="findings not available")
     rules = suppressions.for_scan(data["project"], store.started(data))
     live, muted = suppressions.split(history.load_findings(r, str(job_id)), rules)
+    rows, wanted = live, None
+    if changes in findings_view.CHANGES and data.get("status") == "completed":
+        analyses = store.project_analyses(r, data["project"])
+        older = previous_completed(analyses, str(job_id))
+        if older:
+            rows, wanted = scan_changes(r, data, older, live, rules)[changes], changes
     flt = findings_view.Filters.parse(
         severity=severity,
         file=file,
@@ -680,9 +741,10 @@ def export_findings(
         tool=tool,
         rule=rule,
         group=None,
-        known_tools=set(findings_view.options(live)["tools"]),
+        changes=wanted,
+        known_tools=set(findings_view.options(rows)["tools"]),
     )
-    body = export.markdown(data, findings_view.apply(live, flt), flt, len(muted))
+    body = export.markdown(data, findings_view.apply(rows, flt), flt, len(muted))
     name = export.file_name(data.get("repo_url", ""), data.get("commit", ""), store.started(data))
     return Response(
         body,

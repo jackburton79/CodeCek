@@ -59,6 +59,7 @@ def init_db() -> None:
         exclusions,
         history,
         membership,
+        project_tools,
         suppressions,
         uploads,
     )  # they use connect(): imported late (cycle)
@@ -101,6 +102,7 @@ def init_db() -> None:
         membership.init_schema(conn)  # after the scans table: it moves old scans into projects
         suppressions.init_schema(conn)  # after projects: it refers to them
         exclusions.init_schema(conn)
+        project_tools.init_schema(conn)
         uploads.init_schema(conn)
         conn.commit()
 

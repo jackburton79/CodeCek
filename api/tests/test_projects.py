@@ -502,3 +502,83 @@ def test_home_lists_the_projects_and_activity_the_scans(client, env):
     home = client.get("/").text
     assert 'class="pname"' in home and 'name="action" value="scan"' in home
     assert job in client.get("/activity").text
+
+
+def _set_tools(client, env, pid, **fields):
+    data = {"csrf_token": _csrf_of(env, _uid(env)), **fields}
+    return client.post(f"/projects/{pid}/tools", data=data, headers=ORIGIN)
+
+
+def test_the_owner_sets_default_tools_used_by_rescan_and_the_scan_form(client, env):
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    job = _seed(env, uid, repo, 1000, [_finding("r1")])
+    env.hset(f"analysis:{job}", "tools", "semgrep:python")
+    pid = store.project_id(repo)
+    res = _set_tools(client, env, pid, tools=["gitleaks:secrets", "bandit:python"])
+    assert res.status_code == 303 and res.headers["location"].endswith("/settings#tools")
+    form = client.get(f"/projects/{pid}/scan").text
+    assert "the project&#39;s default tools" in form
+    assert 'value="bandit:python" checked>' in form and 'value="semgrep:python">' in form
+    assert _rescan(client, env, uid, pid).status_code == 303
+    assert _queued_job(env)["tools"] == ["gitleaks:secrets", "bandit:python"]
+    # Without a default, Rescan repeats the last scan again.
+    assert _set_tools(client, env, pid, clear="1").status_code == 303
+    env.delete(f"rl:submit:{uid}")
+    env.hset(f"analysis:{job}", "tools", "semgrep:python")
+    assert "the tools of the last scan" in client.get(f"/projects/{pid}/scan").text
+
+
+def test_default_tools_are_validated_and_only_for_owners(client, env):
+    _login(client)
+    uid = _uid(env)
+    _seed(env, uid, "https://github.com/owner/repo", 1000, [])
+    pid = store.project_id("https://github.com/owner/repo")
+    res = _set_tools(client, env, pid, tools=["../etc"])
+    assert res.status_code == 422 and "Unknown tool selected." in res.text
+    res = _set_tools(client, env, pid)
+    assert res.status_code == 422 and "Select at least one tool." in res.text
+    res = client.post(f"/projects/{pid}/tools", data={"tools": "bandit:python"}, headers=ORIGIN)
+    assert res.status_code == 422  # no CSRF token
+    other = type(client)(client.app, follow_redirects=False)
+    _login(other, "dev-b")
+    other_csrf = next(
+        env.hget(k, "csrf") for k in env.keys("session:*") if env.hget(k, "uid") != uid
+    )
+    res = other.post(
+        f"/projects/{pid}/tools",
+        data={"csrf_token": other_csrf, "tools": "bandit:python"},
+        headers=ORIGIN,
+    )
+    assert res.status_code == 404
+
+
+def test_the_scan_form_can_save_its_tools_as_the_default(client, env):
+    _login(client)
+    _seed(env, _uid(env), "https://github.com/owner/repo", 1000, [])
+    pid = store.project_id("https://github.com/owner/repo")
+    res = _project_scan(client, env, pid, tools=["bandit:python"], save_default="1")
+    assert res.status_code == 303
+    from app import project_tools
+
+    assert project_tools.get(pid) == ["bandit:python"]
+
+
+def test_findings_can_show_only_what_changed_since_the_previous_scan(client, env):
+    _login(client)
+    uid = _uid(env)
+    repo = "https://github.com/owner/repo"
+    oldest = _seed(env, uid, repo, 1000, [_finding("steady-rule"), _finding("gone-rule")])
+    newer = _seed(env, uid, repo, 2000, [_finding("steady-rule"), _finding("fresh-rule")])
+    page = client.get(f"/analyses/{newer}").text
+    assert "New since the previous scan (1)" in page and "Resolved (1)" in page
+    page = client.get(f"/analyses/{newer}", params={"changes": "new"}).text
+    assert "fresh-rule" in page and "gone-rule" not in page and "steady-rule" not in page
+    page = client.get(f"/analyses/{newer}", params={"changes": "resolved"}).text
+    assert "gone-rule" in page and "fresh-rule" not in page
+    md = client.get(f"/analyses/{newer}/export.md", params={"changes": "new"}).text
+    assert "fresh-rule" in md and "steady-rule" not in md and "new since the previous scan" in md
+    # The oldest scan has nothing to compare with: the parameter is ignored.
+    page = client.get(f"/analyses/{oldest}", params={"changes": "new"}).text
+    assert "steady-rule" in page and "gone-rule" in page and "Resolved (" not in page

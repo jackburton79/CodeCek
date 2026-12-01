@@ -209,7 +209,7 @@ def started(scan: dict[str, Any]) -> int:
 
 def _key(finding: dict[str, Any]) -> tuple[str, str, str]:
     # Line numbers are left out on purpose: they move whenever code above is edited.
-    return (finding["rule"], finding["file"], finding["message"])
+    return (finding.get("rule", ""), finding.get("file", ""), finding.get("message", ""))
 
 
 def _pick(findings: list[dict[str, Any]], budget: Counter) -> list[dict[str, Any]]:
@@ -221,7 +221,13 @@ def _pick(findings: list[dict[str, Any]], budget: Counter) -> list[dict[str, Any
         if budget[k] - taken[k] > 0:
             taken[k] += 1
             out.append(f)
-    out.sort(key=lambda f: (SEVERITY_ORDER.get(f.get("severity", ""), 9), f["file"], f["line"]))
+    out.sort(
+        key=lambda f: (
+            SEVERITY_ORDER.get(f.get("severity", ""), 9),
+            f.get("file", ""),
+            f.get("line") or 0,
+        )
+    )
     return out
 
 

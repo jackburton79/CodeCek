@@ -12,7 +12,7 @@
     <section class="card pad stack" aria-labelledby="tools-title">
       <div class="section-head">
         <h3 id="tools-title">Tools</h3>
-        <span class="muted small">{{ "Pre-selected: the tools of the last scan." if hdr.scans else "Pre-selected: the default tools." }}</span>
+        <span class="muted small">Pre-selected: {{ {"project": "the project's default tools", "last": "the tools of the last scan"}.get(tools_from, "the default tools") }}.</span>
       </div>
       {% for g in tool_groups(selected) %}
       <fieldset class="toolset">
@@ -26,6 +26,7 @@
       </fieldset>
       {% endfor %}
       <p class="muted small">A tool is skipped, with a note in the result, when the repository has no files it can analyze.</p>
+      {% if is_owner %}<label class="check small"><input type="checkbox" name="save_default" value="1"{% if save_default %} checked{% endif %}> Save as the project's default tools (also used by Rescan and by scans from CI)</label>{% endif %}
     </section>
     <section class="card pad stack" aria-labelledby="excl-title">
       <h3 id="excl-title">Excluded paths</h3>

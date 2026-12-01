@@ -12,6 +12,7 @@ from typing import Any
 from app.store import SEVERITY_ORDER
 
 GROUP_BY = ("file", "rule")
+CHANGES = ("new", "resolved")  # against the project's previous completed scan
 MAX_TEXT = 200  # longer filter text cannot match a real path or rule id
 MAX_GROUP_ROWS = 100  # rows shown inside one group; the rest is behind "all issues in ..."
 MAX_RULE_OPTIONS = 300  # options in the rule drop-down
@@ -30,6 +31,7 @@ class Filters:
     rule: str | None = None
     group: str | None = None  # "file", "rule" or none
     ignored: bool = False  # also list the issues the owner chose to ignore
+    changes: str | None = None  # only what is "new" or "resolved" since the previous scan
 
     @classmethod
     def parse(
@@ -42,6 +44,7 @@ class Filters:
         rule: str | None,
         group: str | None,
         ignored: str | None = None,
+        changes: str | None = None,
         known_tools: set[str],
     ) -> "Filters":
         """Anything that is not a known value is dropped, not reported as an error."""
@@ -53,6 +56,7 @@ class Filters:
             rule=_text(rule) or None,
             group=group if group in GROUP_BY else None,
             ignored=ignored == "1",
+            changes=changes if changes in CHANGES else None,
         )
 
     def query(self) -> dict[str, str]:
@@ -65,16 +69,17 @@ class Filters:
             "rule": self.rule,
             "group": self.group,
             "ignored": "1" if self.ignored else None,
+            "changes": self.changes,
         }
         return {k: v for k, v in values.items() if v}
 
-    def replace(self, **changes: str | None) -> "Filters":
-        return replace(self, **changes)
+    def replace(self, **updates: str | None) -> "Filters":
+        return replace(self, **updates)
 
     @property
     def narrowed(self) -> bool:
         """Some filter other than the grouping is active."""
-        return any((self.severity, self.file, self.path, self.tool, self.rule))
+        return any((self.severity, self.file, self.path, self.tool, self.rule, self.changes))
 
 
 def apply(findings: list[dict[str, Any]], flt: Filters) -> list[dict[str, Any]]:

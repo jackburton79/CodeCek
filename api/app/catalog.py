@@ -32,6 +32,10 @@ def all_ids() -> list[str]:
     return list(_items())
 
 
+def known_ids() -> set[str]:
+    return set(_items())
+
+
 def default_ids() -> list[str]:
     return [i for i, e in _items().items() if e["pack"].get("default")]
 

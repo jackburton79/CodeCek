@@ -35,6 +35,8 @@ def file_name(repo_url: str, commit: str, created: int) -> str:
 
 def _filters(flt: Filters) -> str:
     parts = []
+    if flt.changes:
+        parts.append(f"{flt.changes} since the previous scan")
     if flt.severity:
         parts.append(f"severity {flt.severity}")
     if flt.tool:

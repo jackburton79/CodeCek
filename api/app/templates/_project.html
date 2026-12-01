@@ -20,7 +20,7 @@
       <p class="muted">A scan is in progress: <a href="/analyses/{{ hdr.running_id }}">follow it</a>.</p>
       {% elif hdr.can_scan %}
       {% if hdr.scans %}
-      <form method="post" action="/projects/{{ hdr.pid }}/rescan" title="Same tools as the last scan">
+      <form method="post" action="/projects/{{ hdr.pid }}/rescan" title="{{ "With the project's default tools" if hdr.tools_from == "project" else "With the tools of the last scan" }}">
         <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
         <button class="secondary" type="submit">{{ icon("rescan", 16) }} Rescan</button>
       </form>
