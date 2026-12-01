@@ -14,7 +14,10 @@ write-only Redis permissions. Not reused, so always scanned:
   without changing the version), and earlier scans with warnings (partial results).
 
 A job is moved into analysis:api:dispatching while it is decided and removed afterwards; at
-startup whatever is left there (the API stopped mid-decision) goes back to analysis:fetched.
+startup, and again after any failure of the dispatcher (Redis refusing the hand-over, say),
+whatever is left there goes back to analysis:fetched, so no job stays stuck. A job whose scan is
+no longer waiting for dispatch (status other than "fetched": it was already decided before a
+restart, or has expired) is dropped, not scanned a second time.
 If deciding fails the job is scanned: a missed reuse only costs time.
 """
 
@@ -127,7 +130,8 @@ def _reuse(r: redis.Redis, job_id: str, earlier_id: str, earlier: dict[str, Any]
 
 
 def route(r: redis.Redis, payload: str) -> str:
-    """Decide one fetched job. Returns "scan", "reused" or "dropped" (malformed)."""
+    """Decide one fetched job. Returns "scan", "reused", "skipped" (no longer waiting for
+    dispatch) or "dropped" (malformed). Raises if the job could not be handed over."""
     try:
         job_id = str(uuid.UUID(json.loads(payload)["id"]))
     except (ValueError, TypeError, KeyError):
@@ -135,7 +139,13 @@ def route(r: redis.Redis, payload: str) -> str:
         return "dropped"
     try:
         live = r.hgetall(history.job_key(job_id))
-        earlier = find_earlier(job_id, live) if live else None
+        if live.get("status") != "fetched":
+            # Decided before a restart (reused, finished) or gone: a second decision would scan
+            # code whose checkout is already deleted and overwrite the finished result.
+            log.info("scan %s: not waiting for dispatch, skipped", job_id)
+            r.rpush(CLEANUP_QUEUE, json.dumps({"id": job_id}))
+            return "skipped"
+        earlier = find_earlier(job_id, live)
         if earlier is not None:
             _reuse(r, job_id, *earlier)
             return "reused"
@@ -160,21 +170,33 @@ def dispatch_one(r: redis.Redis, timeout: float = TAKE_TIMEOUT_SECONDS) -> str |
     return outcome
 
 
+def tick(get_redis: Callable[[], redis.Redis], state: dict[str, bool]) -> bool:
+    """One round of the dispatcher: False if it failed (the caller waits before the next).
+
+    After a failure the next round first puts back what the failed one left in
+    analysis:api:dispatching. There is a single dispatcher, so nothing there is in use.
+    """
+    try:
+        r = get_redis()
+        if not state["recovered"]:
+            recover(r)
+            state["recovered"] = True
+        dispatch_one(r)
+        return True
+    except Exception as exc:  # noqa: BLE001 - Redis down: wait and retry
+        log.warning("dispatcher failed: %s", type(exc).__name__)
+        state["recovered"] = False
+        return False
+
+
 def start_dispatcher(get_redis: Callable[[], redis.Redis]) -> threading.Event:
-    """Run dispatch_one() in a daemon thread until the returned event is set."""
+    """Run tick() in a daemon thread until the returned event is set."""
     stop = threading.Event()
 
     def loop() -> None:
-        recovered = False
+        state = {"recovered": False}
         while not stop.is_set():
-            try:
-                r = get_redis()
-                if not recovered:
-                    recover(r)
-                    recovered = True
-                dispatch_one(r)
-            except Exception as exc:  # noqa: BLE001 - Redis down: wait and retry
-                log.warning("dispatcher failed: %s", type(exc).__name__)
+            if not tick(get_redis, state):
                 stop.wait(5)
 
     threading.Thread(target=loop, name="dispatcher", daemon=True).start()

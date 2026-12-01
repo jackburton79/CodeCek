@@ -172,3 +172,49 @@ def test_malformed_jobs_are_dropped(env):
     env.rpush(dispatch.FETCHED_QUEUE, "not json")
     assert dispatch.dispatch_one(env, timeout=0.1) == "dropped"
     assert env.llen(dispatch.SCAN_QUEUE) == 0 and env.llen(dispatch.DISPATCHING) == 0
+
+
+def test_a_job_that_could_not_be_handed_over_is_not_left_stuck(client, env, monkeypatch):
+    _login(client)
+    job_id = _create(client, env)
+    payload = _fetched(env, job_id)
+    real = dispatch.SCAN_QUEUE
+    monkeypatch.setattr(dispatch, "SCAN_QUEUE", "analysis:scan:broken")
+    original_rpush = env.rpush
+
+    def failing(name, *values):
+        if name == "analysis:scan:broken":
+            raise RuntimeError("redis refused")
+        return original_rpush(name, *values)
+
+    monkeypatch.setattr(env, "rpush", failing)
+    state = {"recovered": True}
+    assert dispatch.tick(lambda: env, state) is False
+    assert env.lrange(dispatch.DISPATCHING, 0, -1) == [payload]  # left there by the failure
+    monkeypatch.setattr(env, "rpush", original_rpush)
+    monkeypatch.setattr(dispatch, "SCAN_QUEUE", real)
+    assert dispatch.tick(lambda: env, state) is True  # puts it back, then decides it
+    assert env.lrange(real, 0, -1) == [payload]
+    assert env.llen(dispatch.DISPATCHING) == 0
+
+
+def test_a_job_already_decided_is_not_scanned_again(client, env):
+    first = _first_scan(client, env)
+    second = _create(client, env)
+    payload = _fetched(env, second)
+    assert dispatch.dispatch_one(env, timeout=0.1) == "reused"
+    env.lpop(dispatch.CLEANUP_QUEUE)
+    # The API stopped before removing it from the list: after the restart it comes back.
+    env.rpush(dispatch.DISPATCHING, payload)
+    dispatch.recover(env)
+    assert dispatch.dispatch_one(env, timeout=0.1) == "skipped"
+    assert env.llen(dispatch.SCAN_QUEUE) == 0
+    assert env.hget(f"analysis:{second}", "status") == "completed"  # not overwritten
+    assert first != second
+
+
+def test_a_job_whose_scan_expired_is_not_scanned(env):
+    payload = json.dumps({"id": "11111111-2222-3333-4444-555555555555"})
+    env.rpush(dispatch.FETCHED_QUEUE, payload)
+    assert dispatch.dispatch_one(env, timeout=0.1) == "skipped"
+    assert env.llen(dispatch.SCAN_QUEUE) == 0
