@@ -19,7 +19,7 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 
-from app import db, dispatch, events, github_app, history, requeue, uploads
+from app import db, dispatch, events, github_app, history, privacy, requeue, uploads
 from app.account_routes import router as account_router
 from app.admin import router as admin_router
 from app.auth_routes import router as auth_router
@@ -27,6 +27,7 @@ from app.ci import UPLOAD_PATH
 from app.ci import router as ci_router
 from app.ignore_routes import router as ignore_router
 from app.limits import BodySizeLimitMiddleware
+from app.privacy_routes import router as privacy_router
 from app.projects import router as projects_router
 from app.redis_client import get_redis
 from app.settings import cookie_secure, validate_auth_settings
@@ -44,6 +45,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     validate_auth_settings()  # refuses to start with a login that is open or half configured
     github_app.validate_settings()  # private repositories: all or nothing
     db.init_db()
+    privacy.warn_if_missing()  # warns only: see app/privacy.py
     # Copies finished scans into the database even when nobody opens their page.
     stoppers = [history.start_sweeper(get_redis), uploads.start_cleaner(get_redis)]
     # Puts back in the queue the jobs of a fetcher or worker that died mid-job.
@@ -67,6 +69,7 @@ app.include_router(projects_router)
 app.include_router(ignore_router)
 app.include_router(admin_router)
 app.include_router(account_router)
+app.include_router(privacy_router)
 app.include_router(ci_router)
 # Oversized bodies are refused before any route or form parsing (SEC-004).
 # The CI upload route is the one exception: it takes an archive (and checks it again itself).

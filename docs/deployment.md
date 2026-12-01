@@ -136,6 +136,19 @@ Six per-user and system quotas can be changed in `.env` on the VM (names, defaul
 - The release workflow builds the arm64 images on a native `ubuntu-24.04-arm` runner (free for public repositories). If the repository ever goes private again, check that arm64 runners are available on your plan, or add `docker/setup-qemu-action` back (emulated arm64 builds are several times slower).
 - The workflow has not run end to end until the first tag is pushed.
 
+## Privacy notice
+
+Every page links to `/privacy`, which anyone can read without signing in. Whoever runs the installation is the controller of the users' data (GDPR art. 13), so set in `.env`:
+
+- `PRIVACY_CONTROLLER_NAME`: your name, or your organisation's;
+- `PRIVACY_CONTACT_EMAIL`: where users write about their data (it is shown publicly, so a dedicated address or alias is better than a personal one);
+- `PRIVACY_HOSTING` (optional): the provider and region, for example `Oracle Cloud Infrastructure, Frankfurt (EU)`. If the region is outside the EU, the generated text is not enough: write your own (below);
+- `PRIVACY_BACKUP_DAYS` (optional, default 14): the same number as `CODECHECK_BACKUP_KEEP` of the backup service.
+
+The rest of the notice (what is kept and for how long, which services are involved, whether private repositories are enabled) comes from the code and the settings, so it changes when they do. Until the first two are set the page says the notice is not configured, and the API logs a warning at start-up and shows it on the **Admin** page; it starts anyway.
+
+To use your own text instead (another language, other providers, a data protection officer), write an HTML fragment, mount it read-only into the `api` container with a compose override, and point `PRIVACY_NOTICE_FILE` at it, e.g. `/config/privacy.html`. It is shown as it is, inside the page layout.
+
 ## Logs
 
 Every container writes to Docker's `json-file` driver with rotation: at most 3 files of 10 MB per service (`logging:` in `docker-compose.yml` and in `deploy/docker-compose.prod.yml` for Caddy), so old lines disappear on their own. Read them with `docker compose logs <service>`.
