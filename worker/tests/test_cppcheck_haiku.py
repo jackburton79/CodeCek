@@ -42,6 +42,9 @@ def test_the_haiku_library_declares_what_its_sample_relies_on():
     assert "dprintf" not in functions
     allocs = {a.text for r in root.iter("resource") for a in r.iter("alloc")}
     assert {"create_sem", "create_area", "create_port"} <= allocs
+    # a plain 0, so that cppcheck's leak check reads "x < B_OK" as "the allocation failed"
+    defines = {d.get("name"): d.get("value") for d in root.iter("define")}
+    assert defines["B_OK"] == "0" and defines["B_NO_ERROR"] == "0"
     sizes = {p.get("name"): p.get("size") for p in root.iter("podtype")}
     assert sizes["int32"] == "4" and sizes["status_t"] == "4" and sizes["bigtime_t"] == "8"
 
