@@ -133,7 +133,7 @@ Six per-user and system quotas can be changed in `.env` on the VM (names, defaul
 ## Residual risk
 
 - A key that can run `docker compose` is effectively root on the VM. The forced command, the root-owned script, the exact-content bundle check, the fixed registry (`IMAGE_PREFIX` lives on the VM) and the required approval limit what a compromised pipeline can do, but cannot remove the risk. Keep the VM dedicated to this application.
-- QEMU-emulated arm64 builds are slow (several minutes per image); if that becomes a problem, use a native `ubuntu-24.04-arm` runner.
+- The release workflow builds the arm64 images on a native `ubuntu-24.04-arm` runner (free for public repositories). If the repository ever goes private again, check that arm64 runners are available on your plan, or add `docker/setup-qemu-action` back (emulated arm64 builds are several times slower).
 - The workflow has not run end to end until the first tag is pushed.
 
 ## Logs
