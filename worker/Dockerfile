@@ -32,8 +32,8 @@ RUN go get golang.org/x/crypto@v0.55.0 golang.org/x/text@v0.41.0 github.com/klau
 FROM python:3.13-slim-bookworm
 ENV WORKER_ISOLATED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
 # cppcheck comes from the Debian release of the base image, so its version (and with it what our
-# library files in cppcheck/ may use, and the ids of its checks) only changes with the base image.
-# CI loads worker/cppcheck/haiku.cfg with this cppcheck on a sample, so a change that breaks it
+# library files in cppcheck-rules/ may use, and the ids of its checks) only changes with the base image.
+# CI loads worker/cppcheck-rules/haiku.cfg with this cppcheck on a sample, so a change that breaks it
 # fails the build.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
@@ -47,7 +47,7 @@ RUN /usr/local/bin/python -m pip uninstall -y pip setuptools wheel
 WORKDIR /srv
 COPY worker_app ./worker_app
 COPY rules ./rules
-COPY cppcheck ./cppcheck
+COPY cppcheck-rules ./cppcheck-rules
 COPY gitleaks.toml /srv/gitleaks.toml
 COPY bandit.yaml /srv/bandit.yaml
 USER 10002:10002

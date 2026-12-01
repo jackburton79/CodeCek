@@ -1,4 +1,4 @@
-// Intentionally buggy sample used by CI to prove worker/cppcheck/haiku.cfg loads and applies.
+// Intentionally buggy sample used by CI to prove worker/cppcheck-rules/haiku.cfg loads and applies.
 // Self-contained: declares the few Haiku types and functions it uses instead of including the
 // Haiku headers, which are not available on the CI machine.
 typedef int status_t;

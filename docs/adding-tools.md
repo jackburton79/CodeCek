@@ -22,7 +22,7 @@ Steps for a new tool (for instance gitleaks):
    `rule_prefix`; `worker/tests/test_catalog.py` checks the prefixes match the files.
 
 6. cppcheck library packs: a pack with a `"library"` key (for instance `cppcheck:haiku`) does not
-   add a second run; it adds `--library=posix` and `--library=<file>` from `worker/cppcheck/` to
+   add a second run; it adds `--library=posix` and `--library=<file>` from `worker/cppcheck-rules/` to
    the one cppcheck run, and its findings are attributed to the first cppcheck pack chosen. Add a
    sample to `worker/rule-samples/` and extend the CI step that checks the library loads, because
    cppcheck refuses a library file with elements its version does not know.

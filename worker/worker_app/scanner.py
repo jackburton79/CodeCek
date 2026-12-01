@@ -334,8 +334,8 @@ def run_bandit(root: Path, scratch: Path) -> list[dict]:
 
 CPPCHECK_TIMEOUT_SECONDS = 900
 CPPCHECK_BIN = "/usr/bin/cppcheck"
-# Our own cppcheck library files (worker/cppcheck/), added by packs that name one in the catalog.
-CPPCHECK_LIBRARY_DIR = Path(os.environ.get("CPPCHECK_LIBRARY_DIR", "/srv/cppcheck"))
+# Our own cppcheck library files (worker/cppcheck-rules/), loaded by the packs that name one.
+CPPCHECK_LIBRARY_DIR = Path(os.environ.get("CPPCHECK_LIBRARY_DIR", "/srv/cppcheck-rules"))
 _C_FAMILY = {"C", "C++", "C/C++"}
 # cppcheck severity -> (our severity, category). "information" entries are skipped.
 _CPPCHECK_SEVERITY = {

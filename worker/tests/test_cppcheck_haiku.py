@@ -7,7 +7,7 @@ import pytest
 
 from worker_app import catalog, scanner
 
-LIBRARY_DIR = Path(__file__).resolve().parents[1] / "cppcheck"
+LIBRARY_DIR = Path(__file__).resolve().parents[1] / "cppcheck-rules"
 _LINE = (
     "{}/a.cpp|3|warning|ignoredReturnValue|252|"
     "Return value of function user_memcpy() is not used.\n"
