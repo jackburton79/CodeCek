@@ -11,6 +11,7 @@
 <section class="card stack" aria-labelledby="add-project">
   <h2 id="add-project">Add a project without scanning</h2>
   <p class="muted small">For repositories that a CI pipeline sends to CodeCek (for example private repositories on Codeberg): the project is created empty, and on its page you can create the upload token for the pipeline. If you already have a project for the repository, you are taken to it.</p>
+  {% if notice %}<p class="alert ok" role="status">{{ notice }}</p>{% endif %}
   {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
   <form class="inline" method="post" action="/projects">
     <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">

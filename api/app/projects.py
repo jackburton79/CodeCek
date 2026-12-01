@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app import (
     access,
     catalog,
+    erasure,
     events,
     exclusions,
     github_app,
@@ -62,6 +63,7 @@ def _project_list(
     sess: dict[str, str],
     *,
     error: str | None = None,
+    notice: str | None = None,
     status_code: int = 200,
     retry_after: int | None = None,
 ) -> Response:
@@ -72,6 +74,7 @@ def _project_list(
             "sess": sess,
             "projects": store.list_projects(r, sess["uid"], access.visible(r, sess)),
             "error": error,
+            "notice": PROJECT_NOTICES.get(notice or ""),
         },
         status_code=status_code,
     )
@@ -80,13 +83,18 @@ def _project_list(
     return response
 
 
+# What the project list may say after a redirect. The address carries only the key.
+PROJECT_NOTICES = {"deleted": "Project deleted, with all its scans."}
+
+
 @router.get("/projects")
 def project_list(
     request: Request,
+    notice: str | None = None,
     sess: dict[str, str] = Depends(current_session),
     r: redis.Redis = Depends(get_redis),
 ) -> Response:
-    return _project_list(request, r, sess)
+    return _project_list(request, r, sess, notice=notice)
 
 
 @router.post("/projects")
@@ -409,6 +417,67 @@ def leave_project(
         return _project_page(request, r, sess, pid, error=str(exc), status_code=422)
     events.record("info", "project.members", f"{project.repo_url}: left", actor=sess["login"])
     return RedirectResponse("/projects", status_code=303)
+
+
+@router.post("/projects/{pid}/delete")
+def delete_project(
+    request: Request,
+    pid: str,
+    csrf_token: str = Form(max_length=200),
+    confirm: str = Form("", max_length=10),
+    sess: dict[str, str] = Depends(current_session),
+    r: redis.Redis = Depends(get_redis),
+) -> Response:
+    """Owners only. Like leaving, no GitHub check: an owner who can no longer read a private
+    repository can still delete what CodeCek keeps about it (GDPR review point G-04)."""
+    _check_csrf(sess, csrf_token)
+    if not PID.fullmatch(pid):
+        raise HTTPException(status_code=404, detail="not found")
+    project = membership.get(sess["uid"], pid)
+    if project is None:
+        raise HTTPException(status_code=404, detail="not found")
+    if project.role != "owner":
+        raise HTTPException(status_code=403, detail="your role does not allow this")
+    if confirm != CONFIRMED:
+        scans = len(store.project_analyses(r, pid))
+        members = len(membership.members(pid))
+        tokens = len(uploads.of_project(pid))
+        return confirmation(
+            request,
+            sess,
+            action=f"/projects/{pid}/delete",
+            fields={},
+            title="Delete this project?",
+            message=(
+                "The project is deleted for good with all its scans and findings, ignored"
+                " findings, excluded paths and upload tokens. Its members lose access at once."
+                " This cannot be undone."
+            ),
+            details=[
+                project.repo_url.replace("https://", ""),
+                f"{scans} scan{'s' if scans != 1 else ''}",
+                f"{members} member{'s' if members != 1 else ''}",
+                f"{tokens} upload token{'s' if tokens != 1 else ''}",
+            ],
+            button="Delete the project",
+            back=f"/projects/{pid}",
+        )
+    try:
+        deleted = erasure.delete_project(r, pid)
+    except erasure.ProjectBusyError:
+        return _project_page(
+            request,
+            r,
+            sess,
+            pid,
+            error="A scan of this project is still running: wait for it to finish, then delete.",
+            status_code=409,
+        )
+    events.record(
+        "info", "project.deleted", f"{project.repo_url}: deleted with {deleted} scans",
+        actor=sess["login"],
+    )  # fmt: skip
+    return RedirectResponse("/projects?notice=deleted", status_code=303)
 
 
 TOKEN_ID = re.compile(r"[0-9a-f]{12}")

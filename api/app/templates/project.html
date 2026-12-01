@@ -263,4 +263,14 @@ jobs:
   </details>
 </section>
 {% endif %}
+{% if is_owner %}
+<section class="stack" id="delete">
+  <h2>Delete this project</h2>
+  <p class="muted small">Deletes the project for good, with all its scans, findings, ignored findings, excluded paths, upload tokens and members.</p>
+  <form method="post" action="/projects/{{ project.pid }}/delete">
+    <input type="hidden" name="csrf_token" value="{{ sess.csrf }}">
+    <button class="danger-button" type="submit">Delete this project…</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}
