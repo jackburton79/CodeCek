@@ -183,6 +183,7 @@ def ignore_save(
             status=status,
             reason=reason,
             by=sess["login"],
+            by_uid=sess["uid"],
             since=int(_float(data.get("created"))),
             expires=until,
         )

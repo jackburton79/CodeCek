@@ -214,13 +214,28 @@ def delete_account(r: redis.Redis, who: str) -> Plan:
             "UPDATE upload_tokens SET revoked = 1, created_by = ? WHERE created_by = ?",
             (DELETED_LABEL, uid),
         )
+        # What the account wrote is found by its id. Entries from before the id was stored
+        # (uid NULL) are found by login, as before: a login can be given to someone else, so an
+        # entry that has an id is never matched by login.
+        conn.execute(
+            "UPDATE suppressions SET created_by = ?, created_by_uid = NULL"
+            " WHERE created_by_uid = ?",
+            (DELETED_LABEL, uid),
+        )
+        conn.execute(
+            "UPDATE project_exclusions SET updated_by = ?, updated_by_uid = NULL"
+            " WHERE updated_by_uid = ?",
+            (DELETED_LABEL, uid),
+        )
         if login:
             conn.execute(
-                "UPDATE suppressions SET created_by = ? WHERE created_by = ? COLLATE NOCASE",
+                "UPDATE suppressions SET created_by = ? WHERE created_by_uid IS NULL"
+                " AND created_by = ? COLLATE NOCASE",
                 (DELETED_LABEL, login),
             )
             conn.execute(
-                "UPDATE project_exclusions SET updated_by = ? WHERE updated_by = ? COLLATE NOCASE",
+                "UPDATE project_exclusions SET updated_by = ? WHERE updated_by_uid IS NULL"
+                " AND updated_by = ? COLLATE NOCASE",
                 (DELETED_LABEL, login),
             )
         _scrub_events(conn, [login, uid], github_id)

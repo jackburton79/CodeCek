@@ -82,6 +82,33 @@ def test_deleting_removes_the_account_and_its_traces(world, env):
     assert _rows("SELECT updated_by FROM project_exclusions")[0][0] == erasure.DELETED_LABEL
 
 
+def test_entries_are_found_by_id_and_a_reused_login_is_left_alone(world, env):
+    shared = world["shared"]
+    with closing(db.connect()) as conn:
+        conn.executemany(
+            "INSERT INTO suppressions (id, project, scope, rule, status, reason, created_by,"
+            " created_by_uid, created, since)"
+            " VALUES (?, ?, 'rule', 'r', 'false_positive', 'x', ?, ?, 1, 1)",
+            [
+                ("s2", shared, "alice-old", "gh2"),  # hers, written before she changed her login
+                ("s3", shared, "alice", "gh9"),  # someone else who now has the login "alice"
+            ],
+        )
+        conn.commit()
+    erasure.delete_account(env, "alice")
+    got = {r[0]: r[1] for r in _rows("SELECT id, created_by FROM suppressions")}
+    assert got["s1"] == erasure.DELETED_LABEL  # older entry without an id: found by login
+    assert got["s2"] == erasure.DELETED_LABEL  # found by id although the login differs
+    assert got["s3"] == "alice"  # has an id of its own: not touched because of the login
+
+
+def test_an_exclusion_written_with_an_id_is_found_by_id(world, env):
+    exclusions.set_project(world["shared"], ["x/**"], "alice-old", "gh2")
+    erasure.delete_account(env, "alice")
+    row = _rows("SELECT updated_by, updated_by_uid FROM project_exclusions")[0]
+    assert (row[0], row[1]) == (erasure.DELETED_LABEL, None)
+
+
 def test_the_event_log_no_longer_names_the_person(world, env):
     erasure.delete_account(env, "alice")
     log = [(r["actor"], r["message"]) for r in _rows("SELECT actor, message FROM events")]
