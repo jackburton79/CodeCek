@@ -1,6 +1,6 @@
 # TODO: pin the base image by digest.
 # No third-party packages: the proxy uses only the standard library.
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-bookworm
 # Debian security fixes published after the base image was built (it is not rebuilt daily).
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
