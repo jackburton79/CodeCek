@@ -1,5 +1,5 @@
 # TODO: pin the base image by digest.
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.14-slim-bookworm AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
@@ -8,7 +8,7 @@ RUN /venv/bin/bandit --version
 
 # Opengrep (LGPL-2.1 fork of Semgrep CE): the static binary of the release, pinned by SHA-256.
 # To upgrade, change the version and both hashes, after checking the release signatures (cosign).
-FROM --platform=$BUILDPLATFORM python:3.13-slim-bookworm AS opengrep
+FROM --platform=$BUILDPLATFORM python:3.14-slim-bookworm AS opengrep
 ARG TARGETARCH
 ARG OPENGREP_VERSION=2.1.0
 ARG OPENGREP_SHA256_AMD64=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
@@ -38,7 +38,7 @@ RUN go get golang.org/x/crypto@v0.55.0 golang.org/x/text@v0.41.0 github.com/klau
  && go mod tidy \
  && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -trimpath -ldflags "-s -w" -o /out/gitleaks .
 
-FROM python:3.13-slim-bookworm
+FROM python:3.14-slim-bookworm
 ENV WORKER_ISOLATED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
 # cppcheck comes from the Debian release of the base image, so its version (and with it what our
 # library files in cppcheck-rules/ may use, and the ids of its checks) only changes with the base image.
