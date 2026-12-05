@@ -33,6 +33,10 @@ LANGUAGES = {
     ".ts": "TypeScript", ".tsx": "TypeScript",
     ".c": "C", ".h": "C/C++",
     ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hh": "C++", ".hpp": "C++", ".hxx": "C++",
+    # Covered only by the Trail of Bits packs (worker/rules/trailofbits-*.yml).
+    ".go": "Go", ".rb": "Ruby", ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin",
+    ".swift": "Swift", ".tf": "HCL", ".hcl": "HCL", ".nomad": "HCL",
+    ".yml": "YAML", ".yaml": "YAML",
 }  # fmt: skip
 MAX_WALK_FILES = 100_000
 
@@ -51,10 +55,23 @@ class PartialResult(ScanError):
         self.findings = findings
 
 
+# Namespaces of the rule ids in worker/rules/: CodeCek's own and the vendored Trail of Bits rules.
+RULE_NAMESPACES = ("codecheck.", "trailofbits.")
+_CWE = re.compile(r"CWE-[0-9]{1,5}")
+
+
 def _short_rule_id(check_id: str) -> str:
-    # Opengrep prefixes ids with the rules directory path ("rules.codecheck.x"): drop it.
-    idx = check_id.find("codecheck.")
-    return (check_id[idx:] if idx > 0 else check_id)[:200]
+    # Opengrep prefixes ids with the rules directory path ("srv.rules.codecheck.x"): drop it.
+    starts = [i for i in (check_id.find("." + ns) for ns in RULE_NAMESPACES) if i >= 0]
+    return (check_id[min(starts) + 1 :] if starts else check_id)[:200]
+
+
+def _cwe(value: object) -> str | None:
+    """The "CWE-n" part of a rule's cwe metadata ("CWE-22: Improper ..." or a list of them)."""
+    if isinstance(value, list):
+        value = value[0] if value else None
+    match = _CWE.match(value.strip()) if isinstance(value, str) else None
+    return match.group(0) if match else None
 
 
 def _clean_path(raw: str, root: Path) -> str:
@@ -74,7 +91,6 @@ def parse_findings(semgrep_json: dict, root: Path) -> list[dict]:
     for res in semgrep_json.get("results", []):
         extra = res.get("extra", {})
         meta = extra.get("metadata") or {}
-        cwe = meta.get("cwe")
         rule = _short_rule_id(str(res.get("check_id", "")))
         findings.append(
             {
@@ -82,7 +98,7 @@ def parse_findings(semgrep_json: dict, root: Path) -> list[dict]:
                 "tool": catalog.semgrep_pack_for_rule(rule) or "semgrep",
                 "severity": _SEVERITY_MAP.get(str(extra.get("severity", "")).upper(), "low"),
                 "category": str(meta.get("category", "other"))[:50],
-                "cwe": cwe if isinstance(cwe, str) else None,
+                "cwe": _cwe(meta.get("cwe")),
                 "file": _clean_path(str(res.get("path", "")), root),
                 "line": int(res.get("start", {}).get("line", 0)),
                 "end_line": int(res.get("end", {}).get("line", 0)),

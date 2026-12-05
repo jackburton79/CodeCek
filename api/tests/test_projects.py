@@ -273,7 +273,9 @@ def test_a_form_without_the_tools_field_gets_the_defaults(client, env):
     assert _scan_form(client, env).status_code == 303
     assert set(_queued_job(env)["tools"]) == {
         "semgrep:python", "semgrep:javascript", "semgrep:cpp", "semgrep:secrets",
-        "gitleaks:secrets", "cppcheck:c-cpp",
+        "semgrep:tob-python", "semgrep:tob-js", "semgrep:tob-go", "semgrep:tob-ruby",
+        "semgrep:tob-jvm", "semgrep:tob-swift", "semgrep:tob-config", "semgrep:tob-iac",
+        "semgrep:tob-generic", "gitleaks:secrets", "cppcheck:c-cpp",
     }  # fmt: skip
 
 
