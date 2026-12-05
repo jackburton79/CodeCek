@@ -221,7 +221,7 @@ jobs:
           openssl genrsa -traditional 2048 > "$samples/id_rsa" 2>/dev/null
           docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
             codecek-worker:ci /usr/local/bin/opengrep scan --config /srv/rules --json --quiet \
-            --metrics=off --disable-version-check /samples > "$RUNNER_TEMP/out.json"
+            --disable-version-check /samples > "$RUNNER_TEMP/out.json"
           jq -e '.errors | length == 0' "$RUNNER_TEMP/out.json"
           for id in $(grep -h '^  - id:' worker/rules/*.yml | awk '{print $3}'); do
             grep -q "$id" "$RUNNER_TEMP/out.json" || { echo "rule never fired: $id"; exit 1; }

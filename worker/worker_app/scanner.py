@@ -1,7 +1,7 @@
 """Runs Opengrep on a fetched source tree and normalizes the findings.
 
 The catalog ids and internal names still say "semgrep": they are stored with past scans.
-Opengrep runs fully offline (local rules only, metrics and version check off).
+Opengrep runs fully offline (local rules only, version check off).
 The source tree is untrusted: it is mounted read-only and never executed.
 """
 
@@ -117,7 +117,6 @@ def run_semgrep(root: Path, scratch: Path, packs: list[str] | None = None) -> li
         *_semgrep_configs(packs),
         "--json",
         "--quiet",
-        "--metrics=off",
         "--disable-version-check",
         "--timeout",
         "30",
@@ -131,7 +130,6 @@ def run_semgrep(root: Path, scratch: Path, packs: list[str] | None = None) -> li
         "PATH": os.environ.get("PATH", ""),
         "HOME": str(scratch),
         "TMPDIR": str(scratch),
-        "SEMGREP_SEND_METRICS": "off",
         "SEMGREP_ENABLE_VERSION_CHECK": "0",
     }
     try:
