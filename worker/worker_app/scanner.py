@@ -1,6 +1,7 @@
-"""Runs Semgrep on a fetched source tree and normalizes the findings.
+"""Runs Opengrep on a fetched source tree and normalizes the findings.
 
-Semgrep runs fully offline (local rules only, metrics and version check off).
+The catalog ids and internal names still say "semgrep": they are stored with past scans.
+Opengrep runs fully offline (local rules only, metrics and version check off).
 The source tree is untrusted: it is mounted read-only and never executed.
 """
 
@@ -8,7 +9,6 @@ import json
 import os
 import re
 import subprocess  # nosec B404 - only for TimeoutExpired; processes start in scratch.py
-import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,7 +18,7 @@ from worker_app import catalog
 from worker_app.scratch import job_scratch, run_in_own_group
 
 RULES_DIR = Path(os.environ.get("RULES_DIR", "/srv/rules"))
-SEMGREP_BIN = str(Path(sys.executable).parent / "semgrep")
+SEMGREP_BIN = "/usr/local/bin/opengrep"
 SCAN_TIMEOUT_SECONDS = 600
 MAX_FINDINGS = 1000
 MAX_MESSAGE_CHARS = 500
@@ -52,7 +52,7 @@ class PartialResult(ScanError):
 
 
 def _short_rule_id(check_id: str) -> str:
-    # Semgrep prefixes ids with the rules directory path ("rules.codecheck.x"): drop it.
+    # Opengrep prefixes ids with the rules directory path ("rules.codecheck.x"): drop it.
     idx = check_id.find("codecheck.")
     return (check_id[idx:] if idx > 0 else check_id)[:200]
 
@@ -66,7 +66,7 @@ def _clean_path(raw: str, root: Path) -> str:
 
 
 def parse_findings(semgrep_json: dict, root: Path) -> list[dict]:
-    """Convert Semgrep JSON output into a small, stable finding schema.
+    """Convert Opengrep JSON output into a small, stable finding schema.
 
     The matched source lines are deliberately dropped: they may contain secrets.
     """
@@ -139,11 +139,11 @@ def run_semgrep(root: Path, scratch: Path, packs: list[str] | None = None) -> li
     except subprocess.TimeoutExpired as exc:
         raise ScanError("scan timed out") from exc
     if returncode != 0:
-        raise ScanError(f"semgrep exited with code {returncode}")
+        raise ScanError(f"opengrep exited with code {returncode}")
     try:
         return parse_findings(json.loads(stdout), root)
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
-        raise ScanError("unparseable semgrep output") from exc
+        raise ScanError("unparseable opengrep output") from exc
 
 
 def coverage(root: Path) -> dict[str, str]:
@@ -249,7 +249,7 @@ def run_gitleaks(root: Path, scratch: Path) -> list[dict]:
 
 
 def _drop_duplicate_secrets(findings: list[dict]) -> list[dict]:
-    """Where gitleaks and the Semgrep private-key rule report the same line, keep gitleaks."""
+    """Where gitleaks and the Opengrep private-key rule report the same line, keep gitleaks."""
     seen = {(f["file"], f["line"]) for f in findings if f.get("tool") == "gitleaks:secrets"}
     return [
         f

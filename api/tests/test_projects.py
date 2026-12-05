@@ -149,9 +149,9 @@ def test_analysis_page_shows_progress_only_while_active(client, env):
     env.hset(f"analysis:{job}", mapping={"stage": "semgrep", "heartbeat": str(now),
                                          "stage_started": str(now)})  # fmt: skip
     page = client.get(f"/analyses/{job}").text
-    assert "Running Semgrep" in page and 'role="status"' in page
+    assert "Running Opengrep" in page and 'role="status"' in page
     env.hset(f"analysis:{job}", "status", "completed")
-    assert "Running Semgrep" not in client.get(f"/analyses/{job}").text
+    assert "Running Opengrep" not in client.get(f"/analyses/{job}").text
 
 
 def _csrf_of(env, uid):
@@ -357,7 +357,7 @@ def test_the_result_page_lists_the_tools_that_ran_and_the_ones_that_did_not(clie
         },
     )
     page = client.get(f"/analyses/{job}").text
-    assert "Semgrep · Python" in page and "cppcheck · C / C++ (no matching files)" in page
+    assert "Opengrep · Python" in page and "cppcheck · C / C++ (no matching files)" in page
 
 
 def test_the_list_shows_the_name_and_the_full_address_is_on_the_project_page(client, env):

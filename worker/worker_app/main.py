@@ -1,4 +1,4 @@
-"""CodeCek worker: scans fetched source trees (Semgrep, cppcheck).
+"""CodeCek worker: scans fetched source trees (Opengrep, cppcheck).
 
 Runs with NO internet access, a read-only root filesystem and no capabilities.
 The source tree is mounted read-only. The worker never fetches code itself.
@@ -37,7 +37,7 @@ _consumer: Consumer | None = None
 
 
 def lower_priority() -> int | None:
-    """Run (and so let Semgrep and cppcheck run) at a lower CPU priority than the host's services.
+    """Run (and so let Opengrep and cppcheck run) at a lower CPU priority than the host's services.
 
     Children inherit the niceness. Lowering priority needs no capability. Returns the new
     niceness, or None when it could not be changed. WORKER_NICE=0 disables it.
