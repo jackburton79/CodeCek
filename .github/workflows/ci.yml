@@ -223,9 +223,28 @@ jobs:
             codecek-worker:ci /usr/local/bin/opengrep scan --config /srv/rules --json --quiet \
             --disable-version-check /samples > "$RUNNER_TEMP/out.json"
           jq -e '.errors | length == 0' "$RUNNER_TEMP/out.json"
-          for id in $(grep -h '^  - id:' worker/rules/*.yml | awk '{print $3}'); do
+          # CodeCek's own rules (the vendored Trail of Bits rules are tested in the next step).
+          for id in $(grep -h '^  - id: codecheck\.' worker/rules/*.yml | awk '{print $3}'); do
             grep -q "$id" "$RUNNER_TEMP/out.json" || { echo "rule never fired: $id"; exit 1; }
           done
+      - name: Check the vendored Trail of Bits rules
+        if: matrix.service == 'worker'
+        run: |
+          set -eu
+          commit=$(sed -n 's/^PINNED_COMMIT = "\([0-9a-f]\{40\}\)"$/\1/p' scripts/vendor_trailofbits.py)
+          tob="$RUNNER_TEMP/tob"
+          git init -q "$tob"
+          git -C "$tob" fetch -q --depth 1 https://github.com/trailofbits/semgrep-rules "$commit"
+          git -C "$tob" checkout -q FETCH_HEAD
+          mkdir "$RUNNER_TEMP/tob-tests"
+          # 1) worker/rules/trailofbits-*.yml are exactly what the script makes from the pinned
+          #    commit; 2) every vendored rule passes its own upstream tests with this Opengrep.
+          docker run --rm --network none -e HOME=/tmp --user "$(id -u):$(id -g)" \
+            -v "$PWD:/repo:ro" -v "$tob:/tob:ro" -v "$RUNNER_TEMP/tob-tests:/t" \
+            codecek-worker:ci sh -c '
+              python /repo/scripts/vendor_trailofbits.py --src /tob --check &&
+              python /repo/scripts/vendor_trailofbits.py --src /tob --test-dir /t &&
+              /usr/local/bin/opengrep test /t'
       - name: Run the real scanner (Opengrep, gitleaks, Bandit and cppcheck) on the samples
         if: matrix.service == 'worker'
         run: |

@@ -13,10 +13,26 @@ RULES = Path(__file__).resolve().parents[1] / "rules"
 
 def test_default_plan_runs_what_matches_the_languages():
     plan = catalog.plan(None, {"Python", "C++"})
-    assert plan.semgrep == ["semgrep:python", "semgrep:cpp", "semgrep:secrets"]
+    assert plan.semgrep == [
+        "semgrep:python",
+        "semgrep:cpp",
+        "semgrep:secrets",
+        "semgrep:tob-python",
+        "semgrep:tob-generic",  # any file
+    ]
     assert plan.gitleaks == ["gitleaks:secrets"]
     assert plan.cppcheck == ["cppcheck:c-cpp"]
-    assert plan.skipped == {"semgrep:javascript": "no matching files"}
+    assert set(plan.skipped) == {
+        "semgrep:javascript",
+        "semgrep:tob-js",
+        "semgrep:tob-go",
+        "semgrep:tob-ruby",
+        "semgrep:tob-jvm",
+        "semgrep:tob-swift",
+        "semgrep:tob-config",
+        "semgrep:tob-iac",
+    }
+    assert set(plan.skipped.values()) == {"no matching files"}
 
 
 def test_a_tool_without_matching_files_is_skipped_not_failed():
@@ -73,8 +89,48 @@ def test_findings_carry_the_tool_that_produced_them():
         "extra": {"severity": "ERROR", "message": "m"},
     }
     assert scanner.parse_findings({"results": [res]}, root)[0]["tool"] == "semgrep:python"
+    tob = {
+        **res,
+        "check_id": "srv.rules.trailofbits.python.tarfile-extractall-traversal",
+        "extra": {
+            "severity": "ERROR",
+            "message": "m",
+            "metadata": {"cwe": "CWE-22: Improper Limitation of a Pathname ('Path Traversal')"},
+        },
+    }
+    found = scanner.parse_findings({"results": [tob]}, root)[0]
+    assert found["rule"] == "trailofbits.python.tarfile-extractall-traversal"
+    assert found["tool"] == "semgrep:tob-python" and found["cwe"] == "CWE-22"
     line = "/w/src/a.c|3|error|nullPointer|476|Null pointer"
     assert scanner.parse_cppcheck(line, root)[0]["tool"] == "cppcheck:c-cpp"
+
+
+@pytest.mark.parametrize(
+    "check_id, short",
+    [
+        ("srv.rules.codecheck.python.eval-exec", "codecheck.python.eval-exec"),
+        ("codecheck.python.eval-exec", "codecheck.python.eval-exec"),
+        ("srv.rules.trailofbits.go.racy-write-to-map", "trailofbits.go.racy-write-to-map"),
+        ("srv.rules.other", "srv.rules.other"),
+    ],
+)
+def test_rule_ids_lose_the_rules_directory_prefix(check_id, short):
+    assert scanner._short_rule_id(check_id) == short
+
+
+@pytest.mark.parametrize(
+    "value, cwe",
+    [
+        ("CWE-95", "CWE-95"),
+        ("CWE-295: Improper Certificate Validation", "CWE-295"),
+        (["CWE-502: Deserialization", "CWE-20"], "CWE-502"),
+        ("not a cwe", None),
+        ([], None),
+        (95, None),
+    ],
+)
+def test_the_cwe_is_reduced_to_its_number(value, cwe):
+    assert scanner._cwe(value) == cwe
 
 
 @pytest.fixture
@@ -150,6 +206,8 @@ def test_scan_without_selection_uses_the_defaults(fake_run):
         "semgrep:python",
         "semgrep:cpp",
         "semgrep:secrets",
+        "semgrep:tob-python",
+        "semgrep:tob-generic",
         "gitleaks:secrets",
         "cppcheck:c-cpp",
     }
