@@ -4,15 +4,24 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
 RUN pip --python /venv/bin/python install -r requirements.txt
-# semgrep pins old versions of some dependencies with known CVEs (mcp 1.29.0, opentelemetry-api
-# 1.37.0, wcmatch 8.5.2). Override them with the fixed releases (pip warns about the conflict,
-# which is expected), then smoke-test that semgrep still starts. CI scans the installed packages
-# (pip-audit) and runs the real scanner on samples, so a broken override fails the build.
-# The opentelemetry-* packages must move together, so upgrade every installed one.
-RUN otel="$(/venv/bin/python -c "import importlib.metadata as m; print(' '.join(sorted({d.metadata['Name'] for d in m.distributions() if d.metadata['Name'].startswith('opentelemetry-')})))")" \
- && pip --python /venv/bin/python install --upgrade mcp==1.30.0 wcmatch==11.2 "opentelemetry-api>=1.45.2" $otel \
- && SEMGREP_ENABLE_VERSION_CHECK=0 SEMGREP_SEND_METRICS=off /venv/bin/semgrep --version \
- && /venv/bin/bandit --version
+RUN /venv/bin/bandit --version
+
+# Opengrep (LGPL-2.1 fork of Semgrep CE): the static binary of the release, pinned by SHA-256.
+# To upgrade, change the version and both hashes, after checking the release signatures (cosign).
+FROM --platform=$BUILDPLATFORM python:3.13-slim-bookworm AS opengrep
+ARG TARGETARCH
+ARG OPENGREP_VERSION=2.1.0
+ARG OPENGREP_SHA256_AMD64=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
+ARG OPENGREP_SHA256_ARM64=3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092
+RUN case "$TARGETARCH" in \
+      amd64) arch=x86; sum="$OPENGREP_SHA256_AMD64" ;; \
+      arm64) arch=aarch64; sum="$OPENGREP_SHA256_ARM64" ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/opengrep')" \
+      "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_${arch}" \
+ && echo "$sum  /opengrep" | sha256sum -c - \
+ && chmod 0755 /opengrep
 
 # gitleaks: built from the release tag instead of using the published binary, which is built with
 # an old Go toolchain and old dependencies and fails the image scan (Go standard library, x/crypto,
@@ -42,6 +51,7 @@ RUN apt-get update \
 RUN useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin worker
 COPY --from=builder /venv /venv
 COPY --from=gitleaks /out/gitleaks /usr/local/bin/gitleaks
+COPY --from=opengrep /opengrep /usr/local/bin/opengrep
 # pip/setuptools are not needed at runtime and ship vendored libraries with known CVEs
 RUN /usr/local/bin/python -m pip uninstall -y pip setuptools wheel
 WORKDIR /srv

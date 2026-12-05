@@ -29,8 +29,7 @@ jobs:
       - run: bandit -q -ll -r api/app worker/worker_app fetcher/fetcher_app egress-proxy/egress_proxy token-broker/broker_app
       # Audited separately: each service has its own image and its own dependency set.
       - run: pip-audit -r api/requirements.txt
-      # worker: audited on the installed packages of its image (see the images job), because
-      # semgrep's own pins are overridden in the Dockerfile.
+      # worker: audited on the installed packages of its image (see the images job).
       - run: pip-audit -r fetcher/requirements.txt
       - run: pip-audit -r token-broker/requirements.txt
 
@@ -209,7 +208,7 @@ jobs:
       - name: Show the proxy log
         if: matrix.service == 'egress-proxy' && always()
         run: docker logs egress || true
-      - name: Validate and exercise Semgrep rules
+      - name: Validate and exercise Opengrep rules
         if: matrix.service == 'worker'
         run: |
           set -eu
@@ -221,13 +220,13 @@ jobs:
           printf 'token = "ghp_%s"\n' "$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 36)" > "$samples/config.py"
           openssl genrsa -traditional 2048 > "$samples/id_rsa" 2>/dev/null
           docker run --rm --network none -e HOME=/tmp -v "$samples:/samples:ro" \
-            codecek-worker:ci /venv/bin/semgrep scan --config /srv/rules --json --quiet \
-            --metrics=off --disable-version-check /samples > "$RUNNER_TEMP/out.json"
+            codecek-worker:ci /usr/local/bin/opengrep scan --config /srv/rules --json --quiet \
+            --disable-version-check /samples > "$RUNNER_TEMP/out.json"
           jq -e '.errors | length == 0' "$RUNNER_TEMP/out.json"
           for id in $(grep -h '^  - id:' worker/rules/*.yml | awk '{print $3}'); do
             grep -q "$id" "$RUNNER_TEMP/out.json" || { echo "rule never fired: $id"; exit 1; }
           done
-      - name: Run the real scanner (Semgrep, gitleaks, Bandit and cppcheck) on the samples
+      - name: Run the real scanner (Opengrep, gitleaks, Bandit and cppcheck) on the samples
         if: matrix.service == 'worker'
         run: |
           set -eu

@@ -140,7 +140,7 @@ services:
     networks: [broker, auth]
     mem_limit: 128m
 
-  # Runs Semgrep on untrusted code: no internet, workspace mounted read-only.
+  # Runs Opengrep on untrusted code: no internet, workspace mounted read-only.
   worker:
     <<: *hardened
     build: ./worker
@@ -154,7 +154,7 @@ services:
     stop_grace_period: 60s # more than STOP_GRACE_SECONDS, or Docker kills the scan first
     volumes:
       - workspaces:/workspaces:ro
-    # Semgrep may use up to 1500 MB (--max-memory) and tmpfs counts against mem_limit, so the
+    # Opengrep may use up to 1500 MB (--max-memory) and tmpfs counts against mem_limit, so the
     # scratch space is kept small enough for both to fit under 2g.
     tmpfs: ["/tmp:size=256m,mode=1777"]
     cpus: ${WORKER_CPUS:-2.0} # Docker refuses a limit above the host's CPU count

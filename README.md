@@ -21,9 +21,9 @@ It is designed to be secure by design: the code it analyzes is untrusted, so the
 
 | Tool | Languages | Notes |
 | --- | --- | --- |
-| [Semgrep](https://semgrep.dev) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with the small rule set in `worker/rules/`. |
+| [Opengrep](https://github.com/opengrep/opengrep) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with the small rule set in `worker/rules/`. |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | any file | Secrets committed by mistake (API keys, tokens, private keys). Reads the files, not the Git history; the secret itself is never stored, only where it is. A `.gitleaks.toml`, `.gitleaksignore` or `gitleaks:allow` comment inside the repository is ignored, so a repository cannot hide its own secrets from the scan. |
-| [Bandit](https://bandit.readthedocs.io) | Python | Security issues in Python code (dangerous calls, weak cryptography, hardcoded passwords, unsafe deserialization). Off by default, because it overlaps with the Semgrep Python pack; tick it in the form to add it. It matches patterns without following the data, so expect some false positives. `# nosec` comments and a Bandit configuration inside the repository are ignored; `assert` (B101) is not reported. |
+| [Bandit](https://bandit.readthedocs.io) | Python | Security issues in Python code (dangerous calls, weak cryptography, hardcoded passwords, unsafe deserialization). Off by default, because it overlaps with the Opengrep Python pack; tick it in the form to add it. It matches patterns without following the data, so expect some false positives. `# nosec` comments and a Bandit configuration inside the repository are ignored; `assert` (B101) is not reported. |
 | [cppcheck](https://cppcheck.sourceforge.io) | C, C++ | Runs only when the repository contains C/C++ files. The optional "Haiku API" pack (off by default) adds CodeCek's own library file `worker/cppcheck-rules/haiku.cfg`, so cppcheck knows the types, printf-like functions, resources and return values of the [Haiku](https://www.haiku-os.org) API. |
 
 If one analyzer fails, the results of the others are kept and the scan page says the results are partial.
@@ -32,7 +32,7 @@ If one analyzer fails, the results of the others are kept and the scan page says
 
 ```
 browser ──> api ──> redis ──> fetcher ──> workspaces volume ──> worker
-         (web, login)       (git clone,                     (Semgrep, gitleaks, Bandit, cppcheck;
+         (web, login)       (git clone,                     (Opengrep, gitleaks, Bandit, cppcheck;
                              via egress-proxy)               no internet,
                                 │                            read-only source)
                                 └──> egress-proxy ──> github.com / gitlab.com / codeberg.org
@@ -92,7 +92,7 @@ docker compose exec api python -m app.manage <command>
 
 **Deleting an account** (right to erasure): users can delete their own account from **Your account** (click your login in the top bar; they type their login to confirm). Administrators can use `docker compose exec -it api python -m app.manage delete-account <login|id>`, or **Delete** on the Admin page. Both show what will happen and ask for confirmation. The account and its invitations are deleted, and so are the projects where it is the only member, with their scans. In shared projects it leaves, its scans stay under `deleted-user` and its upload tokens are revoked. Its login is also replaced in the event log. A blocked account keeps only its numeric id, so the block holds. Administrators (`ADMIN_LOGINS`) and the only owner of a shared project are refused: remove the login from the list, or make another member owner, first. Database backups keep the data until they rotate out (14 days by default).
 
-Before each scan you can choose which tools run (Semgrep rule packs per language, gitleaks, Bandit, cppcheck), with the languages and purpose of each shown next to it; tools that do not apply to the repository are skipped with a note. The comparison in a project only considers the tools both scans used. How to add a tool: [docs/adding-tools.md](docs/adding-tools.md).
+Before each scan you can choose which tools run (Opengrep rule packs per language, gitleaks, Bandit, cppcheck), with the languages and purpose of each shown next to it; tools that do not apply to the repository are skipped with a note. The comparison in a project only considers the tools both scans used. How to add a tool: [docs/adding-tools.md](docs/adding-tools.md).
 
 The **Admin → Event log** page shows what happened in the application (sign-ins and refused sign-ins, admin actions, scans created or refused, rejected CSRF tokens, server errors), newest first. Events are stored in the same SQLite database, kept for 30 days and at most 10,000; they contain GitHub logins and short reasons, never tokens, IP addresses or scanned code. Logs of the other containers are still read with `docker logs`.
 
@@ -124,7 +124,7 @@ Dependency updates arrive as grouped Dependabot pull requests.
 ## Limitations
 
 - Public repositories only: the fetcher has no credentials.
-- The bundled Semgrep rules are few and hand-written. They find common mistakes, not a full audit.
+- The bundled Opengrep rules are few and hand-written. They find common mistakes, not a full audit.
 - Scans that are still queued or running live only in Redis: a Redis restart signs everyone out and the pending scans are marked as lost. Finished scans are in SQLite and are not affected.
 
 The security audit register is in `.security-audit/`.

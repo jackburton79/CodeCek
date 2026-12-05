@@ -2,7 +2,7 @@
   "tools": [
     {
       "id": "semgrep",
-      "name": "Semgrep",
+      "name": "Opengrep",
       "summary": "Dangerous patterns and likely vulnerabilities, matched with CodeCek's own rules.",
       "cost": "medium",
       "packs": [
@@ -75,7 +75,7 @@
     {
       "id": "bandit",
       "name": "Bandit",
-      "summary": "Security issues in Python code: dangerous calls, weak cryptography, hardcoded passwords. Overlaps with the Semgrep Python pack.",
+      "summary": "Security issues in Python code: dangerous calls, weak cryptography, hardcoded passwords. Overlaps with the Opengrep Python pack.",
       "cost": "low",
       "packs": [
         {

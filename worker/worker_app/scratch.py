@@ -138,7 +138,7 @@ def run_in_own_group(cmd: list[str], env: dict[str, str], timeout: float) -> tup
     """Run an analyzer in its own process group and kill the whole group when it is over.
 
     subprocess.run() on a timeout kills only the process it started, so helper processes of the
-    analyzer (Semgrep's own engine, for one) would keep running into the next job. Returns
+    analyzer (Opengrep's engine, for one) would keep running into the next job. Returns
     (exit code, stdout, stderr); raises subprocess.TimeoutExpired, carrying the output written so
     far, after killing the group.
     A process that deliberately leaves the group (setsid) is not reached here; the reset

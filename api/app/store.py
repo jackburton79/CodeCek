@@ -248,7 +248,7 @@ STAGE_LABELS = {
     "prepare": "Preparing the scan",
     "clone": "Cloning the repository",
     "unpack": "Unpacking the archive sent by the CI",
-    "semgrep": "Running Semgrep",
+    "semgrep": "Running Opengrep",
     "gitleaks": "Running gitleaks",
     "bandit": "Running Bandit",
     "cppcheck": "Running cppcheck",

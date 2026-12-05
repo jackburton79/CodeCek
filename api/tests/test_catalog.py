@@ -64,11 +64,11 @@ def test_the_form_groups_mark_what_is_selected():
 
 def test_labels_and_skipped_notes_are_readable():
     assert catalog.labels("semgrep:python,cppcheck:c-cpp") == [
-        "Semgrep · Python",
+        "Opengrep · Python",
         "cppcheck · C / C++",
     ]
     assert catalog.skipped("semgrep:javascript=no matching files,cppcheck:c-cpp=failed") == [
-        ("Semgrep · JavaScript / TypeScript", "no matching files"),
+        ("Opengrep · JavaScript / TypeScript", "no matching files"),
         ("cppcheck · C / C++", "failed"),
     ]
     assert catalog.skipped("") == [] and catalog.labels(None) == []
