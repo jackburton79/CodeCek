@@ -24,7 +24,7 @@ CodeCek analyzes **untrusted** code: treat it as hostile.
 - **Supply chain**: pinned dependency versions, `pip-audit`, Trivy on the images, Dependabot.
 
 ## To do
-- Semgrep rules vendored from a pinned commit (today a few hand-written rules).
+- More Opengrep rules, in particular taint rules for web frameworks. The Trail of Bits rules are vendored from a pinned commit (`scripts/vendor_trailofbits.py`, checked in CI); CodeCek's own rules are still few and hand-written.
 - API tokens to read results from scripts (CI upload tokens exist, but they can only send scans; the JSON APIs otherwise use only the session cookie), and a second factor of our own (sign-in is delegated to GitHub).
 - The API container still has unfiltered egress to the internet through the `edge` network (needed to publish the port). `deploy/setup-vm.sh` installs a host firewall rule that closes it, but the repository cannot enforce or test it: verify it on the server as described in `docs/deployment.md`.
 - Sessions live in Redis without persistence: a restart signs everyone out.

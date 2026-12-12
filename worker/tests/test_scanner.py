@@ -64,13 +64,14 @@ def test_coverage_counts_supported_and_other(tmp_path):
     (tmp_path / "a.py").write_text("x")
     (tmp_path / "b.cpp").write_text("x")
     (tmp_path / "c.cpp").write_text("x")
-    (tmp_path / "d.java").write_text("x")
+    (tmp_path / "d.rs").write_text("x")
+    (tmp_path / "e.go").write_text("x")  # Trail of Bits pack
     (tmp_path / "Makefile").write_text("x")
     cov = coverage(tmp_path)
-    assert cov["files_total"] == "5"
-    assert cov["files_supported"] == "3"
-    assert cov["languages"] == "C++:2,Python:1"
-    assert cov["unsupported"] == ".java:1"
+    assert cov["files_total"] == "6"
+    assert cov["files_supported"] == "4"
+    assert cov["languages"] == "C++:2,Python:1,Go:1"
+    assert cov["unsupported"] == ".rs:1"
 
 
 def test_cppcheck_parse_maps_severity_and_skips_noise():

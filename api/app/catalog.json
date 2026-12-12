@@ -3,7 +3,7 @@
     {
       "id": "semgrep",
       "name": "Opengrep",
-      "summary": "Dangerous patterns and likely vulnerabilities, matched with CodeCek's own rules.",
+      "summary": "Dangerous patterns and likely vulnerabilities, matched with CodeCek's own rules and the Trail of Bits rule set.",
       "cost": "medium",
       "packs": [
         {
@@ -52,6 +52,107 @@
           "default": true,
           "file": "secrets.yml",
           "rule_prefix": "codecheck.generic."
+        },
+        {
+          "id": "tob-python",
+          "name": "Trail of Bits: Python",
+          "languages": "Python (machine-learning libraries, archives)",
+          "applies_to": [
+            "Python"
+          ],
+          "default": true,
+          "file": "trailofbits-python.yml",
+          "rule_prefix": "trailofbits.python."
+        },
+        {
+          "id": "tob-js",
+          "name": "Trail of Bits: JavaScript / TypeScript",
+          "languages": "JavaScript, TypeScript (Apollo GraphQL)",
+          "applies_to": [
+            "JavaScript",
+            "TypeScript"
+          ],
+          "default": true,
+          "file": "trailofbits-javascript.yml",
+          "rule_prefix": "trailofbits.js."
+        },
+        {
+          "id": "tob-go",
+          "name": "Trail of Bits: Go",
+          "languages": "Go (concurrency, error handling)",
+          "applies_to": [
+            "Go"
+          ],
+          "default": true,
+          "file": "trailofbits-go.yml",
+          "rule_prefix": "trailofbits.go."
+        },
+        {
+          "id": "tob-ruby",
+          "name": "Trail of Bits: Ruby",
+          "languages": "Ruby (Rails, TLS, deserialization)",
+          "applies_to": [
+            "Ruby"
+          ],
+          "default": true,
+          "file": "trailofbits-ruby.yml",
+          "rule_prefix": "trailofbits.ruby."
+        },
+        {
+          "id": "tob-jvm",
+          "name": "Trail of Bits: Java / Kotlin",
+          "languages": "Java, Kotlin",
+          "applies_to": [
+            "Java",
+            "Kotlin"
+          ],
+          "default": true,
+          "file": "trailofbits-jvm.yml",
+          "rule_prefix": "trailofbits.jvm."
+        },
+        {
+          "id": "tob-swift",
+          "name": "Trail of Bits: Swift",
+          "languages": "Swift",
+          "applies_to": [
+            "Swift"
+          ],
+          "default": true,
+          "file": "trailofbits-swift.yml",
+          "rule_prefix": "trailofbits.swift."
+        },
+        {
+          "id": "tob-config",
+          "name": "Trail of Bits: CI and configuration",
+          "languages": "GitHub Actions, Docker Compose, Ansible (YAML files)",
+          "applies_to": [
+            "YAML"
+          ],
+          "default": true,
+          "file": "trailofbits-config.yml",
+          "rule_prefix": "trailofbits.config."
+        },
+        {
+          "id": "tob-iac",
+          "name": "Trail of Bits: Terraform / Nomad",
+          "languages": "HCL files",
+          "applies_to": [
+            "HCL"
+          ],
+          "default": true,
+          "file": "trailofbits-iac.yml",
+          "rule_prefix": "trailofbits.iac."
+        },
+        {
+          "id": "tob-generic",
+          "name": "Trail of Bits: insecure commands and URLs",
+          "languages": "any file (shell scripts, Dockerfiles, configuration)",
+          "applies_to": [
+            "any"
+          ],
+          "default": true,
+          "file": "trailofbits-generic.yml",
+          "rule_prefix": "trailofbits.generic."
         }
       ]
     },

@@ -39,7 +39,8 @@ It is secure by design: the code it analyzes is untrusted, so the service that d
 
 | Tool | Languages | Notes |
 | --- | --- | --- |
-| [Opengrep](https://github.com/opengrep/opengrep) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with the small hand-written rule set in `worker/rules/`. |
+| [Opengrep](https://github.com/opengrep/opengrep) | Python, JavaScript/TypeScript, C/C++, private keys in any file | Runs offline with CodeCek's own small hand-written rule set in `worker/rules/`. |
+| Opengrep with the [Trail of Bits rules](https://github.com/trailofbits/semgrep-rules) | Python, JavaScript/TypeScript, Go, Ruby, Java/Kotlin, Swift, GitHub Actions/Docker Compose/Ansible (YAML), Terraform/Nomad (HCL), insecure commands and URLs in any file | 117 rules vendored from a pinned commit (AGPL-3.0, see `worker/rules/THIRD_PARTY.md`), one pack per language. They target specific libraries and mistakes (machine-learning model loading, Rails settings, Go concurrency, credentials in CI workflows, disabled TLS checks) rather than general web vulnerabilities. |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | any file | Secrets committed by mistake. Reads the files, not the Git history; only the location of a secret is stored, never the secret. A `.gitleaks.toml`, `.gitleaksignore` or `gitleaks:allow` comment in the repository is ignored, so a repository cannot hide its own secrets. |
 | [Bandit](https://bandit.readthedocs.io) | Python | Off by default, because it overlaps with the Opengrep Python pack. Matches patterns without following the data, so expect some false positives. `# nosec` and a Bandit configuration in the repository are ignored; `assert` (B101) is not reported. |
 | [cppcheck](https://cppcheck.sourceforge.io) | C, C++ | Runs only when the repository contains C/C++ files. The optional "Haiku API" pack (off by default) adds `worker/cppcheck-rules/haiku.cfg`, so cppcheck knows the types, printf-like functions, resources and return values of the [Haiku](https://www.haiku-os.org) API. |
@@ -145,7 +146,7 @@ The security audit register is in `.security-audit/`.
 
 ## Limitations
 
-- The bundled Opengrep rules are few and hand-written: they find common mistakes, not a full audit.
+- CodeCek's own Opengrep rules are few and hand-written, and the Trail of Bits rules target specific libraries and settings: together they find common mistakes, not a full audit. Flows of user input into dangerous calls in web frameworks (SQL injection, XSS, SSRF) are not covered yet.
 - Private repositories can be cloned only from GitHub. Private repositories elsewhere can be scanned by sending the code from CI.
 - Redis is not persisted: a Redis restart signs everyone out and marks queued or running scans as lost. Finished scans are in SQLite and are not affected.
 
