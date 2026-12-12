@@ -70,7 +70,7 @@ def test_coverage_counts_supported_and_other(tmp_path):
     cov = coverage(tmp_path)
     assert cov["files_total"] == "6"
     assert cov["files_supported"] == "4"
-    assert cov["languages"] == "C++:2,Python:1,Go:1"
+    assert cov["languages"] == "C++:2,Go:1,Python:1"
     assert cov["unsupported"] == ".rs:1"
 
 

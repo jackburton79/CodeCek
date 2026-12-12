@@ -178,11 +178,16 @@ def coverage(root: Path) -> dict[str, str]:
                 other[ext] += 1
         if total >= MAX_WALK_FILES:
             break
+
+    def ranked(counts: Counter[str]) -> list[tuple[str, int]]:
+        # Ties are broken by name: os.walk order depends on the filesystem.
+        return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
     return {
         "files_total": str(total),
         "files_supported": str(sum(languages.values())),
-        "languages": ",".join(f"{k}:{v}" for k, v in languages.most_common()),
-        "unsupported": ",".join(f"{k}:{v}" for k, v in other.most_common(5)),
+        "languages": ",".join(f"{k}:{v}" for k, v in ranked(languages)),
+        "unsupported": ",".join(f"{k}:{v}" for k, v in ranked(other)[:5]),
     }
 
 

@@ -34,7 +34,7 @@ ARG GITLEAKS_VERSION=8.30.1
 RUN apk add --no-cache git
 RUN git clone --quiet --depth 1 --branch "v${GITLEAKS_VERSION}" https://github.com/gitleaks/gitleaks.git /src
 WORKDIR /src
-RUN go get golang.org/x/crypto@v0.55.0 golang.org/x/text@v0.41.0 github.com/klauspost/compress@v1.18.7 \
+RUN go get golang.org/x/crypto@v0.55.0 golang.org/x/text@v0.41.0 github.com/klauspost/compress@v1.20.2 \
  && go mod tidy \
  && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -trimpath -ldflags "-s -w" -o /out/gitleaks .
 
