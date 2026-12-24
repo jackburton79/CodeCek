@@ -1,7 +1,7 @@
 -r requirements.txt
 pytest==9.2.0
 httpx2==2.18.1
-fakeredis==2.41.0
-ruff==0.17.6
+fakeredis==2.42.0
+ruff==0.17.8
 pip-audit==2.10.1
 bandit==1.9.4
