@@ -285,9 +285,12 @@ jobs:
         run: |
           set -eu
           pip install pip-audit
+          # Ask the image itself, so a Python upgrade does not break this step.
+          site=$(docker run --rm --network none codecek-worker:ci \
+            python -c "import sysconfig; print(sysconfig.get_path('purelib'))")
           cid=$(docker create codecek-worker:ci)
           mkdir "$RUNNER_TEMP/site"
-          docker cp "$cid:/venv/lib/python3.13/site-packages/." "$RUNNER_TEMP/site"
+          docker cp "$cid:$site/." "$RUNNER_TEMP/site"
           docker rm "$cid" > /dev/null
           pip-audit --path "$RUNNER_TEMP/site"
       - uses: aquasecurity/trivy-action@v0.36.0
