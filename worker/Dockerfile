@@ -28,7 +28,7 @@ RUN case "$TARGETARCH" in \
 # x/text, klauspost/compress). Same source, current toolchain, the three modules raised to the
 # versions the scan asks for. go.sum still verifies every module. Drop the "go get" line once a
 # release ships with fixed dependencies.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS gitleaks
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS gitleaks
 ARG TARGETARCH
 ARG GITLEAKS_VERSION=8.30.1
 RUN apk add --no-cache git
