@@ -16,6 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from worker_app.progress import Heartbeat
 from worker_app.reliable import Consumer, HandedBack
@@ -160,6 +162,10 @@ def main() -> None:
         password=os.environ.get("REDIS_PASSWORD") or None,
         decode_responses=True,
         socket_timeout=10,
+        # Never repeat a command by itself:
+        # BLMOVE and RPUSH are not safe to run twice.
+        # redis-py >= 6 retries by default.
+        retry=Retry(NoBackoff(), 0),
     )
     try:
         reset_in_container()  # a restarted container already starts clean; this is cheap insurance
