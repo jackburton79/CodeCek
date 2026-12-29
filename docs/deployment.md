@@ -8,6 +8,8 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`:
 
 `deploy.sh` validates the tag and the bundle, pulls the images, swaps `app/` and `app.prev/`, runs `docker compose up -d`, waits until the services are healthy and stable, and rolls back to the previous release if they are not. Redis is not recreated unless its definition changes.
 
+The copy of `deploy.sh` on the VM is installed by hand, so the pipeline cannot change it, and it does not follow the repository. It prints its own SHA-256 and the `deploy` job shows a warning when it differs from the one in the release: update it with `git pull` and `sudo deploy/setup-vm.sh` on the VM.
+
 ## One-time setup on the VM
 
 **Shortcut:** after installing Docker, steps 1–2 and the authorized_keys line below are done by `sudo deploy/setup-vm.sh <deploy_key.pub>` from a checkout of the repository (safe to run again; it never touches `.env`). To update a VM that is already prepared (new units, new `deploy.sh`, the backup timer) run it with no arguments after a `git pull`: `sudo deploy/setup-vm.sh` keeps the deploy key and the GitHub App key as they are. The manual steps stay documented for reference.

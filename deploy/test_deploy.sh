@@ -73,6 +73,7 @@ check "nothing deployed after rejections" "$([[ ! -e "$CODECHECK_BASE/app" ]] &&
 # 2. first deploy
 rc="$(run_deploy v1.0.0 "$tmp/good.tgz")"
 check "first deploy succeeds" "$([[ "$rc" == 0 ]] && echo 0 || echo 1)"
+check "reports the hash of the installed script" "$(grep -qx "deploy: script sha256 $(sha256sum "$here/deploy.sh" | cut -d' ' -f1)" "$tmp/out" && echo 0 || echo 1)"
 check "VERSION is v1.0.0" "$([[ "$(<"$CODECHECK_BASE/app/VERSION")" == v1.0.0 ]] && echo 0 || echo 1)"
 check "bundle files are readable by containers (644)" "$([[ "$(stat -c %a "$CODECHECK_BASE/app/infra/redis/entrypoint.sh")" == 644 ]] && echo 0 || echo 1)"
 check "compose up used tag v1.0.0" "$(grep -q 'up tag=v1.0.0 dir=app' "$STUB_LOG" && echo 0 || echo 1)"

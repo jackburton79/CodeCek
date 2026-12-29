@@ -82,10 +82,29 @@ jobs:
           ACTOR: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail # a failed deploy must fail the step, not be hidden by tee
           # The VM only accepts this one command (forced command): it receives the tag, the
           # token and the compose files, pulls the images, restarts and rolls back on failure.
           { printf '%s\n%s\n' "$ACTOR" "$REGISTRY_TOKEN"
             tar czf - docker-compose.yml deploy/docker-compose.prod.yml infra/redis/entrypoint.sh \
               infra/caddy/Caddyfile
           } | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
-                  -o StrictHostKeyChecking=yes "deploy@${DEPLOY_HOST}" "$TAG"
+                  -o StrictHostKeyChecking=yes "deploy@${DEPLOY_HOST}" "$TAG" \
+            | tee "$RUNNER_TEMP/deploy.log"
+      # deploy.sh is installed on the VM by hand, so that the pipeline cannot change it. Also after a
+      # failed deploy: an old script can be the reason. Only a warning, it never blocks a release.
+      - name: Check that the deploy script on the VM is up to date
+        if: ${{ !cancelled() }}
+        run: |
+          log="$RUNNER_TEMP/deploy.log"
+          [ -f "$log" ] || exit 0 # the deploy step did not run
+          want=$(sha256sum deploy/deploy.sh | cut -d' ' -f1)
+          got=$(sed -nE 's/^deploy: script sha256 ([0-9a-f]{64})$/\1/p' "$log" | head -n 1)
+          fix="On the VM, from an updated checkout, run: sudo deploy/setup-vm.sh"
+          if [ -z "$got" ]; then
+            echo "::warning title=Deploy script::The VM did not report the version of its deploy script: it is outdated, or it did not start. $fix"
+          elif [ "$got" != "$want" ]; then
+            echo "::warning title=Deploy script::The deploy script on the VM differs from deploy/deploy.sh in this release. $fix"
+          else
+            echo "The deploy script on the VM is up to date."
+          fi
