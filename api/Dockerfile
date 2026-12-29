@@ -1,12 +1,12 @@
 # TODO: pin the base image by digest (python:3.13-slim-bookworm@sha256:...).
 # Dependabot (docker ecosystem) keeps it updated once pinned.
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.14-slim-bookworm AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
 RUN pip --python /venv/bin/python install -r requirements.txt
 
-FROM python:3.13-slim-bookworm
+FROM python:3.14-slim-bookworm
 # Debian security fixes published after the base image was built (it is not rebuilt daily).
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
