@@ -86,7 +86,7 @@ jobs:
           docker exec -e REDIS_API_PASSWORD -e REDIS_FETCHER_PASSWORD -e REDIS_WORKER_PASSWORD
           redis-acl sh /acl/test_acl.sh
       - uses: actions/setup-python@v7
-        with: {python-version: "3.13"}
+        with: {python-version: "3.14"}
       - name: Check permissions with the real client (redis-py)
         run: |
           pip install -r fetcher/requirements.txt

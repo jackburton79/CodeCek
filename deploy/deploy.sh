@@ -25,6 +25,10 @@ fail() { echo "deploy: $*" >&2; exit "${2:-1}"; }
 tag="${SSH_ORIGINAL_COMMAND:-}"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "invalid release tag" 2
 
+# This script is installed by hand, so it can be older than the repository: the release workflow
+# compares this hash with its own copy and warns if they differ.
+echo "deploy: script sha256 $(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)"
+
 IFS= read -r actor || fail "missing credentials header" 2
 IFS= read -r token || fail "missing credentials header" 2
 [[ "$actor" =~ ^[A-Za-z0-9-]{1,39}$ && -n "$token" ]] || fail "invalid credentials header" 2

@@ -13,6 +13,11 @@ updates:
     directories: ["/api", "/worker", "/fetcher", "/egress-proxy", "/token-broker"]
     schedule: {interval: weekly}
     open-pull-requests-limit: 3
+    groups:
+      # One PR for all base images: the services share the Python image, and separate PRs would
+      # use up the limit and hold back the others (for example Go, used to build gitleaks).
+      docker-images:
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: "/"
