@@ -1,11 +1,11 @@
 # TODO: pin the base image by digest.
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.14-slim-bookworm AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv --without-pip /venv
 COPY requirements.txt .
 RUN pip --python /venv/bin/python install -r requirements.txt
 
-FROM python:3.13-slim-bookworm
+FROM python:3.14-slim-bookworm
 # /uploads is a volume shared with the API, which writes it: owned by the API's user (10001) in
 # both images, so it gets the same owner whichever container creates it. Read-only here.
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
