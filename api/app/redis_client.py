@@ -5,6 +5,7 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
+
 @lru_cache
 def get_redis() -> redis.Redis:
     return redis.Redis(

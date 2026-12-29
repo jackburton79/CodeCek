@@ -21,7 +21,6 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
-
 from fetcher_app.archive import extract
 from fetcher_app.git_ops import MAX_TOTAL_BYTES, FetchError, clone, sanitize_tree
 from fetcher_app.progress import Heartbeat
